@@ -159,13 +159,17 @@ def settings(book):
     qof = native.pointer(book.qof)
     content = {"company": {key: (_get_option(qof, f"options/Business/{name}".encode())
                                  or b"").decode() for key, name in COMPANY.items()},
-               "fiscal_year_start": _fiscal_year_start(book)}
+               "fiscal_year_start": _fiscal_year_start(book),
+               "closed_through": native.get_book_text(book.qof, ops_transactions.CLOSED_THROUGH)
+               or None}
     return content | {"version": content_version(content)}
 
 
 @op("book.update_settings", write=True)
-def update_settings(book, *, version, company=UNSET, fiscal_year_start=UNSET):
-    """Change only the fields supplied, inside `company` too."""
+def update_settings(book, *, version, company=UNSET, fiscal_year_start=UNSET,
+                    closed_through=UNSET):
+    """Change only the fields supplied, inside `company` too. `closed_through` is the last
+    day of the closed period, or None to open it all again."""
     check_version(version, settings(book)["version"])
     changes = {}
     if company is not UNSET:
@@ -178,6 +182,9 @@ def update_settings(book, *, version, company=UNSET, fiscal_year_start=UNSET):
                 or not re.fullmatch("[0-9]{2}-[0-9]{2}", fiscal_year_start)):
             raise invalid("Enter the first day of the year as MM-DD.", "fiscal_year_start")
         start = parse_date(f"2001-{fiscal_year_start}", "fiscal_year_start")
+    if closed_through not in (UNSET, None):
+        if parse_date(closed_through, "closed_through") > datetime.date.today():
+            raise invalid("Choose today or an earlier date.", "closed_through")
 
     qof = native.pointer(book.qof)
     for key, value in changes.items():
@@ -189,4 +196,6 @@ def update_settings(book, *, version, company=UNSET, fiscal_year_start=UNSET):
         _set_property(qof, b"fy-end", end, None)
         _commit_edit(qof)
         _free_date(end)
+    if closed_through is not UNSET:
+        native.set_book_text(book.qof, ops_transactions.CLOSED_THROUGH, closed_through or "")
     return settings(book)

@@ -98,6 +98,37 @@ def test_company_settings(call):  # noqa: F811
     ]
 
 
+def test_closing_a_year(call, chart):  # noqa: F811
+    accounts = call("POST", "/setup/chart", {"chart": chart}, expect=201)["items"]
+    bank, expense = usable(accounts, "BANK")[0], usable(accounts, "EXPENSE")[0]
+
+    def enter(date, expect):
+        splits = [{"account_id": bank, "value": "-5"}, {"account_id": expense, "value": "5"}]
+        return call("POST", "/transactions", {"date": date, "splits": splits}, expect=expect)
+
+    before = call("GET", "/settings")
+    assert before["closed_through"] is None
+    closed = call("PATCH", "/settings", {"version": before["version"], "closed_through": "2025-12-31"})
+    assert closed["closed_through"] == call("GET", "/settings")["closed_through"] == "2025-12-31"
+    error = enter("2025-12-31", 409)["error"]
+    assert (error["code"], error["field"]) == ("conflict", "date")
+    enter("2026-01-01", 201)
+    bad = {"version": closed["version"], "closed_through": "2999-01-01"}
+    assert call("PATCH", "/settings", bad, expect=422)["error"]["field"] == "closed_through"
+    # Leaving it out keeps it, and null opens the year again.
+    kept = call("PATCH", "/settings", {"version": closed["version"], "company": {"name": "Example"}})
+    assert kept["closed_through"] == "2025-12-31"
+    opened = call("PATCH", "/settings", {"version": kept["version"], "closed_through": None})
+    assert opened["closed_through"] is None
+    enter("2025-12-31", 201)
+    rows = call("GET", "/audit?object_id=book&op=book.update_settings")["items"]
+    assert [(r["before"]["closed_through"], r["after"]["closed_through"]) for r in rows] == [
+        ("2025-12-31", None),
+        ("2025-12-31", "2025-12-31"),
+        (None, "2025-12-31"),
+    ]
+
+
 def test_who_may_do_what(client):
     for role in ("viewer", "editor"):
         assert client.get(f"{V1}/settings", headers=headers(role)).status_code == 200
