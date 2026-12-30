@@ -104,3 +104,13 @@ server and records every call.
   the two together undo the sandbox. A page the server no longer keeps is noticed because its answer is not HTML.
 - `/setup` opens by itself for an admin when the book has no accounts. Its company step and the settings screen share
   `components/company-form.tsx`.
+
+## Customers, vendors, invoices, bills and payments
+
+- Both sides share one set of screens. `SIDES` in `lib/business.ts` holds the words and addresses that differ.
+- The server works out every total. While a draft has unsaved changes, only quantity times price is shown per line.
+- Terms and tax left alone are not sent, so the server applies the customer's or vendor's usual ones.
+- Fields of a line that the screen does not show go back exactly as they came. Bills have no discount.
+- A payment amount that was typed is never changed by the rows below it, nor the other way round. What is left stays as credit.
+- Pass the currency to `parseInput`, so `£5` on a dollar invoice is refused.
+- Filters are in the address: the overview links to `/bills?status=overdue`.
