@@ -2,11 +2,17 @@
 
 import asyncio
 import hashlib
+import logging
+import sqlite3
 
 from .auth import User
 from .db import Database, dump
 from .errors import ApiError
 from .supervisor import Supervisor
+
+log = logging.getLogger("gncweb.writes")
+
+UNRECORDED = "Your change was probably saved, but the server could not record that. Check before you enter it again."
 
 
 class Writer:
@@ -76,10 +82,18 @@ class Writer:
         except ApiError as exc:
             # An engine failure is not a refusal: part of the change may have been saved.
             if not exc.unknown:
-                self.db.abandon_write(audit_id, user.email, request_id, keep_key=retry)
+                try:
+                    self.db.abandon_write(audit_id, user.email, request_id, keep_key=retry)
+                except sqlite3.Error:
+                    log.exception("Audit row %s stays unknown, but the engine refused the change", audit_id)
             raise
-        object_id = args.get("id") or result.get("id")
-        self.db.finish_write(audit_id, user.email, object_id, None if deletes else result, request_id, result)
+        try:
+            object_id = args.get("id") or result.get("id")
+            self.db.finish_write(audit_id, user.email, object_id, None if deletes else result, request_id, result)
+        except Exception:
+            # The book has changed. A plain failure here would invite the user to enter it twice.
+            log.exception("Audit row %s stays unknown, but the change was saved", audit_id)
+            raise ApiError("unavailable", UNRECORDED, unknown=True) from None
         return result
 
     async def drain(self) -> None:
