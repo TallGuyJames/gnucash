@@ -13,10 +13,11 @@ import gnucash
 
 from . import native, native_bank
 from .book import commodity_name
+from .closing import check_open
 from .errors import OpError, invalid
 from .ops_accounts import BUSINESS, account_id
 from .ops_reconcile import exact
-from .ops_transactions import _apply_line, _read_lines, check_open, split_id
+from .ops_transactions import _apply_line, _read_lines, split_id
 from .registry import op
 from .values import parse_amount, parse_date, parse_text
 

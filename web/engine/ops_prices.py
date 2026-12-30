@@ -4,6 +4,7 @@ from gnucash import gnucash_core_c as c
 
 from . import native, planning
 from .book import commodity_name
+from .closing import check_open
 from .errors import conflict, invalid, not_found
 from .ops_accounts import SECURITIES
 from .ops_transactions import _after
@@ -190,6 +191,7 @@ def add(book, *, commodity, currency, date, price, request_id=None):
     if commodity_name(commodity) == commodity_name(currency):
         raise invalid("Choose two different currencies.", "currency")
     date, value = parse_date(date), parse_decimal(price, "price")
+    check_open(book, date)
     if value.num() <= 0:
         raise invalid("Enter a price above zero.", "price")
     made = add_price(book, commodity, currency, date, value, c.PRICE_SOURCE_EDIT_DLG,
@@ -201,6 +203,8 @@ def add(book, *, commodity, currency, date, price, request_id=None):
 
 @op("prices.delete", write=True)
 def delete(book, *, id, version):
-    check_version(version, get_price(book, id=id)["version"])
+    price = get_price(book, id=id)
+    check_version(version, price["version"])
+    check_open(book, parse_date(price["date"]), None)
     book.qof.get_price_db().remove_price(_find_price(book, id))
     return {"id": id, "deleted": True}
