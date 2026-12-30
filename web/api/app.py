@@ -15,6 +15,7 @@ from .guard import Guard
 from .reports import Reports
 from .settings import Settings, SettingsError
 from .supervisor import Supervisor
+from .turns import Turns
 from .ui import Ui
 from .writes import Writer
 
@@ -37,6 +38,7 @@ def create_app(settings: Settings, key_transport: httpx.AsyncBaseTransport | Non
                 app.state.db, app.state.worker = db, worker
                 app.state.auth, app.state.writer = auth, writer
                 app.state.reports = Reports(settings.book)
+                app.state.exports = Turns("Several downloads are already waiting. Try again shortly.")
                 try:
                     await worker.start()
                     yield
