@@ -20,6 +20,13 @@ RestartSec=3
 KillMode=mixed
 TimeoutStopSec=90
 
+# Measured with 20,000 transactions: 250 MB idle, 450 MB while a report or PDF is made, 600 MB
+# for the longest list that can be shown. A longer one slows down at MemoryHigh until it times out.
+MemoryHigh=800M
+MemoryMax=1G
+# Past MemoryMax the largest process is killed, normally the report. The server carries on.
+OOMPolicy=continue
+
 StateDirectory=gncweb
 StateDirectoryMode=0700
 UMask=0077
