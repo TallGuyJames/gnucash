@@ -99,7 +99,7 @@ export function ImportReview({ draft, account, confirm }: { draft: ImportDraft; 
     <>
       {r.action === 'add' && !r.problem ? <Description row={r} onChange={(text) => change(r, { description: text })} /> : <span className={r.action === 'skip' ? 'text-ink-soft' : ''}>{r.description}</span>}
       {r.memo && <span className="block text-sm text-ink-soft">{r.memo}</span>}
-      {r.match && <MatchNote match={r.match} />}
+      <MatchNote row={r} account={account} />
     </>
   )
   const date = (r: ImportRow) => (r.date ? <DateText date={r.date} /> : null)
@@ -123,7 +123,7 @@ export function ImportReview({ draft, account, confirm }: { draft: ImportDraft; 
         {unsure.length > 1 && (
           <div className="flex flex-wrap items-center gap-2 px-4 md:px-0">
             <span>{count(unsure.length, 'row')} may already be in the book. Do the same with all of them:</span>
-            <Button onClick={() => queue.put(unsure.map((r) => [r.row, { action: 'skip' }]))}>Skip them all</Button>
+            <Button variant="primary" onClick={() => queue.put(unsure.map((r) => [r.row, { action: 'skip' }]))}>Skip them all</Button>
             <Button onClick={() => queue.put(unsure.map((r) => [r.row, { action: 'add' }]))}>Add them all</Button>
           </div>
         )}

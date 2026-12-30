@@ -6,7 +6,7 @@ import { StaleNotice } from '@/components/stale'
 import { Button, Checkbox, Field, Select, Tag } from '@/components/ui'
 import { api, isStale, messageOf } from '@/lib/api'
 import {
-  COLUMN_ROLES, inColumn, longDate, mappingOf, moneyColumns, roleOf, setRole, type ColumnRole, type DateOrder, type DecimalMark, type ImportDraft, type Mapping, type Need,
+  asOnStatement, COLUMN_ROLES, inColumn, longDate, mappingOf, moneyColumns, roleOf, setRole, type ColumnRole, type DateOrder, type DecimalMark, type ImportDraft, type ImportRow, type Mapping, type Need,
 } from '@/lib/bank'
 import { fetchImport, useStoreImport } from '@/lib/bank-queries'
 import { showTime } from '@/lib/dates'
@@ -210,14 +210,21 @@ export function ImportColumns({ draft, account, onDone }: { draft: ImportDraft; 
   )
 }
 
-/** The match for one row, in words. */
-export function MatchNote({ match }: { match: NonNullable<ImportDraft['rows'][number]['match']> }) {
-  const what = {
+/** The entry in the book that a row looks like, in words. */
+export function MatchNote({ row, account }: { row: ImportRow; account: Account }) {
+  const match = row.match
+  if (!match) return null
+  const what = match.other_id ? 'Same amount, under another bank id' : {
     imported: 'Already imported', changed: 'Imported before with another amount or date', same: 'Already in the book', near: 'Same amount, on or near the same day',
   }[match.kind]
   return (
     <span className="block text-sm text-ink-soft">
       {what}: <DateText date={match.date} /> {match.description || 'No description'}
+      {match.amount !== undefined && match.amount !== row.amount && (
+        <>
+          , <Money value={asOnStatement(match.amount, account)} currency={account.currency} /> in the book
+        </>
+      )}
     </span>
   )
 }
