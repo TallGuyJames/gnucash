@@ -7,8 +7,11 @@ with `unknown=True`, because the engine may have saved the change before it stop
 import asyncio
 import logging
 import multiprocessing
+import os
+import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from .errors import ApiError
 from .launch import run
@@ -26,6 +29,16 @@ def _exchange(conn, message: dict | None, timeout: float):
     if not conn.poll(timeout):
         raise TimeoutError("no answer in time")
     return conn.recv()
+
+
+def _keep(book: Path, kept: Path, upload: Path) -> None:
+    if any(path.exists() and path.stat().st_size for path in (Path(f"{book}-wal"), Path(f"{book}-journal"))):
+        raise ApiError("unavailable", "The book did not close cleanly. Try again.")
+    kept.mkdir(mode=0o700, parents=True)
+    for source, name in ((book, "book.gnucash"), (upload, "uploaded.gnucash")):
+        shutil.copy2(source, kept / name)
+        with open(kept / name, "rb") as file:
+            os.fsync(file.fileno())
 
 
 class Supervisor:
@@ -87,6 +100,7 @@ class Supervisor:
             reply = await self._send(message, timeout)
             if reply["id"] != message["id"]:
                 raise ValueError("answer to a different request")
+            self.failures = 0
             if reply["ok"]:
                 return reply["result"]
             error = reply["error"]
@@ -117,6 +131,7 @@ class Supervisor:
         self._reap()
         if time.monotonic() < self.retry_at:
             raise ApiError("unavailable", DOWN)
+        self.failures += 1  # Until it answers a request. Opening the book is not enough.
         context = multiprocessing.get_context("spawn")
         self.conn, child = context.Pipe()
         self.process = context.Process(target=run, args=(self.target, child, self.book), daemon=True)
@@ -129,15 +144,18 @@ class Supervisor:
         except BaseException as exc:
             child.close()
             self._reap()
-            self.failures += 1
-            self.retry_at = time.monotonic() + min(60, 2**self.failures / 2)
+            self._back_off()
             if not isinstance(exc, Exception):
                 raise
             log.error("The worker could not open the book: %s %s", type(exc).__name__, exc)
             raise ApiError("unavailable", DOWN) from None
-        self.failures = 0
+        if self.failures > 3:
+            self._back_off()  # Used only if this one dies too.
         asyncio.get_running_loop().add_reader(self.process.sentinel, self._died, self.process)
         log.info("Worker %s is ready", self.process.pid)
+
+    def _back_off(self) -> None:
+        self.retry_at = time.monotonic() + min(60, 2**self.failures / 2)
 
     def _died(self, process) -> None:
         asyncio.get_running_loop().remove_reader(process.sentinel)
@@ -171,6 +189,57 @@ class Supervisor:
         if conn:
             conn.close()
 
+    async def replace_book(self, new: Path, kept: Path, upload: Path, user: str, not_empty: str) -> None:
+        """Put `new` in place of an empty book, with nobody able to write in between.
+
+        The old book and the uploaded file are copied to the folder `kept` first. If the new
+        book will not open, the old one comes back.
+        """
+        if self.closing:
+            raise ApiError("unavailable", DOWN)
+        async with self.lock:
+            await self._ensure()
+            if any((await self._request("book.counts", {}, user, self.timeout)).values()):
+                raise ApiError("conflict", not_empty)
+            await self._stop()
+            book, old = Path(self.book), new.with_name("old.gnucash")
+            try:
+                try:
+                    await asyncio.to_thread(_keep, book, kept, upload)
+                    os.link(book, old)
+                    os.replace(new, book)
+                except OSError as exc:
+                    log.error("Could not replace the book: %s", exc)
+                    shutil.rmtree(kept, ignore_errors=True)  # An incomplete copy.
+                    raise ApiError(
+                        "unavailable", "The new book could not be put in place, so your book has not been changed. "
+                        "The disk may be full."
+                    ) from None
+                try:
+                    await self._ensure()
+                except ApiError:
+                    # What the new book left in its log must never be played into the old one.
+                    for ending in ("-wal", "-shm", "-journal"):
+                        Path(f"{book}{ending}").unlink(missing_ok=True)
+                    os.replace(old, book)  # Needs no space, unlike a copy.
+                    self.retry_at = 0.0
+                    raise ApiError("invalid", "The imported book could not be opened.", "file") from None
+            finally:
+                self._recover_soon()
+
+    async def _stop(self) -> None:
+        """Let the worker close the book itself."""
+        if self.process and self.process.is_alive():
+            asyncio.get_running_loop().remove_reader(self.process.sentinel)  # This is no accident.
+            try:
+                self.conn.send(None)
+            except OSError:
+                pass  # It has just died.
+            await asyncio.to_thread(self.process.join, self.SHUTDOWN)
+            if self.process.exitcode != 0:
+                log.error("The worker did not close cleanly (%s)", self.process.exitcode)
+        self._reap()
+
     async def close(self) -> None:
         """Finish the request in hand, then let the worker close the book itself."""
         self.closing = True
@@ -178,13 +247,5 @@ class Supervisor:
             self.recovery.cancel()
             await asyncio.wait({self.recovery})
         async with self.lock:
-            if self.process and self.process.is_alive():
-                try:
-                    self.conn.send(None)
-                except OSError:
-                    pass  # It has just died.
-                await asyncio.to_thread(self.process.join, self.SHUTDOWN)
-                if self.process.exitcode != 0:
-                    log.error("The worker did not close cleanly (%s)", self.process.exitcode)
-            self._reap()
+            await self._stop()
         self.pool.shutdown()

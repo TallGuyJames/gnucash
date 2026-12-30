@@ -8,6 +8,7 @@ from web.api.errors import ApiError
 from web.api.routes import export
 
 from .conftest import ORIGIN, headers
+from .test_worker import running
 from .test_engine_e2e import accounts, call, lunch, real  # noqa: F401  (fixtures)
 
 V1 = "/api/v1"
@@ -111,3 +112,28 @@ def test_starts_again_when_the_book_changes(client, app, changes, tries, sign):
     else:
         assert asyncio.run(export.everything(read, db, "x")) == [tries, tries]
     assert len(seen) == tries
+
+
+def test_downloads_take_turns(settings, cloudflare, monkeypatch):
+    """Several large ones side by side once kept everybody else out of the engine."""
+    now, most = 0, 0
+
+    async def everything(*_, **__):
+        nonlocal now, most
+        now += 1
+        most = max(most, now)
+        await asyncio.sleep(0.1)
+        now -= 1
+        return []
+
+    monkeypatch.setattr(export, "everything", everything)
+
+    async def test():
+        async with running(settings, cloudflare) as client:
+            paths = [f"{V1}/search.csv", f"{V1}/accounts/{'1' * 32}/register.csv"] * 4
+            found = await asyncio.gather(*(client.get(path) for path in paths))
+            assert sorted(response.status_code for response in found) == [200] * 5 + [503] * 3
+            assert (await client.get(paths[0])).status_code == 200
+
+    asyncio.run(test())
+    assert most == 1

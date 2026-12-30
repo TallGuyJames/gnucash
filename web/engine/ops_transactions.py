@@ -9,7 +9,7 @@ from .book import commodity_name
 from .errors import OpError, conflict, invalid
 from .ops_accounts import BUSINESS, SECURITIES, account_id
 from .registry import op
-from .values import (UNSET, check_version, content_version, format_amount, parse_amount,
+from .values import (MAX_UNITS, UNSET, check_version, content_version, format_amount, parse_amount,
                      parse_bool, parse_date, parse_decimal, parse_limit, parse_text)
 
 RECONCILED = ("y", "f")  # reconciled, or frozen into a closed period
@@ -51,9 +51,10 @@ def serialize(transaction):
         # Why the engine will not let this be edited, for example a posted invoice.
         "read_only_reason": transaction.GetReadOnly() or None,
     }
-    # Renaming an account must not make open edits of its transactions stale.
-    own = content | {"splits": [{k: v for k, v in s.items() if k != "account_name"}
-                                for s in content["splits"]]}
+    # Renaming an account must not make open edits of its transactions stale, and neither
+    # must a restart, after which the engine may list the splits in another order.
+    own = content | {"splits": sorted(({k: v for k, v in s.items() if k != "account_name"}
+                                       for s in content["splits"]), key=lambda s: s["id"])}
     return content | {"version": content_version(own)}
 
 
@@ -79,7 +80,7 @@ def _read_lines(book, splits, currency, existing):
     if not isinstance(splits, list) or not splits or len(splits) > 1000:
         raise invalid("A transaction needs between 1 and 1000 splits.", "splits")
     fraction = currency.get_fraction()
-    lines, total, used = [], 0, set()
+    lines, total, moved, used = [], 0, 0, set()
     for index, given in enumerate(splits):
         field = f"splits.{index}"
         if not isinstance(given, dict):
@@ -135,6 +136,9 @@ def _read_lines(book, splits, currency, existing):
                            parse_text(given.get("action"), f"{field}.action"),
                            reconcile, old))
         total += value.num()  # every value has the currency's own denominator
+        moved += abs(value.num())
+    if moved >= 2 * MAX_UNITS:  # the engine would run out of digits while adding them up
+        raise invalid("The amounts are too large together.", "splits")
     if total:
         off_by = format_amount(GncNumeric(total, fraction), fraction)
         raise invalid(f"The splits do not balance. They are off by {off_by}.", "splits")

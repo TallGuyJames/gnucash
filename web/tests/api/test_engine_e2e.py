@@ -1,5 +1,5 @@
 """The API with the real engine worker and a real book, through a real server process where
-that matters. Skipped only where the engine is not installed."""
+that matters. Without the engine these fail, unless GNCWEB_TESTS_WITHOUT_ENGINE=1 is set."""
 
 import asyncio
 import importlib.util
@@ -22,8 +22,11 @@ from web.api.app import create_app
 from .conftest import ADMIN, ORIGIN, headers, wait_until
 from .test_worker import running
 
-if importlib.util.find_spec("gnucash") is None:
-    pytest.skip("the engine is not installed; source web/env.sh", allow_module_level=True)
+if os.environ.get("GNCWEB_TESTS_WITHOUT_ENGINE") == "1":
+    pytest.skip("GNCWEB_TESTS_WITHOUT_ENGINE is set", allow_module_level=True)
+found = importlib.util.find_spec("gnucash")
+if found is None or found.origin is None:  # From the top of the repository, its gnucash folder is found too.
+    pytest.fail("The engine is not installed. Source web/env.sh, or set GNCWEB_TESTS_WITHOUT_ENGINE=1.", pytrace=False)
 
 V1 = "/api/v1"
 REPO = Path(__file__).parents[3]

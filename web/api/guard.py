@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException
 from starlette.datastructures import Headers, MutableHeaders
 
-from .auth import User
+from .auth import NO_ACCESS, User
 from .errors import ApiError, error_response
 
 log = logging.getLogger("gncweb")
@@ -71,12 +71,15 @@ class Guard:
         try:
             if is_api:
                 receive = await self._check(scope, receive)
+            elif scope["path"] != "/healthz":
+                # Any signed-in person may load the app, which then tells them they have no access.
+                await self.state.auth.email(scope)
             await self.app(scope, receive, send_with_headers)
         except Exception as exc:
             if started:
                 raise
             if not isinstance(exc, ApiError):
-                log.exception("Unhandled error on %s %s", scope["method"], scope["path"])
+                log.exception("Unhandled error on %s %r", scope["method"], scope["path"])
                 exc = ApiError("internal", "Something went wrong on the server.")
             await error_response(exc)(scope, receive, send_with_headers)
 
@@ -85,7 +88,7 @@ class Guard:
         email = await self.state.auth.email(scope)
         user = self.state.db.user(email)
         if not user:
-            raise ApiError("no_access", "You are signed in, but nobody has given you access to this book.")
+            raise ApiError("no_access", NO_ACCESS)
         if scope["method"] not in SAFE:
             self._check_origin(headers)
         scope.setdefault("state", {})["user"] = User(email, user["role"])
@@ -98,8 +101,11 @@ class Guard:
         else:
             # A browser cannot be made to lie about Host. The scheme is not compared, because
             # TLS ends in front of this server.
-            parts = urlsplit(origin)
-            same = parts.scheme in ("http", "https") and parts.netloc == headers.get("host", "").lower() != ""
+            try:
+                parts = urlsplit(origin)
+                same = parts.scheme in ("http", "https") and parts.netloc == headers.get("host", "").lower() != ""
+            except ValueError:
+                same = False
         if not same:
             raise ApiError("forbidden", "This request did not come from the app.")
 

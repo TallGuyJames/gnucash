@@ -116,6 +116,7 @@ def test_manage_people(call, audit):
     new = call("POST", "/users", {"email": " New@Example.com ", "role": "viewer"}, role="admin", expect=201)
     assert (new["email"], new["role"], new["created_by"]) == ("new@example.com", "viewer", ADMIN)
     call("POST", "/users", {"email": "new@example.com", "role": "admin"}, role="admin", expect=409)
+    call("POST", "/users", {"email": "a\x1b[31m@example.com", "role": "viewer"}, role="admin", expect=422)
     call("POST", "/users", {"email": "nope", "role": "viewer"}, role="admin", expect=422)
     call("POST", "/users", {"email": "x@example.com", "role": "owner"}, role="admin", expect=422)
     assert call("PATCH", "/users/NEW@example.com", {"role": "editor"}, role="admin")["role"] == "editor"
@@ -188,3 +189,30 @@ def test_migrations(tmp_path):
     (folder / "0003_c.sql").unlink()
     with pytest.raises(SettingsError, match="newer version"):
         Database(path, folder)
+
+
+def test_failed_commit_does_not_block_later_ones(tmp_path):
+    db = Database(tmp_path / "app.db")
+    db.seed_admin("a@example.com")
+
+    def no_commit(action, name, *_):
+        denied = action == sqlite3.SQLITE_TRANSACTION and name == "COMMIT"
+        return sqlite3.SQLITE_DENY if denied else sqlite3.SQLITE_OK
+
+    db.con.set_authorizer(no_commit)
+    with pytest.raises(sqlite3.DatabaseError):
+        db.add_user("a@example.com", "b@example.com", "viewer")
+    db.con.set_authorizer(None)
+    assert db.user("b@example.com") is None
+    db.add_user("a@example.com", "c@example.com", "viewer")
+
+
+def test_full_disk_is_reported_as_such(tmp_path):
+    db = Database(tmp_path / "app.db")
+    db.seed_admin("a@example.com")
+    pages = db.con.execute("PRAGMA page_count").fetchone()[0]
+    db.con.execute(f"PRAGMA max_page_count = {pages}")
+    with pytest.raises(sqlite3.OperationalError, match="full"):
+        for _ in range(50):
+            db.begin_write("a@example.com", "x.create", None, {"text": "x" * 3000}, None, "")
+    assert not db.con.in_transaction

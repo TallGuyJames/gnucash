@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -80,3 +81,30 @@ def test_failed_backup_removes_nothing(env, db, problem):
     assert len(saved(env)) == 3
     if problem == "missing":
         assert not book.exists()
+
+
+def test_backup_finishes_while_the_book_keeps_changing(env, db):
+    con = sqlite3.connect(env["GNCWEB_BOOK"], isolation_level=None, check_same_thread=False, timeout=10)
+    con.execute("PRAGMA journal_mode = WAL")
+    con.execute("PRAGMA synchronous = OFF")
+    con.execute("BEGIN")
+    con.executemany("INSERT INTO books VALUES (randomblob(3000))", [()] * 15000)
+    con.execute("COMMIT")
+    stop = threading.Event()
+
+    def write():
+        while not stop.wait(0.001):
+            con.execute("INSERT INTO books VALUES ('b')")
+
+    writer = threading.Thread(target=write)
+    writer.start()
+    try:
+        result = subprocess.run([SCRIPT], env=env, capture_output=True, text=True, timeout=20)
+    finally:
+        stop.set()
+        writer.join()
+        con.close()
+    assert result.returncode == 0, result.stderr
+    [folder] = saved(env)
+    with sqlite3.connect(folder / "book.gnucash") as copy:
+        assert copy.execute("SELECT count(*) FROM books").fetchone()[0] > 15000
