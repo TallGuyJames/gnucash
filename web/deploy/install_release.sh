@@ -111,6 +111,11 @@ switch() { # Atomic: the link always points at a whole release.
 # The server refuses these too. Asking here gives a first run a clear end instead of a failure.
 unfilled() { grep -E '^GNCWEB_(CF_TEAM|CF_AUD|ADMIN_EMAIL)=' "$release/web/deploy/gncweb.env.example" | grep -qxFf - "$config"; }
 
+# Asked before anything is stopped. The server refuses it too.
+if grep -Eq '^[[:space:]]*GNCWEB_DEV_USER=.' "$config" && ! grep -qx 'GNCWEB_REHEARSAL=1' "$config"; then
+    fail "GNCWEB_DEV_USER lets people in without signing in. Take it out of $config."
+fi
+
 timers=("$name-backup.timer" "$name-maintenance.timer")
 previous=
 [[ ! -L $current ]] || previous=$(readlink "$current")

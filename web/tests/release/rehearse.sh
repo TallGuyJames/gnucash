@@ -59,6 +59,12 @@ must "$archive"
 is "first run waits for settings" "$(grep -c 'Not started' "$work/log") $(systemctl is-active $name || true)" "1 inactive"
 sed -i -e '/GNCWEB_CF_/d' -e '/^GNCWEB_ADMIN_EMAIL/d' -e "s/^GNCWEB_PORT=.*/GNCWEB_PORT=$port/" \
     -e '$a GNCWEB_DEV_USER=dev@example.com' /etc/$name/gncweb.env
+must_not "$archive"
+is "the sign-in bypass is refused" "$(grep -c 'without signing in' "$work/log") $(systemctl is-active $name || true)" "1 inactive"
+# Only the server's own check is left when somebody edits the settings later.
+if (cd /opt/$name/current && GNCWEB_BOOK=/x GNCWEB_DATA=/x GNCWEB_DEV_USER=dev@example.com python3 -c \
+    'from web.api.settings import Settings; Settings.from_env()') 2>/dev/null; then bad "the server accepts the sign-in bypass"; fi
+echo GNCWEB_REHEARSAL=1 >>/etc/$name/gncweb.env
 settings=$(sha256sum /etc/$name/gncweb.env)
 
 must "$archive"
@@ -156,7 +162,7 @@ for _ in {1..50}; do [[ $(wc -l <$state/data/alerts || true) != 3 ]] || break; s
 is "failures run the command" "$(sort -u $state/data/alerts | tr '\n' ' ')" "$name-backup $name-maintenance "
 
 # With Cloudflare sign-in, as in real use. No token: nobody can sign in here.
-sed -i -e '/GNCWEB_DEV_USER/d' -e '/GNCWEB_ON_FAILURE/d' -e '/GNCWEB_BACKUPS_COPY/d' /etc/$name/gncweb.env
+sed -i -e '/GNCWEB_DEV_USER/d' -e '/GNCWEB_REHEARSAL/d' -e '/GNCWEB_ON_FAILURE/d' -e '/GNCWEB_BACKUPS_COPY/d' /etc/$name/gncweb.env
 printf '%s\n' GNCWEB_CF_TEAM=rehearsal "GNCWEB_CF_AUD=$(printf 'a%.0s' {1..64})" GNCWEB_ADMIN_EMAIL=owner@rehearsal.test >>/etc/$name/gncweb.env
 accounts() { (cd /opt/$name/current && runuser -u $name -- env GNCWEB_DATA=$state/data GNCWEB_PORT=$port \
     python3 -m web.api.control check) | python3 -c 'import json, sys; print(json.load(sys.stdin)["accounts"])'; }

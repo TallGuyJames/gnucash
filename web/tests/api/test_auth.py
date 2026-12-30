@@ -442,3 +442,13 @@ def test_each_example_value_is_refused_by_itself(name):
     for value in (example, example.upper() if name != "GNCWEB_CF_AUD" else example):
         with pytest.raises(SettingsError, match=f"{name} still holds the example"):
             Settings.from_env({**good, name: value})
+
+
+def test_dev_user_refused_in_an_installed_release(tmp_path, monkeypatch):
+    env = {"GNCWEB_BOOK": "/b", "GNCWEB_DATA": "/d", "GNCWEB_DEV_USER": "dev@example.com"}
+    assert Settings.from_env(env).dev_user == "dev@example.com"
+    (tmp_path / "RELEASE").touch()
+    monkeypatch.setattr("web.api.settings.INSTALLED", tmp_path / "RELEASE")
+    with pytest.raises(SettingsError, match="without signing in"):
+        Settings.from_env(env)
+    assert Settings.from_env({**env, "GNCWEB_REHEARSAL": "1"}).dev_user == "dev@example.com"

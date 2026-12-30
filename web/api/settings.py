@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_UI = Path(__file__).resolve().parent.parent / "ui" / "dist"
+INSTALLED = Path(__file__).resolve().parents[2] / "RELEASE"  # Only a packed release has this file.
 TEAM_SUFFIX = ".cloudflareaccess.com"
 # From web/deploy/gncweb.env.example. Taken as they are, these would let in the wrong people.
 EXAMPLES = {"cf_team": "example", "cf_aud": "replace-with-the-application-audience-tag", "admin_email": "admin@example.com"}
@@ -129,6 +130,8 @@ class Settings:
             timeout=number("GNCWEB_TIMEOUT", cls.timeout, float),
             start_timeout=number("GNCWEB_START_TIMEOUT", cls.start_timeout, float),
         )
+        if settings.dev_user and INSTALLED.exists() and env.get("GNCWEB_REHEARSAL") != "1":
+            raise SettingsError("GNCWEB_DEV_USER lets people in without signing in, so an installed server refuses it.")
         for name, example in EXAMPLES.items():
             if getattr(settings, name) == example:
                 raise SettingsError(f"GNCWEB_{name.upper()} still holds the example value.")
