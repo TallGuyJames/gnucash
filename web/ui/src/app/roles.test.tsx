@@ -105,6 +105,12 @@ describe('overview', () => {
   })
 })
 
+it('explains a missing invitation instead of offering a retry', async () => {
+  renderApp('/', { replies: { 'GET /me': new Refuse(403, 'no_access', 'No access.') } })
+  expect(await screen.findByText('You do not have access to this book')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+})
+
 it('offers a retry when the server cannot be reached', async () => {
   const app = renderApp('/', { replies: { 'GET /me': LOST } })
   expect(await screen.findByText(/Could not reach the server/)).toBeInTheDocument()

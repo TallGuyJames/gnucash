@@ -11,6 +11,7 @@ import { Empty, ErrorState, Loading } from '@/components/states'
 import { TransactionEditor } from '@/components/transaction-editor'
 import { TransactionTable } from '@/components/transaction-table'
 import { Button, Field, Input } from '@/components/ui'
+import { downloadUrl } from '@/lib/api'
 import { isIsoDate } from '@/lib/dates'
 import { parseInput } from '@/lib/money'
 import { useSearch } from '@/lib/queries'
@@ -46,7 +47,18 @@ function Search({ search }: { search: Filters }) {
   const close = () => setHeld(null)
 
   return (
-    <Page title="Search">
+    <Page
+      title="Search"
+      actions={
+        active && (
+          <Button asChild>
+            <a download href={downloadUrl('/search.csv', search)}>
+              Download CSV
+            </a>
+          </Button>
+        )
+      }
+    >
       <form
         role="search"
         aria-label="Search the book"

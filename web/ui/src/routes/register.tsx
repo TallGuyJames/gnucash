@@ -14,6 +14,7 @@ import { TransactionEditor } from '@/components/transaction-editor'
 import { ReconcileMark } from '@/components/transaction-view'
 import { Button, Tag } from '@/components/ui'
 import { forDisplay, isBusinessType, isSecurityType, typeInfo } from '@/lib/accounts'
+import { downloadUrl } from '@/lib/api'
 import { isIsoDate } from '@/lib/dates'
 import { useIsPhone } from '@/lib/hooks'
 import { absolute, sign } from '@/lib/money'
@@ -53,10 +54,8 @@ function Register({ account }: { account: Account }) {
   const [held, setHeld] = useState<Held | null>(null)
   const [adding, setAdding] = useState<Draft | 'quick' | null>(null)
   const [editing, setEditing] = useState(false)
-  const query = useRegister(account.id, {
-    date_from: isIsoDate(from) ? from : undefined,
-    date_to: isIsoDate(to) ? to : undefined,
-  })
+  const range = { date_from: isIsoDate(from) ? from : undefined, date_to: isIsoDate(to) ? to : undefined }
+  const query = useRegister(account.id, range)
   const rows = held?.rows ?? query.items
   const info = typeInfo(account.type)
   const path = account.full_name.slice(0, -account.name.length).replace(/:$/, '')
@@ -144,6 +143,11 @@ function Register({ account }: { account: Account }) {
             <Link to="/search" search={{ account_id: account.id }}>
               Search this account
             </Link>
+          </Button>
+          <Button asChild>
+            <a download href={downloadUrl(`/accounts/${account.id}/register.csv`, range)}>
+              Download CSV
+            </a>
           </Button>
           {canEdit && <Button onClick={() => setEditing(true)}>Edit account</Button>}
           {isPhone && quick && adding === null && (

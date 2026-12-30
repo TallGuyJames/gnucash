@@ -9,8 +9,8 @@ React 18, TypeScript strict, Vite, Tailwind 3, TanStack Router and Query. The AP
     npm run lint
     npm run build      # type check, then dist/, which the API serves
 
-The API refuses writes from another origin. To try writes in `npm run dev`, set the API's
-`GNCWEB_ORIGIN=http://localhost:5173`, or build and open the API's own address.
+The API refuses writes from another origin. The dev proxy keeps the browser's Host header, so
+writes work there; do not set `changeOrigin`.
 
 ## Add a screen
 
@@ -79,7 +79,8 @@ they carry light and dark. Text is sentence case and plain.
 
 The server sends a strict policy: no inline scripts, no `<style>` tags. React's `style` prop is fine.
 Radix Select and ScrollArea inject styles, so do not add them. `react-remove-scroll` does too and is
-replaced by a stub in `vite.config.ts`. `npm run preview` sends the same policy.
+replaced by a stub in `vite.config.ts`. Show a report with
+`<iframe src={url} sandbox="allow-same-origin allow-modals">`, not `srcdoc` or a blob, which lose its styles. `npm run preview` sends the same policy.
 
 ## Tests
 

@@ -27,12 +27,21 @@ export const messageOf = (error: unknown): string =>
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 type Params = Record<string, string | boolean | null | undefined>
 
-export async function api<T>(method: Method, path: string, options: { params?: Params; body?: unknown } = {}): Promise<T> {
+/** Address of a file to download, for a plain link. */
+export function downloadUrl(path: string, params: Params): string {
+  return `${BASE}${path}${queryOf(params)}`
+}
+
+function queryOf(params: Params = {}): string {
   const query = new URLSearchParams()
-  for (const [key, value] of Object.entries(options.params ?? {})) {
+  for (const [key, value] of Object.entries(params)) {
     if (value !== null && value !== undefined && value !== '') query.set(key, `${value}`)
   }
-  const search = query.size ? `?${query}` : ''
+  return query.size ? `?${query}` : ''
+}
+
+export async function api<T>(method: Method, path: string, options: { params?: Params; body?: unknown } = {}): Promise<T> {
+  const search = queryOf(options.params)
 
   let response: Response
   try {

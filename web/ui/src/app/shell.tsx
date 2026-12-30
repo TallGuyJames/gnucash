@@ -4,9 +4,10 @@ import { Link, Outlet, useNavigate } from '@tanstack/react-router'
 import { Check, ChevronsUpDown, Menu as MenuIcon, Plus, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { ErrorState, Loading } from '@/components/states'
+import { Empty, ErrorState, Loading } from '@/components/states'
 import { Toaster } from '@/components/toast'
 import { Button, Input } from '@/components/ui'
+import { ApiError } from '@/lib/api'
 import { useShortcut } from '@/lib/hooks'
 import { useMe } from '@/lib/queries'
 import { atLeast } from '@/lib/roles'
@@ -22,6 +23,13 @@ export function Shell() {
   useEffect(() => applyAccent(accent), [accent])
 
   if (me.isPending) return <Loading label="Opening the book" />
+  if (!me.data && me.error instanceof ApiError && me.error.code === 'no_access') {
+    return (
+      <Empty title="You do not have access to this book">
+        You are signed in, but nobody has added your email address yet. Ask an admin of this book to add you, then reload this page.
+      </Empty>
+    )
+  }
   if (!me.data) return <ErrorState error={me.error} retry={() => void me.refetch()} />
   return <SignedIn me={me.data} />
 }
