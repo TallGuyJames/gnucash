@@ -2,9 +2,14 @@
 
 import asyncio
 import io
+import os
 import re
+import signal
 import socket
+import sqlite3
 import subprocess
+from contextlib import closing
+from decimal import Decimal
 
 import pytest
 from PIL import Image
@@ -13,7 +18,7 @@ from web.api import pdf as api_pdf
 from web.api import reports as api_reports
 from web.api.errors import ApiError
 
-from .conftest import ADMIN, PEOPLE, headers
+from .conftest import ADMIN, PEOPLE, headers, wait_until
 from .test_engine_e2e import call, real  # noqa: F401  (fixtures)
 from .test_reports import needs_reports
 
@@ -32,7 +37,7 @@ def shop(call):  # noqa: F811
         assert response.status_code == wanted, response.text
         return response.json()
 
-    shop.client = call.client
+    shop.app, shop.client = call.app, call.client
     shop.id = {
         name: shop("POST", "/accounts", {"name": name, "type": kind})["id"]
         for name, kind in (("Bank", "BANK"), ("Receivable", "RECEIVABLE"), ("Payable", "PAYABLE"),
@@ -262,6 +267,50 @@ def test_invoice_pdf_keeps_amounts_on_the_page(shop, tmp_path):
     assert text.count("$123.46") == 3 and "Pay soon." in text and "<script>" in text
     for wanted in (made["subtotal"], made["tax"], made["total"]):
         assert f"${wanted}" in text, text
+
+
+@pytest.mark.parametrize("kind, credit_note", [("invoices", False), ("bills", False),
+                                               ("invoices", True), ("bills", True)])
+def test_draft_changed_after_a_restart_is_saved(shop, book, tmp_path, kind, credit_note):
+    """The answer used to show the new amount while the file kept the old one."""
+    def restart():
+        worker = shop.app.state.worker
+        old = worker.process.pid
+        os.kill(old, signal.SIGKILL)
+        wait_until(lambda: worker.process and worker.process.pid != old and not worker.lock.locked(), 60)
+
+    def in_file():
+        side = "i" if kind == "invoices" else "b"
+        with closing(sqlite3.connect(f"file:{book.path}?mode=ro", uri=True)) as con:
+            lines = con.execute(f"SELECT quantity_num, quantity_denom, {side}_price_num, {side}_price_denom,"
+                                " description FROM entries").fetchall()
+            rates = con.execute("SELECT amount_num, amount_denom FROM taxtable_entries").fetchall()
+        net = sum(abs(Decimal(a) / b * c / d) for a, b, c, d, _ in lines)
+        return net, sorted(line[4] for line in lines), {Decimal(a) / b for a, b in rates}
+
+    owner = shop.customer if kind == "invoices" else shop(
+        "POST", "/vendors", {"name": "Synthetic Vendor", "tax_table_id": shop.table["id"]})
+    account = shop.id["Sales" if kind == "invoices" else "Rent"]
+    line = {"account_id": account, "description": "Old", "price": "20.00", "tax_table_id": shop.table["id"]}
+    made = shop("POST", f"/{kind}", {"owner_id": owner["id"], "date_opened": "2026-01-05",
+                                     "credit_note": credit_note, "lines": [line, line]})  # fmt: skip
+    path, table = f"/{kind}/{made['id']}", f"/tax_tables/{shop.table['id']}"
+    assert (made["total"], in_file()) == ("43.30", (40, ["Old", "Old"], {Decimal("8.25")}))
+
+    restart()
+    lines = [made["lines"][0] | {"description": "New", "price": "50.00", "quantity": "3"}, made["lines"][1]]
+    changed = shop("PATCH", path, {"version": made["version"], "lines": lines})
+    assert (changed["subtotal"], changed["total"]) == ("170.00", "184.03")  # tax 14.025
+    now = shop("GET", table)
+    shop("PATCH", table, {"version": now["version"], "entries": [now["entries"][0] | {"amount": "10"}]})
+    before = shop("GET", path)
+    assert before["total"] == "187.00"
+
+    restart()
+    assert shop("GET", path) == before and shop("GET", table)["entries"][0]["amount"] == "10"
+    assert in_file() == (170, ["New", "Old"], {Decimal(10)})
+    pdf = shop.client.get(f"{V1}{path}.pdf", headers=headers("viewer"))
+    assert pdf.status_code == 200 and "$187.00" in pdf_text(pdf.content, tmp_path)
 
 
 def test_long_invoice_pdf_starts_on_the_first_page(shop, tmp_path):

@@ -6,6 +6,7 @@ Reading files happens elsewhere, in web/importers. Rows arrive here as plain dic
 """
 import datetime
 import hashlib
+import itertools
 import json
 from collections import defaultdict
 
@@ -15,7 +16,7 @@ from . import native, native_bank
 from .book import commodity_name
 from .errors import OpError, invalid
 from .ops_accounts import BUSINESS, account_id
-from .ops_reconcile import exact
+from .ops_reconcile import exact, show
 from .ops_transactions import _apply_line, _read_lines, split_id
 from .registry import op
 from .values import parse_amount, parse_date, parse_text
@@ -62,6 +63,10 @@ def _check_rows(rows):
         raise invalid("Each row can be sent once.", "rows")
 
 
+def _other_id(row, online):
+    return bool(online and row["fitid"] and online != row["fitid"])
+
+
 def _find_existing(account, rows, posted, ignore=()):
     """Which rows are already in the book: {row number: (kind, split)}.
 
@@ -69,7 +74,7 @@ def _find_existing(account, rows, posted, ignore=()):
     imported  the bank's id, amount and date match, or an earlier import made this split
     changed   the bank's id matches but the amount or date does not. Some banks reuse ids
     same      same amount and day
-    near      same amount, a few days apart
+    near      same amount, a few days apart, or up to that under another bank id
     `posted` maps splits that earlier imports made or matched to the statement's date.
     """
     by_id, by_day = defaultdict(list), defaultdict(list)
@@ -104,25 +109,27 @@ def _find_existing(account, rows, posted, ignore=()):
                 if same == equal and split_id(split) not in used:
                     take(row, "imported" if equal else "changed", split)
                     break
-    for days in range(NEAR + 1):
-        for same_text in (True, False):
-            for row in rows:
+    # Splits with another bank id come last. They may be other payments, but some banks give
+    # the same payment a new id in every download, so a person has to say.
+    for other_id, days, same_text in itertools.product(
+            (False, True), range(NEAR + 1), (True, False)):
+        for row in rows:
+            if row["row"] in found:
+                continue
+            for day in {row["day"] - datetime.timedelta(days),
+                        row["day"] + datetime.timedelta(days)}:
+                for split, online, known, text in by_day.get((row["exact"], day), ()):
+                    if (split_id(split) in used
+                            or same_text != (text.casefold() == row["description"].casefold())
+                            or other_id != _other_id(row, online)
+                            # Without ids, two dates on statements are two payments.
+                            or (known and days and not other_id)):
+                        continue
+                    take(row, "near" if other_id else "imported" if known
+                         else "near" if days else "same", split)
+                    break
                 if row["row"] in found:
-                    continue
-                for day in {row["day"] - datetime.timedelta(days),
-                            row["day"] + datetime.timedelta(days)}:
-                    for split, online, known, text in by_day.get((row["exact"], day), ()):
-                        if (split_id(split) in used
-                                or same_text != (text.casefold() == row["description"].casefold())
-                                # Two different bank ids are two different payments.
-                                or (online and row["fitid"] and online != row["fitid"])
-                                # So are two different dates on statements.
-                                or (known and days)):
-                            continue
-                        take(row, "imported" if known else "near" if days else "same", split)
-                        break
-                    if row["row"] in found:
-                        break
+                    break
     return found
 
 
@@ -156,9 +163,11 @@ def _suggester(book, account):
     return suggest
 
 
-def _describe(kind, split):
+def _describe(row, kind, split):
     transaction = split.GetParent()
     return {"kind": kind, "split_id": split_id(split),
+            "amount": show(exact(split.GetAmount()), split.GetAccount()),
+            "other_id": _other_id(row, split.GetOnlineID()),
             "transaction_id": transaction.GetGUID().to_string(),
             "date": transaction.GetDate().date().isoformat(),
             "description": transaction.GetDescription() or ""}
@@ -184,7 +193,7 @@ def prepare(book, *, id, rows, currency=None, posted=None):
     found = _find_existing(account, read, posted or {})
     suggest = _suggester(book, account)
     items += [{"row": row["row"], "suggested_account_id": suggest(row), "problem": None,
-               "match": _describe(*found[row["row"]]) if row["row"] in found else None}
+               "match": _describe(row, *found[row["row"]]) if row["row"] in found else None}
               for row in read]
     return {"items": sorted(items, key=lambda item: item["row"])}
 
@@ -239,10 +248,9 @@ def confirm(book, *, id, draft_id, rows, posted=None, bank_id=None, taken=(),
 
     # Someone may have added these since the person looked, for example the same file.
     ignore = set(taken) | {split_id(s) for _, s in matches} | {split_id(s) for _, _, s in created if s}
-    by_number = {row["row"]: row for row in new}
-    for number, (kind, split) in _find_existing(account, new, posted or {}, ignore).items():
-        if (kind in ("imported", "same")
-                and split_id(split) != by_number[number].get("match_id")):
+    shown = {row.get("match_id") for row in new}
+    for number, (_, split) in _find_existing(account, new, posted or {}, ignore).items():
+        if split_id(split) not in shown:
             raise OpError("stale", "Some of these transactions were added while you were "
                           "reviewing. Check the rows again.", f"rows.{number}")
     currency = account.GetCommodity()

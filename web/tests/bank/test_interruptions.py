@@ -300,6 +300,68 @@ def test_one_of_two_equal_payments_was_already_there(bank, book):
     assert (saved(book), bank.balance()) == (2, "-9.00")
 
 
+def renamed(rows, letter="N"):
+    return [(day, value, f"{letter}{n}", *rest) for n, (day, value, _, *rest) in enumerate(rows)]
+
+
+def test_a_bank_that_changes_every_id_adds_nothing_without_a_choice(bank, book):
+    bank.confirm(bank.fill(bank.upload(ofx(JANUARY), account=bank.bank)["items"][0]))
+    [draft] = bank.upload(ofx(renamed(JANUARY)), account=bank.bank)["items"]
+    assert actions(draft) == ["review"] * 4
+    assert all(row["match"]["other_id"] for row in draft["rows"])
+    assert "change its transaction ids" in "".join(draft["statement"]["warnings"])
+    draft = bank.fill(draft)  # accounts alone are not a choice
+    assert bank.confirm(draft, 409)["error"]["field"] == "rows.0.action"
+    assert saved(book) == 4
+    draft = bank("PATCH", f"/imports/{draft['id']}", {
+        "version": draft["version"], "rows": [{"row": n, "action": "skip"} for n in range(4)]})
+    assert bank.confirm(draft)["result"]["created"] == []
+    assert (saved(book), bank.balance()) == (4, "2428.90")
+
+
+def test_new_ids_confirmed_by_two_people(bank, book):
+    """Both files were reviewed before either was in the book, so neither showed a match."""
+    drafts = [bank.fill(bank.upload(ofx(rows), account=bank.bank)["items"][0]) for rows in (JANUARY, renamed(JANUARY))]
+    bank.confirm(drafts[0])
+    assert bank.confirm(drafts[1], 409)["error"]["code"] == "stale"
+    fresh = bank("GET", f"/imports/{drafts[1]['id']}")
+    assert actions(fresh) == ["review"] * 4
+    assert "change its transaction ids" in "".join(fresh["statement"]["warnings"])
+    assert saved(book) == 4
+
+
+def test_a_real_equal_payment_with_its_own_id_can_be_added(bank, book):
+    bank.confirm(bank.fill(bank.upload(ofx(JANUARY), account=bank.bank)["items"][0]))
+    [draft] = bank.upload(ofx([("2026-01-06", "-4.50", "F7", "CORNER CAFE")]), account=bank.bank)["items"]
+    assert (actions(draft), draft["statement"]["warnings"]) == (["review"], [])
+    bank.confirm(bank.fill(draft, action="add"))
+    assert (saved(book), bank.balance()) == (5, "2424.40")
+    # Now every id is known, so all of it is recognised without asking.
+    [again] = bank.upload(ofx([*JANUARY, ("2026-01-06", "-4.50", "F7", "CORNER CAFE")]))["items"]
+    assert actions(again) == ["skip"] * 5
+
+
+def test_a_changed_amount_cannot_be_matched(bank):
+    bank.confirm(bank.fill(bank.upload(ofx(JANUARY), account=bank.bank)["items"][0]))
+    [draft] = bank.upload(ofx([("2026-01-09", "-63.10", "F3", "GREEN GROCER")]))["items"]
+    assert (draft["rows"][0]["match"]["kind"], draft["rows"][0]["match"]["amount"]) == ("changed", "-62.10")
+    body = {"version": draft["version"], "rows": [{"row": 0, "action": "match"}]}
+    assert "different" in bank("PATCH", f"/imports/{draft['id']}", body, 422)["error"]["message"]
+
+
+def test_untouched_imports_expire(bank, book):
+    done, old, saving, new = (bank.upload(ofx(JANUARY), account=bank.bank)["items"][0] for _ in range(4))
+    bank.confirm(bank.fill(done))
+    con = bank.app.state.db.con
+    con.execute("UPDATE imports SET updated_at = '2020-01-01T00:00:00.000Z' WHERE id != ?", (new["id"],))
+    con.execute("UPDATE imports SET status = 'confirming' WHERE id = ?", (saving["id"],))
+    latest = bank.upload(ofx(JANUARY), account=bank.bank)["items"][0]
+    assert {item["id"] for item in bank("GET", "/imports")["items"]} == {
+        done["id"], saving["id"], new["id"], latest["id"]}
+    assert con.execute("SELECT count(*), count(data) FROM import_files").fetchone()[:] == (4, 3)
+    assert actions(latest) == ["skip"] * 4  # what was imported is still remembered
+
+
 def test_card_file_with_purchases_as_positive_is_pointed_out(bank):
     card = bank("POST", "/accounts", {"name": "Visa", "type": "CREDIT"}, 201)["id"]
     text = "Date,Description,Amount\n2026-01-15,Cafe,4.50\n2026-01-16,Shop,20.00\n2026-01-20,Payment,-100.00\n"
