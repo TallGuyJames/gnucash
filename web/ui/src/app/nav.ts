@@ -1,5 +1,5 @@
 import {
-  BookOpen, CalendarClock, ChartNoAxesColumn, CheckCheck, Coins, FileInput, FileText, History, Home, Receipt,
+  BookOpen, CalendarClock, ChartNoAxesColumn, CheckCheck, Coins, FileInput, FileText, HandCoins, History, Home, Receipt,
   Search, Settings, Store, Target, UserRound, Users, type LucideIcon,
 } from 'lucide-react'
 
@@ -24,10 +24,11 @@ export const NAV: NavItem[] = [
   { label: 'Reconcile', to: '/reconcile', icon: CheckCheck, group: 'Books', needs: 'editor', ready: false },
   { label: 'Import', to: '/import', icon: FileInput, group: 'Books', needs: 'editor', ready: false },
   { label: 'Reports', to: '/reports', icon: ChartNoAxesColumn, group: 'Books', ready: true },
-  { label: 'Customers', to: '/customers', icon: UserRound, group: 'Sales', ready: false },
-  { label: 'Invoices', to: '/invoices', icon: FileText, group: 'Sales', ready: false },
-  { label: 'Vendors', to: '/vendors', icon: Store, group: 'Purchases', ready: false },
-  { label: 'Bills', to: '/bills', icon: Receipt, group: 'Purchases', ready: false },
+  { label: 'Customers', to: '/customers', icon: UserRound, group: 'Sales', ready: true },
+  { label: 'Invoices', to: '/invoices', icon: FileText, group: 'Sales', ready: true },
+  { label: 'Payments', to: '/payments', icon: HandCoins, group: 'Sales', ready: true },
+  { label: 'Vendors', to: '/vendors', icon: Store, group: 'Purchases', ready: true },
+  { label: 'Bills', to: '/bills', icon: Receipt, group: 'Purchases', ready: true },
   { label: 'Scheduled', to: '/scheduled', icon: CalendarClock, group: 'Planning', ready: false },
   { label: 'Budgets', to: '/budgets', icon: Target, group: 'Planning', ready: false },
   { label: 'Prices', to: '/prices', icon: Coins, group: 'Planning', ready: false },

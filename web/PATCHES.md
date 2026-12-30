@@ -18,3 +18,19 @@ standard reports are now built, tested and installed without GTK or WebKit. With
   `(gnucash gnome-utils)`, which are the only GUI modules the reports import. They hold the URL
   builder, a progress call that does nothing, and "is the GUI running" (no). Used only without
   `WITH_GNUCASH`. If upstream adds a URL type to `gnc-html.cpp`, add it to `headless/html.scm`.
+
+## Cleared references reach the database
+
+Cherry-picked from upstream's `stable` branch, commit `abd4f5e476`, which is newer than 5.18:
+`libgnucash/backend/sql/gnc-sql-column-table-entry.cpp`, with its own test in
+`libgnucash/backend/dbi/test/`. Without it, clearing a customer's terms or tax table, or taking
+a payment out of a document's lot, looks right until the book is reopened, when the old link
+comes back. Drop it when moving to a release that has it.
+
+## Equity statement after closing the year
+
+- `gnucash/report/reports/standard/equity-statement.scm`: new option "Leave closing entries out of
+  investments and withdrawals", off by default, so the report is unchanged unless asked. Closing
+  entries (the engine's closing flag, or the report's own text pattern) moved the year's expenses
+  through equity and added the same amount to both figures. The web app always turns it on.
+- `gnucash/report/reports/standard/test/test-equity-statement.scm`: three checks with it on.

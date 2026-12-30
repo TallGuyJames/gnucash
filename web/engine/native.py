@@ -1,0 +1,78 @@
+"""Engine functions that the Python bindings do not export, called in the same library."""
+import ctypes
+from pathlib import Path
+
+import gnucash
+
+_engine = ctypes.CDLL("libgnc-engine.so")  # already loaded, so found by soname
+
+# Our own addition, installed beside the engine: see sql_transaction.cpp.
+_extra = ctypes.CDLL(str(Path(gnucash.__file__).parents[3] / "libgncweb.so"))
+
+
+def _declare(name, result, *args, library=_engine):
+    function = getattr(library, name)
+    function.restype, function.argtypes = result, args
+    return function
+
+
+_ptr = ctypes.c_void_p
+_set_guid = _declare("qof_instance_set_guid", None, _ptr, ctypes.c_char_p)
+_sx_users = _declare("gnc_sx_get_sxes_referencing_account", _ptr, _ptr, _ptr)
+_referrers = _declare("qof_instance_get_referring_object_list", _ptr, _ptr)
+disable_transaction_log = _declare("xaccLogDisable", None)
+_mark_dirty = _declare("qof_book_mark_session_dirty", None, _ptr)
+_begin, _commit, _rollback, _changed = (
+    _declare(name, ctypes.c_bool, _ptr, library=_extra)
+    for name in ("gncweb_begin", "gncweb_commit", "gncweb_rollback", "gncweb_changed"))
+
+# The engine rolls back an object it could not save, and says so only through this callback.
+_failures = []
+_OnFailure = ctypes.CFUNCTYPE(None, _ptr, ctypes.c_int)
+_on_failure = _OnFailure(lambda _, code: _failures.append(code))  # must stay referenced
+_declare("gnc_engine_add_commit_error_callback", None, _OnFailure, _ptr)(_on_failure, None)
+
+
+def take_failures():
+    """Error codes of saves that failed since the last call."""
+    codes = list(_failures)
+    _failures.clear()
+    return codes
+
+
+def begin(qof_book):
+    return _begin(pointer(qof_book))
+
+
+def commit(qof_book):
+    return _commit(pointer(qof_book))
+
+
+def rollback(qof_book):
+    return _rollback(pointer(qof_book))
+
+
+def changed(qof_book):
+    """Has the open operation written anything to the database?"""
+    return _changed(pointer(qof_book))
+
+
+def pointer(obj):
+    """Address of the C object behind a wrapper or a raw SWIG pointer."""
+    return int(getattr(obj, "instance", obj))
+
+
+def mark_unsaved(qof_book):
+    """Make the next save write a new book out in full."""
+    _mark_dirty(pointer(qof_book))
+
+
+def set_guid(obj, guid_hex):
+    """Give a newly made object a chosen GUID, as the file loaders do."""
+    _set_guid(pointer(obj), bytes.fromhex(guid_hex))
+
+
+def account_is_referenced(qof_book, account):
+    """True if a scheduled transaction, budget, tax table or similar uses the account."""
+    return bool(_sx_users(pointer(qof_book), pointer(account))
+                or _referrers(pointer(account)))
