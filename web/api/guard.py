@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException
 from starlette.datastructures import Headers, MutableHeaders
 
-from .auth import User
+from .auth import NO_ACCESS, User
 from .errors import ApiError, error_response
 
 log = logging.getLogger("gncweb")
@@ -85,7 +85,7 @@ class Guard:
         email = await self.state.auth.email(scope)
         user = self.state.db.user(email)
         if not user:
-            raise ApiError("no_access", "You are signed in, but nobody has given you access to this book.")
+            raise ApiError("no_access", NO_ACCESS)
         if scope["method"] not in SAFE:
             self._check_origin(headers)
         scope.setdefault("state", {})["user"] = User(email, user["role"])

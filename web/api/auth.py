@@ -20,6 +20,7 @@ log = logging.getLogger("gncweb.auth")
 
 HEADER = "cf-access-jwt-assertion"
 ROLES = ("viewer", "editor", "admin")
+NO_ACCESS = "You are signed in, but nobody has given you access to this book."
 SIGN_IN = "Your sign-in could not be checked. Reload the page to sign in again."
 
 
@@ -140,8 +141,13 @@ class Require:
     def __init__(self, role: str):
         self.role = role
 
-    def __call__(self, request: Request) -> User:
-        user: User = request.state.user
+    async def __call__(self, request: Request) -> User:
+        """Looks the person up again: this runs after the body has arrived, and someone who
+        sends one slowly may have lost their role since the request began."""
+        found = request.app.state.db.user(request.state.user.email)
+        if not found:
+            raise ApiError("no_access", NO_ACCESS)
+        user = User(found["email"], found["role"])
         if ROLES.index(user.role) < ROLES.index(self.role):
             raise ApiError("forbidden", f"You need the {self.role} role to do this.")
         return user

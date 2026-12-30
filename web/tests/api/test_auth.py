@@ -330,3 +330,43 @@ def test_bad_environment(change):
 
 def test_error_type_defaults_to_engine():
     assert ApiError("something new", "x").status == 500
+
+
+@pytest.mark.parametrize("change", ["removed", "demoted"])
+def test_role_lost_while_the_body_is_still_arriving(client, app, change):
+    """Otherwise an admin could hold a request open and use it to get back in."""
+    db = app.state.db
+    db.add_user(ADMIN, "leaver@example.com", "admin")
+
+    async def take_away():
+        if change == "removed":
+            db.remove_user(ADMIN, "leaver@example.com")
+        else:
+            db.set_role(ADMIN, "leaver@example.com", "viewer")
+
+    async def send():
+        # TestClient joins the body first, so this talks to the app directly.
+        messages = [(b'{"email": "back@example.com",', True), (b'"role": "admin"}', False)]
+        sent = []
+
+        async def receive():
+            chunk, more = messages.pop(0)
+            if not more:
+                await take_away()
+            return {"type": "http.request", "body": chunk, "more_body": more}
+
+        async def reply(message):
+            sent.append(message)
+
+        names = {"Host": "books.example.com", "Origin": ORIGIN, "Content-Type": "application/json",
+                 "Cf-Access-Jwt-Assertion": token("leaver@example.com")}
+        scope = {
+            "type": "http", "method": "POST", "path": "/api/v1/users", "raw_path": b"/api/v1/users", "root_path": "",
+            "query_string": b"", "headers": [(k.lower().encode(), v.encode()) for k, v in names.items()],
+            "server": ("127.0.0.1", 8000), "http_version": "1.1", "scheme": "http",
+        }
+        await app(scope, receive, reply)
+        return sent[0]["status"]
+
+    assert client.portal.call(send) == 403
+    assert db.user("back@example.com") is None
