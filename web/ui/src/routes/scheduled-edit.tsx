@@ -123,7 +123,7 @@ function Editor({ scheduled, currency }: { scheduled?: Scheduled; currency: stri
         else requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
       }}
     >
-      <fieldset disabled={!canEdit} className="min-w-0 space-y-5">
+      <fieldset disabled={!canEdit || save.isPending} className="min-w-0 space-y-5">
         <Sheet className="space-y-4 px-4 py-4">
           <Field label="Name" error={at('name')} className="max-w-xl" hint="How it appears in the list of schedules.">
             <Input autoFocus={!base} value={form.name} onChange={(e) => set({ name: e.target.value })} />

@@ -54,6 +54,20 @@ describe('scheduled', () => {
   })
 })
 
+it('does not take changes to a schedule while it is being saved', async () => {
+  const app = renderApp(`/scheduled/${rent.id}`, {
+    replies: {
+      [`GET /scheduled/${rent.id}`]: rent, 'GET /scheduled/preview': { schedule_text: '', dates: [] },
+      [`PATCH /scheduled/${rent.id}`]: () => new Promise(() => {}),
+    },
+  })
+  const name = await screen.findByLabelText('Name')
+  await app.user.type(name, ' of the shop')
+  await app.user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(app.writes()).toHaveLength(1))
+  expect(name).toBeDisabled()
+})
+
 it('deletes from a list, and after a refusal tries again with the newer version', async () => {
   let version = 's1'
   const app = renderApp('/scheduled', {
@@ -133,6 +147,27 @@ describe('budget grid', () => {
       ],
     })
   })
+
+  it('keeps what is typed while a save is on its way', async () => {
+    let answer = () => {}
+    const app = renderApp(`/budgets/${id}`, {
+      replies: {
+        [`GET /budgets/${id}`]: () => (app.writes().length ? plan('v2', '-700.00') : plan('v1', '-500.00')),
+        [`PUT /budgets/${id}/amounts`]: () => new Promise((resolve) => (answer = () => resolve(plan('v2', '-700.00')))),
+      },
+    })
+    const january = await screen.findByRole('textbox', { name: 'Sales, Jan 26' })
+    await app.user.clear(january)
+    await app.user.type(january, '700')
+    await app.user.click(screen.getByRole('button', { name: 'Save amounts' }))
+    await app.user.type(screen.getByRole('textbox', { name: 'Sales, Feb 26' }), '800')
+    answer()
+    expect(await screen.findByText('Budget saved')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Sales, Feb 26' })).toHaveValue('800')
+    await app.user.click(screen.getByRole('button', { name: 'Save amounts' }))
+    await waitFor(() => expect(app.writes()).toHaveLength(2))
+    expect(app.writes()[1]!.body).toEqual({ version: 'v2', amounts: [{ account_id: SALES.id, period: 1, amount: '-800.00' }] })
+  })
 })
 
 describe('investments', () => {
@@ -161,5 +196,19 @@ describe('investments', () => {
     await app.user.click(dialog.getByRole('button', { name: 'Record sale' }))
     expect(await dialog.findByText('You only have 10 shares.')).toBeInTheDocument()
     expect(app.writes()[0]!.body).toMatchObject({ account_id: acme.id, shares: '20', price: '15', cash_account_id: CHECKING.id, gain_account_id: gains.id })
+  })
+
+  it('asks for an account before working out gains', async () => {
+    const app = renderApp('/investments', {
+      replies: {
+        'GET /accounts': list([...ACCOUNTS, acme, gains]), 'GET /investments/gains': list([]),
+        'GET /investments/holdings': list([{ ...holding, cost: null, needs_gains: true }], { totals: [] }),
+      },
+    })
+    await app.user.click(await screen.findByRole('button', { name: 'Actions for ACME' }))
+    await app.user.click(await screen.findByRole('menuitem', { name: 'Work out missing gains' }))
+    await app.user.click(await screen.findByRole('button', { name: 'Work out gains' }))
+    expect(await screen.findByText('Choose an account.')).toBeInTheDocument()
+    expect(app.writes()).toHaveLength(0)
   })
 })
