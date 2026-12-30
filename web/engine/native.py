@@ -22,9 +22,14 @@ _sx_users = _declare("gnc_sx_get_sxes_referencing_account", _ptr, _ptr, _ptr)
 _referrers = _declare("qof_instance_get_referring_object_list", _ptr, _ptr)
 disable_transaction_log = _declare("xaccLogDisable", None)
 _mark_dirty = _declare("qof_book_mark_session_dirty", None, _ptr)
+_fix_budget_signs = _declare("gnc_maybe_scrub_all_budget_signs", ctypes.c_int, _ptr)
+_sort_dirty = _declare("gnc_account_set_sort_dirty", None, _ptr)
+_sort_splits = _declare("xaccAccountSortSplits", None, _ptr, ctypes.c_int)
+_recompute = _declare("xaccAccountRecomputeBalance", None, _ptr)
 _begin, _commit, _rollback, _changed = (
     _declare(name, ctypes.c_bool, _ptr, library=_extra)
     for name in ("gncweb_begin", "gncweb_commit", "gncweb_rollback", "gncweb_changed"))
+_loaded = _declare("gncweb_loaded", None, _ptr, library=_extra)
 _unsaved = _declare("gncweb_unsaved", ctypes.c_char_p, _ptr, library=_extra)
 
 # The engine rolls back an object it could not save, and says so only through this callback.
@@ -58,6 +63,11 @@ def changed(qof_book):
     return _changed(pointer(qof_book))
 
 
+def loaded(qof_book):
+    """Close the edits that reading a book left open."""
+    _loaded(pointer(qof_book))
+
+
 def unsaved(qof_book):
     """Type of an object changed in memory but not saved, or None."""
     found = _unsaved(pointer(qof_book))
@@ -72,6 +82,19 @@ def pointer(obj):
 def mark_unsaved(qof_book):
     """Make the next save write a new book out in full."""
     _mark_dirty(pointer(qof_book))
+
+
+def fix_budget_signs(qof_book):
+    """Turn the signs of an older version's budgets round, as the desktop program does."""
+    _fix_budget_signs(pointer(qof_book))
+
+
+def sort_splits(account):
+    """Put an account's splits in order again. After a change of a transaction's dates the
+    engine otherwise does this only the next time the book is opened."""
+    _sort_dirty(pointer(account))
+    _sort_splits(pointer(account), True)
+    _recompute(pointer(account))
 
 
 def set_guid(obj, guid_hex):

@@ -10,6 +10,7 @@
 (use-modules (ice-9 match)
              (ice-9 textual-ports)
              (srfi srfi-1)
+             (srfi srfi-11)
              (system foreign)
              (system foreign-library)
              (gnucash json)
@@ -118,6 +119,64 @@
          (unless (equal? converted (gnc-optiondb-lookup-value db section name))
            (fail "engine" (format #f "The report refused ~a / ~a." section name) field)))))))
 
+;; An account whose currency has no exchange rate cannot be converted, so its amount is listed
+;; beside the totals. Then leave out zero figures, or an empty account adds a stray "0.00" in
+;; its own currency to every total. If there are amounts, name the currencies for the page.
+(define (note-unpriced! db book spec)
+  (define (get section name) (gnc-optiondb-lookup-value db section name))
+  (define (day name convert) (convert (gnc:date-option-absolute-time (get "General" name))))
+  (define currency (get "Commodities" "Report's currency"))
+  (define (foreign? acc) (not (gnc-commodity-equal (xaccAccountGetCommodity acc) currency)))
+  (define (unpriced? acc)               ; the test the report itself makes
+    (let ((commodity (xaccAccountGetCommodity acc)))
+      (and (foreign? acc)
+           (zero? (gnc-pricedb-convert-balance-latest-price
+                   (gnc-pricedb-get-db book) (gnc-commodity-get-fraction commodity)
+                   commodity currency)))))
+  (define (earnings? acc)
+    (memv (xaccAccountGetType acc) (list ACCT-TYPE-INCOME ACCT-TYPE-EXPENSE ACCT-TYPE-TRADING)))
+  (define one-day? (eq? (get "General" "Period duration") 'disabled))
+  (match (vector->list spec)
+    ((section name _ balance-sheet? _)
+     (let* ((end (day "End Date" gnc:time64-end-day-time))
+            (start (cond ((not balance-sheet?) (day "Start Date" gnc:time64-start-day-time))
+                         (one-day? end)
+                         (else (day "Start Date" gnc:time64-end-day-time))))
+            (accounts (filter (lambda (acc) (or balance-sheet? (earnings? acc)))
+                              (get "Accounts" "Accounts")))
+            (unpriced (filter unpriced? accounts))
+            ;; Retained earnings are converted only if every income and expense account can be.
+            (listed (if (and balance-sheet? (any earnings? unpriced))
+                        (filter (lambda (acc) (or (unpriced? acc)
+                                                  (and (earnings? acc) (foreign? acc))))
+                                accounts)
+                        unpriced)))
+       (define (shown? acc)
+         (define splits
+           (filter (lambda (split)
+                     (<= start (xaccTransGetDate (xaccSplitGetParent split)) end))
+                   (xaccAccountGetSplits acc)))
+         (if balance-sheet?
+             (any (lambda (amount) (not (zero? amount)))
+                  (cons* (xaccAccountGetBalanceAsOfDate acc start)
+                         (xaccAccountGetBalanceAsOfDate acc end)
+                         (if (= start end) '() (map xaccSplitGetBalance splits))))
+             (any (lambda (split)
+                    (not (or (zero? (xaccSplitGetAmount split))
+                             (xaccTransGetIsClosingTxn (xaccSplitGetParent split)))))
+                  splits)))
+       (unless (null? unpriced)
+         (gnc-set-option db section name #t)
+         (write-file "unpriced.json"
+                     (scm->json-string
+                      (list->vector
+                       (cons (gnc-commodity-get-mnemonic currency)
+                             (sort (delete-duplicates
+                                    (map (lambda (acc)
+                                           (gnc-commodity-get-mnemonic (xaccAccountGetCommodity acc)))
+                                         (filter shown? listed)))
+                                   string<?))))))))))
+
 (define (main request)
   (define (get key) (assoc-ref request key))
   (debug-set! stack 200000)
@@ -131,8 +190,11 @@
          (options (gnc:make-report-options template))
          (book (gnc-get-current-book)))
     (unless options (fail "engine" "The report is not installed." #f))
-    (for-each (lambda (spec) (set-option! (gnc:optiondb options) book spec))
-              (vector->list (get "options")))
+    (let-values (((last first) (partition (lambda (spec) (equal? (vector-ref spec 2) "if_unpriced"))
+                                          (vector->list (get "options")))))
+      (for-each (lambda (spec) (set-option! (gnc:optiondb options) book spec)) first)
+      ;; This one looks at what the others chose.
+      (for-each (lambda (spec) (note-unpriced! (gnc:optiondb options) book spec)) last))
     (match (gnc:render-report (gnc-report-find (gnc:make-report template options)))
       (((? string? html) _) (write-file "out.html" html))
       ((_ err)

@@ -2,23 +2,18 @@
 import argparse
 import os
 import sys
-import tempfile
 
 from . import registry
-from .book import Book
+from .book import Book, build
 from .errors import OpError
 
 
 def create(path, chart, currency="USD", company=None, fiscal_year_start=None):
     """Build the book beside its final place, then give it its name in one step."""
-    path = os.path.abspath(path)
-    if os.path.lexists(path):
-        raise FileExistsError(path)
     registry.load_ops()
     old_mask = os.umask(0o077)
     try:
-        with tempfile.TemporaryDirectory(dir=os.path.dirname(path), prefix=".new-book-") as folder:
-            draft = os.path.join(folder, "book.gnucash")
+        with build(path) as draft:
             with Book.create(draft) as book:
                 registry.call(book, "setup.apply_chart", {"chart": chart, "currency": currency})
                 changes = {}
@@ -29,7 +24,6 @@ def create(path, chart, currency="USD", company=None, fiscal_year_start=None):
                 if changes:
                     version = registry.call(book, "book.settings", {})["version"]
                     registry.call(book, "book.update_settings", {"version": version} | changes)
-            os.link(draft, path)  # unlike a rename, this fails if the name has been taken
     finally:
         os.umask(old_mask)
 
