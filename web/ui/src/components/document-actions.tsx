@@ -1,21 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
-import { api, ApiError, isStale, messageOf } from '@/lib/api'
+import { api, ApiError, messageOf } from '@/lib/api'
 import { documentTitle, sideOf, useOpenItems, useTerms } from '@/lib/business'
 import type { BusinessDocument, Credit } from '@/lib/business-types'
 import { isIsoDate } from '@/lib/dates'
 import { sign } from '@/lib/money'
 import { useAccounts, useWrite } from '@/lib/queries'
+import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
 import { DateInput } from './date-input'
 import { DateText } from './date-text'
 import { FormDialog } from './dialog'
 import { Money } from './money'
 import { toast } from './toast'
 import { Checkbox, Field, Select } from './ui'
-
-const problemOf = (error: Error | null) =>
-  error ? (isStale(error) ? 'Someone else changed this. Close this box to see their version, then try again.' : messageOf(error)) : undefined
 
 /** Posting puts the document into the accounts and starts the clock on its due date. */
 export function PostDialog({ document: d, onClose }: { document: BusinessDocument; onClose: () => void }) {
@@ -35,6 +33,7 @@ export function PostDialog({ document: d, onClose }: { document: BusinessDocumen
   const hasCredit = !d.credit_note && (open?.credits.length ?? 0) > 0
   const dueDate = due ?? (d.terms_id ? byTerms.data?.due_date : date) ?? ''
 
+  const refresh = useRefreshWhenOutdated()
   const post = useWrite(
     () =>
       api<BusinessDocument>('POST', `/${side.documents}/${d.id}/post`, {
@@ -52,6 +51,7 @@ export function PostDialog({ document: d, onClose }: { document: BusinessDocumen
         toast(`${documentTitle(saved)} ${saved.number} posted`)
         onClose()
       },
+      onError: refresh,
     },
   )
   const field = post.error instanceof ApiError ? post.error.field : null
@@ -70,7 +70,7 @@ export function PostDialog({ document: d, onClose }: { document: BusinessDocumen
       submitLabel="Post"
       busy={post.isPending}
       onSubmit={() => post.mutate(undefined)}
-      error={field === 'date' || field === 'due_date' || field === 'account_id' ? undefined : problemOf(post.error)}
+      error={field === 'date' || field === 'due_date' || field === 'account_id' ? undefined : outdatedMessage(post.error)}
     >
       <div className="grid grid-cols-2 gap-3">
         <Field label="Date" error={at('date')}>
@@ -103,9 +103,10 @@ export function CreditDialog({ document: d, credits, onClose }: { document: Busi
   const side = sideOf(d.kind)
   const [off, setOff] = useState<string[]>([])
   const chosen = credits.filter((c) => !off.includes(c.id))
+  const refresh = useRefreshWhenOutdated()
   const apply = useWrite(
     () => api<BusinessDocument>('POST', `/${side.documents}/${d.id}/apply_credit`, { body: { credit_ids: chosen.map((c) => c.id) } }),
-    { onSuccess: () => (toast('Credit used'), onClose()) },
+    { onSuccess: () => (toast('Credit used'), onClose()), onError: refresh },
   )
   return (
     <FormDialog
@@ -115,7 +116,7 @@ export function CreditDialog({ document: d, credits, onClose }: { document: Busi
       description="The oldest is used first. What this document does not need stays as credit."
       submitLabel="Use credit"
       busy={apply.isPending}
-      error={problemOf(apply.error) ?? (chosen.length ? undefined : 'Choose at least one credit.')}
+      error={outdatedMessage(apply.error) ?? (chosen.length ? undefined : 'Choose at least one credit.')}
       onSubmit={() => chosen.length && apply.mutate(undefined)}
     >
       <ul className="ledger space-y-2">

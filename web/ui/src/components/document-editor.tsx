@@ -11,6 +11,7 @@ import type { BusinessDocument, Owner } from '@/lib/business-types'
 import { cn } from '@/lib/cn'
 import { isIsoDate, today } from '@/lib/dates'
 import { useUnsavedWarning } from '@/lib/hooks'
+import { patch } from '@/lib/landed'
 import { isZero } from '@/lib/money'
 import { useWrite } from '@/lib/queries'
 import type { Account } from '@/lib/types'
@@ -112,7 +113,7 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
   const save = useWrite(
     ({ body }: { body: Record<string, unknown>; post: boolean }) =>
       base
-        ? api<BusinessDocument>('PATCH', `/${side.documents}/${base.id}`, { body: { ...body, version: base.version } })
+        ? patch<BusinessDocument>(`/${side.documents}/${base.id}`, base.version, body)
         : api<BusinessDocument>('POST', `/${side.documents}`, { body: { ...body, request_id: requestId.idFor(body) } }),
     {
       onSuccess: (saved, { post }) => {

@@ -198,6 +198,7 @@ describe('leaving, empty and lost saves', () => {
   it('still reports a clash when the record says something else', async () => {
     await retry({ ...PAPER, description: 'Theirs', version: 'v2' })
     expect(await screen.findByRole('button', { name: 'Reload' })).toBeVisible()
-    expect(screen.queryByText('Changes saved')).not.toBeInTheDocument()
+    // Taken as saved, the editor would have closed.
+    expect(screen.getByRole('form', { name: 'Edit transaction' })).toBeVisible()
   })
 })

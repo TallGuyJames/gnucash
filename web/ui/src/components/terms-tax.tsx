@@ -2,11 +2,12 @@ import { Plus, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
 import { canPost } from '@/lib/accounts'
-import { api, ApiError, isStale, messageOf, useRequestId } from '@/lib/api'
+import { api, ApiError, useRequestId } from '@/lib/api'
 import { short, useTaxTables, useTerms } from '@/lib/business'
 import type { TaxTable, Terms } from '@/lib/business-types'
 import { isZero, parseInput } from '@/lib/money'
 import { useWrite } from '@/lib/queries'
+import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
 import { AccountPicker } from './account-picker'
 import { FormDialog } from './dialog'
 import { Sheet } from './page'
@@ -14,8 +15,6 @@ import { QueryState } from './states'
 import { toast } from './toast'
 import { Button, Field, Input, Select } from './ui'
 
-const CHANGED = 'Someone else changed this. Close this box and open it again to see their version.'
-const problemOf = (error: Error | null) => (error ? (isStale(error) ? CHANGED : messageOf(error)) : undefined)
 const whole = (text: string) => (/^\d{1,4}$/.test(text.trim()) ? parseInt(text, 10) : null)
 
 export function TermsAndTaxes() {
@@ -103,6 +102,7 @@ function TermsDialog({ terms, onClose }: { terms: Terms | null; onClose: () => v
   const [discount, setDiscount] = useState(terms && !isZero(terms.discount) ? short(terms.discount) : '')
   const [discountDays, setDiscountDays] = useState(terms?.discount_days ? `${terms.discount_days}` : '')
   const [problem, setProblem] = useState<Record<string, string>>({})
+  const refresh = useRefreshWhenOutdated()
   const save = useWrite(
     (body: Record<string, unknown>) =>
       terms
@@ -110,7 +110,10 @@ function TermsDialog({ terms, onClose }: { terms: Terms | null; onClose: () => v
         : api<Terms>('POST', '/terms', { body: { ...body, request_id: requestId.idFor(body) } }),
     {
       onSuccess: (saved) => (toast(`${saved.name} saved`), onClose()),
-      onError: (error) => error instanceof ApiError && error.field && setProblem({ [error.field]: error.message }),
+      onError: (error) => {
+        refresh(error)
+        if (error instanceof ApiError && error.field) setProblem({ [error.field]: error.message })
+      },
     },
   )
   const submit = () => {
@@ -126,7 +129,7 @@ function TermsDialog({ terms, onClose }: { terms: Terms | null; onClose: () => v
   const day = type === 'days'
   const placed = save.error instanceof ApiError && ['name', 'due_days', 'discount', 'discount_days'].includes(save.error.field ?? '')
   return (
-    <FormDialog open onClose={onClose} title={terms ? `Edit ${terms.name}` : 'New payment terms'} submitLabel={terms ? 'Save changes' : 'Add terms'} busy={save.isPending} onSubmit={submit} error={placed ? undefined : problemOf(save.error)}>
+    <FormDialog open onClose={onClose} title={terms ? `Edit ${terms.name}` : 'New payment terms'} submitLabel={terms ? 'Save changes' : 'Add terms'} busy={save.isPending} onSubmit={submit} error={placed ? undefined : outdatedMessage(save.error)}>
       <Field label="Name" error={problem.name} hint="Shown on invoices, such as Net 30.">
         <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
@@ -161,6 +164,7 @@ function TaxDialog({ tax, onClose }: { tax: TaxTable | null; onClose: () => void
   const [name, setName] = useState(tax?.name ?? '')
   const [rates, setRates] = useState<Rate[]>(() => tax?.entries.map((e) => ({ ...newRate(), account_id: e.account_id, type: e.type, amount: short(e.amount) })) ?? [newRate()])
   const [problem, setProblem] = useState<Record<string, string>>({})
+  const refresh = useRefreshWhenOutdated()
   const save = useWrite(
     (body: Record<string, unknown>) =>
       tax
@@ -169,6 +173,7 @@ function TaxDialog({ tax, onClose }: { tax: TaxTable | null; onClose: () => void
     {
       onSuccess: (saved) => (toast(`${saved.name} saved`), onClose()),
       onError: (error) => {
+        refresh(error)
         if (!(error instanceof ApiError) || !error.field) return
         const at = /^entries\.(\d+)/.exec(error.field)
         setProblem({ [at ? `rate${rates[+at[1]!]?.key}` : error.field]: error.message })
@@ -189,7 +194,7 @@ function TaxDialog({ tax, onClose }: { tax: TaxTable | null; onClose: () => void
   }
   const placed = save.error instanceof ApiError && /^(name$|entries\.)/.test(save.error.field ?? '')
   return (
-    <FormDialog open wide onClose={onClose} title={tax ? `Edit ${tax.name}` : 'New tax'} submitLabel={tax ? 'Save changes' : 'Add tax'} busy={save.isPending} onSubmit={submit} error={placed ? undefined : problemOf(save.error)}>
+    <FormDialog open wide onClose={onClose} title={tax ? `Edit ${tax.name}` : 'New tax'} submitLabel={tax ? 'Save changes' : 'Add tax'} busy={save.isPending} onSubmit={submit} error={placed ? undefined : outdatedMessage(save.error)}>
       <Field label="Name" error={problem.name} hint="Such as State sales tax.">
         <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
       </Field>

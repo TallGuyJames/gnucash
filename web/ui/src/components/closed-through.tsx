@@ -65,7 +65,7 @@ function Ask({ settings, open, onClose }: { settings: BookSettings; open: boolea
       }
       submitLabel={open ? 'Open all periods' : 'Close period'}
       busy={save.isPending}
-      error={save.error && (isStale(save.error) ? 'Somebody else just changed the settings. Check the date, then try again.' : messageOf(save.error))}
+      error={save.error && (isStale(save.error) ? 'Someone else just changed the settings. Check the date, then try again.' : messageOf(save.error))}
       onSubmit={submit}
     >
       {!open && (

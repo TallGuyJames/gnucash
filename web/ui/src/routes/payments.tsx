@@ -15,13 +15,14 @@ import { PaymentForm } from '@/components/payment-form'
 import { Empty, ErrorState, Loading, Notice, QueryState } from '@/components/states'
 import { toast } from '@/components/toast'
 import { Button, Field, Tag } from '@/components/ui'
-import { api, isStale, messageOf } from '@/lib/api'
+import { api } from '@/lib/api'
 import { fetchPayment, SIDES, useOpenItems } from '@/lib/business'
 import type { Payment } from '@/lib/business-types'
 import { isIsoDate } from '@/lib/dates'
 import { isZero } from '@/lib/money'
 import { usePaged, useWrite } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
+import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
 import { useQuery } from '@tanstack/react-query'
 
 const id = z.string().optional().catch(undefined)
@@ -205,10 +206,11 @@ function PaymentDetails({ payment: p }: { payment: Payment }) {
   const [asking, setAsking] = useState<'delete' | string | null>(null)
   const [deleted, setDeleted] = useState(false)
   const from = p.documents.find((d) => d.id === asking)
-  const why = (error: Error | null) => (error ? (isStale(error) ? 'Someone else changed this. Close this box, look again, then try once more.' : messageOf(error)) : undefined)
 
+  const refresh = useRefreshWhenOutdated()
   const unapply = useWrite((document_id: string) => api<Payment>('POST', `/payments/${p.id}/unapply`, { body: { version: p.version, document_id } }), {
     onSuccess: () => (toast('Kept as credit'), setAsking(null)),
+    onError: refresh,
   })
   const remove = useWrite(
     () => api<void>('DELETE', `/payments/${p.id}`, { params: { version: p.version, confirm_reconciled: p.reconciled || undefined } }),
@@ -218,6 +220,7 @@ function PaymentDetails({ payment: p }: { payment: Payment }) {
         toast(p.kind === 'credit' ? 'Credit taken back' : `${KIND[p.kind]} deleted`)
         void navigate({ to: side.name === 'customer' ? '/customers/$ownerId' : '/vendors/$ownerId', params: { ownerId: p.owner_id }, replace: true })
       },
+      onError: refresh,
     },
   )
   if (deleted) return null
@@ -305,7 +308,7 @@ function PaymentDetails({ payment: p }: { payment: Payment }) {
         confirmLabel="Take off"
         danger={false}
         busy={unapply.isPending}
-        error={why(unapply.error)}
+        error={outdatedMessage(unapply.error)}
         onConfirm={() => from && unapply.mutate(from.id)}
       />
       <ConfirmDialog
@@ -317,7 +320,7 @@ function PaymentDetails({ payment: p }: { payment: Payment }) {
         }`}
         confirmLabel={p.kind === 'credit' ? 'Take it back' : `Delete ${p.kind}`}
         busy={remove.isPending}
-        error={why(remove.error)}
+        error={outdatedMessage(remove.error)}
         onConfirm={() => remove.mutate(undefined)}
       />
     </Page>

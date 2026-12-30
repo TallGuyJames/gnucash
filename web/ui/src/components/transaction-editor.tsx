@@ -6,11 +6,12 @@ import { api, ApiError, isStale, messageOf, useRequestId } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { today } from '@/lib/dates'
 import { askToLeave, useUnsavedWarning } from '@/lib/hooks'
+import { patch } from '@/lib/landed'
 import { absolute, add, equal, isZero, parseInput, sign } from '@/lib/money'
 import { fetchTransaction, useAccounts, useWrite } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
 import {
-  absorb, alreadyHolds, blankLine, draftFrom, finish, imbalance, isBlank, lineValue, movesNothing, touchesReconciled, type Draft, type Line, type Problems,
+  absorb, blankLine, draftFrom, finish, imbalance, isBlank, lineValue, movesNothing, touchesReconciled, type Draft, type Line, type Problems,
 } from '@/lib/splits'
 import type { Transaction } from '@/lib/types'
 import { AccountPicker } from './account-picker'
@@ -162,13 +163,7 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
       if (base) {
         // The currency of an existing transaction is fixed, so it is not sent.
         const { currency: _currency, ...fields } = body
-        const change = { ...fields, version: base.version, ...(confirmed ? { confirm_reconciled: true } : {}) }
-        return api<Transaction>('PATCH', `/transactions/${base.id}`, { body: change }).catch(async (error: unknown) => {
-          if (!isStale(error)) throw error
-          const now = await fetchTransaction(base.id).catch(() => null)
-          if (now && alreadyHolds(now, fields)) return now
-          throw error
-        })
+        return patch<Transaction>(`/transactions/${base.id}`, base.version, fields, confirmed ? { confirm_reconciled: true } : {})
       }
       return api<Transaction>('POST', '/transactions', { body: { ...body, request_id: requestId.idFor(body) } })
     },

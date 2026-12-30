@@ -219,3 +219,34 @@ it('keeps the filter in the address, so a list of overdue invoices can be bookma
   await waitFor(() => expect(router.state.location.search).toEqual({ status: 'overdue' }))
   await waitFor(() => expect(calls.some((c) => c.path === '/invoices' && c.params.get('status') === 'overdue')).toBe(true))
 })
+
+it('takes a retried draft as saved when the lost save did land', async () => {
+  let answer: unknown = LOST
+  const { user, replies, writes } = editor('/invoices/i1', { 'PATCH /invoices/i1': () => answer })
+  await user.type(await screen.findByLabelText('Their reference'), 'PO 7')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  await screen.findByRole('alert')
+  replies['GET /invoices/i1'] = { ...DRAFT, reference: 'PO 7', version: 'd2' }
+  answer = new Refuse(409, 'stale', 'Changed.')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  expect(await screen.findByText('Draft saved')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull()
+  // The next change goes on top of the version that did land.
+  answer = DRAFT
+  await user.type(screen.getByLabelText('Their reference'), '1')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  await waitFor(() => expect(writes()[2]?.body.version).toBe('d2'))
+})
+
+it('does the same for a customer, and still shows a real clash', async () => {
+  const { user, replies } = editor('/customers/c1', { 'PATCH /customers/c1': new Refuse(409, 'stale', 'Changed.') })
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  await user.type(screen.getByLabelText('Phone'), '555 0101')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByRole('button', { name: 'Reload' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Reload' }))
+  await user.click(await screen.findByRole('button', { name: 'Keep what I typed' }))
+  replies['GET /customers/c1'] = { ...OWNER, address: { ...OWNER.address, phone: '555 0101' }, version: 'o2' }
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})

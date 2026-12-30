@@ -1,4 +1,4 @@
-import { absolute, add, currencyPlaces, equal, isZero, negate, parseInput, sign, withPlaces, type Decimal } from './money'
+import { absolute, add, currencyPlaces, isZero, negate, parseInput, sign, withPlaces, type Decimal } from './money'
 import { isIsoDate } from './dates'
 import { unitName } from './accounts'
 import type { Account, Reconcile, Transaction } from './types'
@@ -141,24 +141,6 @@ export function finish(draft: Draft, accounts: ReadonlyMap<string, Account>): { 
   if (hasProblems(problems)) return { body: null, problems }
   const { date, num, description, notes, currency } = draft
   return { body: { date, num: num.trim(), description: description.trim(), notes, currency, splits }, problems }
-}
-
-/**
- * Does the saved transaction already say what was sent? Then an earlier save did land, although its
- * answer was lost, and the newer version is our own and not somebody else's.
- */
-export function alreadyHolds(saved: Transaction, sent: Omit<TransactionBody, 'currency'>): boolean {
-  if (saved.void || saved.splits.length !== sent.splits.length) return false
-  if (saved.date !== sent.date || saved.num !== sent.num || saved.description !== sent.description || saved.notes !== sent.notes) return false
-  const left = [...saved.splits]
-  return sent.splits.every((s) => {
-    const at = left.findIndex(
-      (o) =>
-        (!s.id || s.id === o.id) && o.account_id === s.account_id && o.memo === s.memo && o.action === s.action && equal(o.value, s.value) && equal(o.amount, s.amount),
-    )
-    if (at >= 0) left.splice(at, 1)
-    return at >= 0
-  })
 }
 
 /** Nothing moves: no value, and no units of a security or other currency either. */

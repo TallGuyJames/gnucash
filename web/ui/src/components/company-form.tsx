@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
-import { api, ApiError, isStale, messageOf } from '@/lib/api'
+import { ApiError, isStale, messageOf } from '@/lib/api'
 import { useUnsavedWarning } from '@/lib/hooks'
+import { patch } from '@/lib/landed'
 import { fetchSettings, useWrite } from '@/lib/queries'
 import type { BookSettings, Company } from '@/lib/types'
 import { StaleNotice } from './stale'
@@ -65,12 +66,9 @@ export function CompanyForm({
 
   const save = useWrite(
     () =>
-      api<BookSettings>('PATCH', '/settings', {
-        body: {
-          version: base.version,
-          ...(Object.keys(changed).length ? { company: changed } : {}),
-          ...(form.fiscal_year_start !== base.fiscal_year_start ? { fiscal_year_start: form.fiscal_year_start } : {}),
-        },
+      patch<BookSettings>('/settings', base.version, {
+        ...(Object.keys(changed).length ? { company: changed } : {}),
+        ...(form.fiscal_year_start !== base.fiscal_year_start ? { fiscal_year_start: form.fiscal_year_start } : {}),
       }),
     {
       onSuccess: (saved) => {

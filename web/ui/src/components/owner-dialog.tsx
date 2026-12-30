@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 import { api, ApiError, isStale, messageOf, useRequestId } from '@/lib/api'
 import { fetchOwner, useTaxTables, type Side } from '@/lib/business'
+import { patch } from '@/lib/landed'
 import type { Address, Owner } from '@/lib/business-types'
 import { useCurrencies, useMe, useWrite } from '@/lib/queries'
 import { isZero, parseInput } from '@/lib/money'
@@ -94,7 +95,7 @@ export function OwnerDialog({ side, owner, onClose, onSaved }: { side: Side; own
       if (base) {
         // Nothing to send: do not write an empty change to the log.
         if (!Object.keys(send).length) return base
-        return api<Owner>('PATCH', `/${side.owners}/${base.id}`, { body: { ...send, version: base.version } })
+        return patch<Owner>(`/${side.owners}/${base.id}`, base.version, send)
       }
       return api<Owner>('POST', `/${side.owners}`, { body: { ...send, request_id: requestId.idFor(send) } })
     },

@@ -38,7 +38,7 @@ const watch = (run: () => void) => {
 /** True from the first request that was sent to the sign-in page until one gets through again. */
 export const useSignedOut = () => useSyncExternalStore(watch, () => signedOut)
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 type Params = Record<string, string | boolean | null | undefined>
 
 /** Address of a file to download, for a plain link. */

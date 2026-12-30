@@ -5,6 +5,7 @@ import { z } from 'zod'
 
 import { canSitUnder, isSecurityType, PICKABLE_TYPES, typeInfo, unitName, withDescendants } from '@/lib/accounts'
 import { api, ApiError, isStale, messageOf, useRequestId } from '@/lib/api'
+import { patch } from '@/lib/landed'
 import { useAccounts, useMe, useWrite } from '@/lib/queries'
 import type { Account } from '@/lib/types'
 import { AccountPicker } from './account-picker'
@@ -64,7 +65,7 @@ export function AccountDialog({ account, parent, onClose }: { account?: Account;
       if (base) {
         const before = valuesFrom(base)
         const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => before[k as keyof Values] !== v))
-        return api<Account>('PATCH', `/accounts/${base.id}`, { body: { ...changed, version: base.version } })
+        return patch<Account>(`/accounts/${base.id}`, base.version, changed)
       }
       // Left out, the engine takes the parent's currency, or the book's.
       const body = { ...values, currency: values.currency.toUpperCase() || undefined }
