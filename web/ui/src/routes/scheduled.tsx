@@ -29,6 +29,7 @@ export const scheduledRoute = createRoute({
   component: function ScheduledPage() {
     const canEdit = useCan('editor')
     const all = usePaged<Scheduled>(['scheduled'], '/scheduled')
+    const [leaving, setLeaving] = useState<Scheduled | null>(null)
     return (
       <Page
         title="Scheduled"
@@ -49,7 +50,7 @@ export const scheduledRoute = createRoute({
               <div className="space-y-6">
                 <Due canEdit={canEdit} />
                 <Upcoming />
-                <Schedules items={all.items} canEdit={canEdit} />
+                <Schedules items={all.items} canEdit={canEdit} onDelete={setLeaving} />
               </div>
             ) : (
               <Sheet>
@@ -69,6 +70,8 @@ export const scheduledRoute = createRoute({
             )
           }
         </QueryState>
+        {/* Not inside the list: that goes away with its last row, and a refusal must stay readable. */}
+        {leaving && <DeleteSchedule scheduled={leaving} onClose={() => setLeaving(null)} />}
       </Page>
     )
   },
@@ -241,19 +244,13 @@ function Upcoming() {
   )
 }
 
-function Schedules({ items, canEdit }: { items: Scheduled[]; canEdit: boolean }) {
+function Schedules({ items, canEdit, onDelete }: { items: Scheduled[]; canEdit: boolean; onDelete: (s: Scheduled) => void }) {
   const navigate = useNavigate()
   const refresh = useRefreshWhenOutdated()
-  const [leaving, setLeaving] = useState<Scheduled | null>(null)
   const change = useWrite((s: Scheduled) => api<Scheduled>('PATCH', `/scheduled/${s.id}`, { body: { version: s.version, enabled: !s.enabled } }), {
     onSuccess: (s) => toast(`${s.name} turned ${s.enabled ? 'on' : 'off'}`),
     onError: refresh,
   })
-  const remove = useWrite((s: Scheduled) => api<unknown>('DELETE', `/scheduled/${s.id}`, { params: { version: s.version } }), {
-    onSuccess: (_result, s) => (toast(`${s.name} deleted`), setLeaving(null)),
-    onError: refresh,
-  })
-
   const open = (s: Scheduled) => void navigate({ to: '/scheduled/$id', params: { id: s.id } })
   const name = (s: Scheduled) => (
     <span>
@@ -272,7 +269,7 @@ function Schedules({ items, canEdit }: { items: Scheduled[]; canEdit: boolean })
         actions={[
           { label: 'Edit', run: () => open(s) },
           { label: s.enabled ? 'Turn off' : 'Turn on', run: () => change.mutate(s) },
-          { label: 'Delete', danger: true, run: () => (remove.reset(), setLeaving(s)) },
+          { label: 'Delete', danger: true, run: () => onDelete(s) },
         ]}
       />
     )
@@ -316,16 +313,26 @@ function Schedules({ items, canEdit }: { items: Scheduled[]; canEdit: boolean })
           )}
         />
       </Sheet>
-      <ConfirmDialog
-        open={leaving !== null}
-        onClose={() => setLeaving(null)}
-        title="Delete this schedule?"
-        description={leaving && `${leaving.name} will stop. Transactions it already made stay in the book. To pause it, turn it off instead.`}
-        confirmLabel="Delete schedule"
-        busy={remove.isPending}
-        error={outdatedMessage(remove.error)}
-        onConfirm={() => leaving && remove.mutate(leaving)}
-      />
     </section>
+  )
+}
+
+function DeleteSchedule({ scheduled, onClose }: { scheduled: Scheduled; onClose: () => void }) {
+  const refresh = useRefreshWhenOutdated()
+  const remove = useWrite(() => api<unknown>('DELETE', `/scheduled/${scheduled.id}`, { params: { version: scheduled.version } }), {
+    onSuccess: () => (toast(`${scheduled.name} deleted`), onClose()),
+    onError: refresh,
+  })
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Delete this schedule?"
+      description={`${scheduled.name} will stop. Transactions it already made stay in the book. To pause it, turn it off instead.`}
+      confirmLabel="Delete schedule"
+      busy={remove.isPending}
+      error={outdatedMessage(remove.error)}
+      onConfirm={() => remove.mutate(undefined)}
+    />
   )
 }

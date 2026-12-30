@@ -78,6 +78,24 @@ it('deletes from a list, and after a refusal tries again with the newer version'
   expect(app.writes().map((w) => w.params.get('version'))).toEqual(['s1', 's2'])
 })
 
+it('keeps the refusal on screen when the only schedule is already gone', async () => {
+  let there = true
+  const app = renderApp('/scheduled', {
+    replies: {
+      'GET /scheduled': () => list(there ? [rent] : []), 'GET /scheduled/due': list([]), 'GET /scheduled/upcoming': list([]),
+      [`DELETE /scheduled/${rent.id}`]: () => {
+        there = false
+        return new Refuse(404, 'not_found', 'Not found.')
+      },
+    },
+  })
+  await app.user.click(await screen.findByRole('button', { name: 'Actions for Rent' }))
+  await app.user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  await app.user.click(await screen.findByRole('button', { name: 'Delete schedule' }))
+  expect(await screen.findByText('Nothing is scheduled yet')).toBeInTheDocument()
+  expect(screen.getByText(/This is no longer here/)).toBeInTheDocument()
+})
+
 describe('budget grid', () => {
   const id = 'b'.repeat(32)
   const plan = (version: string, january: string): Budget => ({
