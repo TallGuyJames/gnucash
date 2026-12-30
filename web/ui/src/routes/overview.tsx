@@ -1,4 +1,4 @@
-import { createRoute, Link } from '@tanstack/react-router'
+import { createRoute, Link, Navigate } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
 import { rootRoute } from '@/app/root'
@@ -7,10 +7,20 @@ import { Page, Sheet } from '@/components/page'
 import { Empty, ErrorState, Loading } from '@/components/states'
 import { TransactionTable } from '@/components/transaction-table'
 import { forDisplay } from '@/lib/accounts'
-import { useAccounts, useDashboard, useMe, useSearch } from '@/lib/queries'
+import { useAccounts, useBook, useDashboard, useMe, useSearch } from '@/lib/queries'
+import { useCan } from '@/lib/roles'
 import type { AccountType } from '@/lib/types'
 
-export const overviewRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: Overview })
+export const overviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  component: function OverviewPage() {
+    const book = useBook()
+    const isAdmin = useCan('admin')
+    // A new book has nothing to look at, so an admin starts with setting it up.
+    return book.data?.account_count === 0 && isAdmin ? <Navigate to="/setup" replace /> : <Overview />
+  },
+})
 
 const DAILY: ReadonlySet<AccountType> = new Set(['BANK', 'CASH', 'CREDIT'])
 

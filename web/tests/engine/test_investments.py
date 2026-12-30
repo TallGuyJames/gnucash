@@ -81,6 +81,8 @@ def test_first_in_first_out(call):
     found = holding(call)
     assert (found["quantity"], found["cost"], found["value"], found["unrealised_gain"]) == (
         "5.0000", "600.00", "750.00", "150.00")
+    assert call("investments.holdings")["totals"] == [
+        {"currency": "USD", "cost": "600.00", "value": "750.00", "unrealised_gain": "150.00"}]
     sale, = call("investments.gains")["items"]
     assert (sale["shares"], sale["proceeds"], sale["cost"], sale["gain"]) == (
         "15.0000", "2250.00", "1600.00", "650.00")
@@ -284,6 +286,7 @@ def test_book_with_sales_entered_elsewhere(call):
     found = holding(call)
     assert (found["quantity"], found["cost"], found["needs_gains"]) == ("5.0000", None, True)
     assert call("investments.gains")["items"][0]["gain"] is None
+    assert call("investments.holdings")["totals"][0]["cost"] is None
     refused(call, sell, "conflict", "account_id", "2026-04-05", "5", "90")
     for _ in range(2):
         done = call("investments.work_out_gains", account_id=a["Shares"],
