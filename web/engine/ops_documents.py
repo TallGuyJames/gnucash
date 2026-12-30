@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import gnucash
 from gnucash import gnucash_core_c as c
 
-from . import native, native_business as nb
+from . import native, native_business as nb, ops_owners, ops_setup
 from .book import commodity_name
 from .business import (CUSTOMER, VENDOR, day_of, document_direction,
                        document_label, document_owner, document_side, find_all, find_owner,
@@ -27,6 +27,7 @@ from .values import (UNSET, check_version, content_version, parse_bool, parse_da
 
 STATUSES = ("draft", "open", "partly_paid", "paid", "overdue", "credit")
 MAX_LINES = 500
+PRINTED_NOTE = "gncweb-printed-note"  # the slot for text the customer sees
 _DISCOUNT_TYPES = {"percent": c.GNC_AMT_TYPE_PERCENT, "amount": c.GNC_AMT_TYPE_VALUE}
 _DISCOUNT_HOW = {"before_tax": c.GNC_DISC_PRETAX, "same_time": c.GNC_DISC_SAMETIME,
                  "after_tax": c.GNC_DISC_POSTTAX}
@@ -42,6 +43,12 @@ def _key(mapping, value):
 
 def _entries(document):
     return c.gncInvoiceGetEntries(document)
+
+
+def _stored_discount(discount, kind, credit_note):
+    """The engine keeps a credit note's quantities negative, but takes a fixed discount as it
+    is, so it would add to the credit. Kept negative too, it takes away as on an invoice."""
+    return -discount if credit_note and kind == c.GNC_AMT_TYPE_VALUE else discount
 
 
 def _serialize_line(book, document, side, entry, fraction):
@@ -70,7 +77,8 @@ def _serialize_line(book, document, side, entry, fraction):
             entry, True, side.is_customer, credit_note)), fraction),
     }
     if side.is_customer:
-        line |= {"discount": money(nb.exact(get("Discount"))),
+        line |= {"discount": money(_stored_discount(nb.exact(get("Discount")),
+                                                    get("DiscountType"), credit_note)),
                  "discount_type": _key(_DISCOUNT_TYPES, get("DiscountType")),
                  "discount_how": _key(_DISCOUNT_HOW, get("DiscountHow"))}
     return line
@@ -111,6 +119,7 @@ def serialize(book, document, side):
         "terms_id": nb.guid(terms),
         "terms_name": (c.gncBillTermGetName(terms) or "") if terms is not None else "",
         "notes": c.gncInvoiceGetNotes(document) or "",
+        "printed_note": nb.get_slot(document, PRINTED_NOTE),
         "lines": [_serialize_line(book, document, side, e, fraction) for e in _entries(document)],
         "subtotal": money(nb.exact(c.gncInvoiceGetTotalSubtotal(document)), fraction),
         "tax": money(nb.exact(c.gncInvoiceGetTotalTax(document)), fraction),
@@ -178,7 +187,7 @@ def _defaults(book, side, owner, day):
             "discount_type": "percent", "discount_how": "before_tax"}
 
 
-def _read_lines(book, side, currency, lines, defaults, existing={}, current={}):
+def _read_lines(book, side, currency, credit_note, lines, defaults, existing={}, current={}):
     if not isinstance(lines, list) or len(lines) > MAX_LINES:
         raise invalid(f"Send a list of at most {MAX_LINES} lines.", "lines")
     checked, used = [], set()
@@ -209,7 +218,8 @@ def _read_lines(book, side, currency, lines, defaults, existing={}, current={}):
         table = full["tax_table_id"]
         if table is not None:
             table = original_tax_table(find_tax_table(book, table, f"{at}.tax_table_id"))
-            _check_tax_table(book, table, currency, f"{at}.tax_table_id")
+            _check_tax_table(book, table, currency, credit_note and taxable,
+                             f"{at}.tax_table_id")
         elif taxable and not (entry is not None and current[given["id"]]["taxable"]
                               and current[given["id"]]["tax_table_id"] is None):
             raise invalid("Choose a tax table for this line, or mark it as not taxable.",
@@ -260,8 +270,12 @@ def _check_account(account, currency, field):
         raise invalid(f"Choose an account in {currency}, like the rest of the document.", field)
 
 
-def _check_tax_table(book, table, currency, field):
-    for account_id, _, _ in nb.tax_entries(table):
+def _check_tax_table(book, table, currency, credited, field):
+    for account_id, kind, amount in nb.tax_entries(table):
+        if credited and kind == c.GNC_AMT_TYPE_VALUE and amount:
+            # The engine would charge it once more instead of giving it back.
+            raise invalid("A credit note cannot use a tax with a fixed amount. Mark the line as "
+                          "not taxable, and add the tax as a line of its own.", field)
         account = book.find_account(account_id)
         if account is None or commodity_name(account.GetCommodity()) != currency:
             raise invalid(f"That tax table uses an account that is not in {currency}.", field)
@@ -286,7 +300,9 @@ def _apply_line(book, document, side, line, position):
     put("TaxTable", line.table)
     put("TaxIncluded", line.tax_included)
     if side.is_customer:
-        put("Discount", raw(line.discount))
+        discount = _stored_discount(nb.exact(line.discount), line.discount_type,
+                                    c.gncInvoiceGetIsCreditNote(document))
+        put("Discount", raw(gnucash.GncNumeric(discount.numerator, discount.denominator)))
         put("DiscountType", line.discount_type)
         put("DiscountHow", line.discount_how)
     if line.entry is None:
@@ -335,6 +351,9 @@ def _read_header(book, side, own_id, given):
 
 def _apply_header(document, values):
     for field, value in values.items():
+        if field == "printed_note":
+            nb.set_slot(document, PRINTED_NOTE, value)
+            continue
         if field == "date_opened":
             value = nb.day_time(value)
         name = {"number": "ID", "date_opened": "DateOpened", "terms_id": "Terms",
@@ -342,22 +361,22 @@ def _apply_header(document, values):
         getattr(c, f"gncInvoiceSet{name}")(document, value)
 
 
-def _create(book, side, owner_id, date_opened, number, terms_id, reference, notes, credit_note,
-            lines, request_id):
+def _create(book, side, owner_id, date_opened, number, terms_id, reference, notes, printed_note,
+            credit_note, lines, request_id):
     guid = book.request_guid(f"{side.document}s.create", request_id)
     if guid and (existing := seek(book, guid, c.gncInvoiceLookup)) is not None:
         return serialize(book, existing, side)
     owner = find_owner(book, side, owner_id, "owner_id")
     parse_bool(credit_note, "credit_note")
     given = {"date_opened": date_opened or datetime.date.today().isoformat(),
-             "reference": reference, "notes": notes,
+             "reference": reference, "notes": notes, "printed_note": printed_note,
              "terms_id": nb.guid(original_terms(side.get(owner, "Terms")))
              if terms_id is UNSET else terms_id}
     if number is not None:
         given["number"] = number
     header = _read_header(book, side, None, given)
     currency = side.get(owner, "Currency")
-    checked = _read_lines(book, side, c.gnc_commodity_get_mnemonic(currency), lines,
+    checked = _read_lines(book, side, c.gnc_commodity_get_mnemonic(currency), credit_note, lines,
                           _defaults(book, side, owner, header["date_opened"]))
     if "number" not in header:
         header["number"] = new_number(
@@ -392,7 +411,7 @@ def _update(book, side, id, version, given, lines):
         owner = find_owner(book, side, now["owner_id"])
         day = c.gncInvoiceGetDateOpened(document).date()
         checked = _read_lines(
-            book, side, now["currency"], lines,
+            book, side, now["currency"], now["credit_note"], lines,
             _defaults(book, side, owner, header.get("date_opened", day)),
             {nb.guid(e): e for e in _entries(document)}, {x["id"]: x for x in now["lines"]})
     c.gncInvoiceBeginEdit(document)
@@ -411,8 +430,10 @@ def _duplicate(book, side, id, credit_note, date_opened, request_id):
              for line in source["lines"]]
     credit = source["credit_note"] if credit_note is None else credit_note
     reference = source["number"] if credit and not source["credit_note"] else source["reference"]
+    # How to pay an invoice does not belong on its credit note.
+    printed = source["printed_note"] if credit == source["credit_note"] else ""
     return _create(book, side, source["owner_id"], day, None, source["terms_id"], reference,
-                   source["notes"], credit, lines, request_id)
+                   source["notes"], printed, credit, lines, request_id)
 
 
 # Posting
@@ -435,7 +456,7 @@ def _post(book, side, id, version, date, due_date, account_id, memo, apply_credi
         _check_account(book.account(line["account_id"], field), now["currency"], field)
         if line["taxable"] and line["tax_table_id"]:
             _check_tax_table(book, find_tax_table(book, line["tax_table_id"]), now["currency"],
-                             f"lines.{index}.tax_table_id")
+                             now["credit_note"], f"lines.{index}.tax_table_id")
     terms = c.gncInvoiceGetTerms(document)
     due = (parse_date(due_date, "due_date") if due_date is not None
            else terms_due(terms, day) if terms is not None else day)
@@ -566,17 +587,32 @@ def _register(side):
     def get(book, *, id):
         return serialize(book, find_document(book, side, id), side)
 
+    @op(f"{group}.print_data")
+    def print_data(book, *, id):
+        """Everything on the printed page, read at one moment."""
+        document = find_document(book, side, id)
+        shown = serialize(book, document, side)
+        owner = find_owner(book, side, shown["owner_id"])
+        terms = c.gncInvoiceGetTerms(document)
+        for tax in shown["taxes"]:  # the full name would show how the accounts are arranged
+            account = book.find_account(tax["account_id"])
+            tax["account_name"] = account.GetName() if account else ""
+        return {"document": shown, "owner": ops_owners.serialize(book, side, owner),
+                "company": ops_setup.settings(book)["company"],
+                "terms": (c.gncBillTermGetDescription(terms) or c.gncBillTermGetName(terms) or "")
+                if terms is not None else ""}
+
     @op(f"{group}.create", write=True)
     def create(book, *, owner_id, lines=(), date_opened=None, number=None, terms_id=UNSET,
-               reference="", notes="", credit_note=False, request_id=None):
+               reference="", notes="", printed_note="", credit_note=False, request_id=None):
         return _create(book, side, owner_id, date_opened, number, terms_id, reference, notes,
-                       credit_note, list(lines) if lines == () else lines, request_id)
+                       printed_note, credit_note, list(lines) if lines == () else lines, request_id)
 
     @op(f"{group}.update", write=True)
     def update(book, *, id, version, date_opened=UNSET, number=UNSET, terms_id=UNSET,
-               reference=UNSET, notes=UNSET, lines=UNSET):
+               reference=UNSET, notes=UNSET, printed_note=UNSET, lines=UNSET):
         given = {"date_opened": date_opened, "number": number, "terms_id": terms_id,
-                 "reference": reference, "notes": notes}
+                 "reference": reference, "notes": notes, "printed_note": printed_note}
         return _update(book, side, id, version, given, lines)
 
     @op(f"{group}.delete", write=True)

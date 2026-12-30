@@ -1,11 +1,16 @@
 """Customers, invoices, bills and payments through the API, with the real engine."""
 
 import asyncio
+import io
+import re
+import socket
 import subprocess
 
 import pytest
+from PIL import Image
 
 from web.api import pdf as api_pdf
+from web.api import reports as api_reports
 from web.api.errors import ApiError
 
 from .conftest import ADMIN, PEOPLE, headers
@@ -182,44 +187,187 @@ def pdf_text(content, tmp_path):
     return subprocess.run(["pdftotext", "-layout", file, "-"], check=True, capture_output=True, text=True).stdout
 
 
-@needs_reports
-def test_invoice_pdf(shop, tmp_path):
+def picture(kind="PNG", size=(300, 100), mode="RGB", **extra):
+    out = io.BytesIO()
+    Image.new(mode, size, "red" if mode != "CMYK" else 0).save(out, kind, **extra)
+    return out.getvalue()
+
+
+def send_logo(shop, data, role="admin", kind="application/octet-stream"):
+    return shop.client.put(f"{V1}/settings/logo", content=data, headers=headers(role, **{"Content-Type": kind}))
+
+
+def part_paid(shop, **extra):
+    made = shop("POST", "/invoices", draft(shop, **extra))
+    posted = shop("POST", f"/invoices/{made['id']}/post", {"version": made["version"], "date": "2026-01-06"})
+    shop("POST", "/payments", {"owner_id": shop.customer["id"], "date": "2026-02-01", "amount": "40.00",
+                               "account_id": shop.id["Bank"], "documents": [{"id": made["id"]}]})  # fmt: skip
+    return posted
+
+
+def set_company(shop):
     settings = shop("GET", "/settings")
-    shop("PATCH", "/settings", {"version": settings["version"], "company": {
-        "name": "Example <b>& Sons</b>", "address": "9 Sample Street\nExampletown", "email": "books@example.com"}},
-        role="admin")  # fmt: skip
-    made = shop("POST", "/invoices", draft(shop, number="A/1 é\"x"))
-    shop("POST", f"/invoices/{made['id']}/post", {"version": made["version"], "date": "2026-01-06"})
+    company = {"name": "Example <b>& Sons</b>", "address": "9 Sample Street\nExampletown", "tax_id": "00-0000000"}
+    shop("PATCH", "/settings", {"version": settings["version"], "company": company}, role="admin")
+
+
+def test_invoice_pdf(shop, tmp_path):
+    set_company(shop)
+    made = part_paid(shop, number="A/1 é\"x", notes="PRIVATE REMARK", printed_note="Pay <i>Example Bank</i>")
     response = shop.client.get(f"{V1}/invoices/{made['id']}.pdf", headers=headers("viewer"))
     assert response.status_code == 200, response.text
     assert response.headers["content-type"] == "application/pdf"
     assert response.headers["content-disposition"] == 'inline; filename="invoice-A1x.pdf"'
     text = pdf_text(response.content, tmp_path)
-    for wanted in ("Example <b>& Sons</b>", "9 Sample Street", "Synthetic Customer", "1 Example Road", "Widgets",
-                   "33.33", "89.99", "7.42", "97.41"):  # fmt: skip
+    for wanted in ("Example <b>& Sons</b>", "9 Sample Street", "Tax ID: 00-0000000", "Synthetic Customer",
+                   "1 Example Road", "Widgets", "$33.33", "10%", "$89.99", "$7.42", "$97.41", "Feb 5, 2026",
+                   "\u2212$40.00", "Amount due", "$57.41", "Pay <i>Example Bank</i>", "Page 1 of 1"):  # fmt: skip
         assert wanted in text, text
+    assert "PRIVATE" not in text
     assert shop.client.get(f"{V1}/invoices/{'0' * 32}.pdf", headers=headers()).status_code == 404
     assert shop.client.get(f"{V1}/invoices/{made['id']}.pdf").status_code == 401
+
+
+def test_other_pdfs(shop, tmp_path):
+    def text(group, id):
+        return pdf_text(shop.client.get(f"{V1}/{group}/{id}.pdf", headers=headers()).content, tmp_path)
+
+    made = shop("POST", "/invoices", draft(shop, credit_note=True))
+    page = text("invoices", made["id"])
+    assert "Credit note" in page and "Not issued yet" in page and "Amount due" not in page
+    shop("POST", f"/invoices/{made['id']}/post", {"version": made["version"], "date": "2026-01-06"})
+    page = text("invoices", made["id"])
+    assert "Credit left" in page and "Due" not in page
+    vendor = shop("POST", "/vendors", {"name": "Synthetic Vendor"})
+    lines = [{"account_id": shop.id["Rent"], "price": "1234567.80"}]
+    bill = shop("POST", "/bills", {"owner_id": vendor["id"], "lines": lines})
+    page = text("bills", bill["id"])
+    assert "Synthetic Vendor" in page and "$1,234,567.80" in page
+
+
+def pages(shop, document, tmp_path):
+    response = shop.client.get(f"{V1}/invoices/{document['id']}.pdf", headers=headers("viewer"))
+    assert response.status_code == 200, response.text
+    return pdf_text(response.content, tmp_path).split("\f")[:-1]
+
+
+def test_invoice_pdf_keeps_amounts_on_the_page(shop, tmp_path):
+    """A long word used to push every amount past the edge of the paper."""
+    line = {"account_id": shop.id["Sales"], "quantity": "2", "price": "61.73"}
+    attack = "</td></table><script>x</script><style>*{display:none}</style>&lt;"
+    made = shop("POST", "/invoices", draft(shop, printed_note=f"Pay soon.\n{attack}", reference="R" * 300, lines=[
+        line | {"description": "W" * 1900}, line | {"description": "word " * 390},
+        line | {"description": attack}]))  # fmt: skip
+    text = "\n".join(pages(shop, made, tmp_path))
+    assert text.count("$123.46") == 3 and "Pay soon." in text and "<script>" in text
+    for wanted in (made["subtotal"], made["tax"], made["total"]):
+        assert f"${wanted}" in text, text
+
+
+def test_long_invoice_pdf_starts_on_the_first_page(shop, tmp_path):
+    lines = [{"account_id": shop.id["Sales"], "price": "1.00", "description": f"Item {n}."} for n in range(60)]
+    found = pages(shop, shop("POST", "/invoices", draft(shop, lines=lines)), tmp_path)
+    assert "Item 0." in found[0] and "Item 20." in found[0] and f"Page 1 of {len(found)}" in found[0]
+    assert len(found) == 3 and "Total" in found[-1]
+    for number, page in enumerate(found):
+        assert ("Description" in page) == ("Item" in page), number  # the headings are repeated
+    assert [int(n) for n in re.findall(r"Item (\d+)\.", "".join(found))] == list(range(60))
+
+
+def test_pdfs_wait_for_their_turn(monkeypatch, tmp_path):
+    """Each may need a gigabyte."""
+    running = most = 0
+
+    async def slow(html, logo):
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        await asyncio.sleep(0.01)
+        running -= 1
+        return html
+
+    async def several():
+        reports = api_reports.Reports(tmp_path / "book")
+        return await asyncio.gather(*(reports.pdf(n) for n in range(4)))
+
+    monkeypatch.setattr(api_reports, "to_pdf", slow)
+    assert asyncio.run(several()) == [0, 1, 2, 3] and most == 1
+
+
+@needs_reports
+def test_pdf_agrees_with_the_gnucash_report(shop, tmp_path):
+    """The same figures as GnuCash's own printed invoice."""
+    made = part_paid(shop)
+    run = shop("POST", "/reports/invoice/run", {"options": {"invoice": made["id"]}}, role="viewer", expect=200)
+    report = shop.client.get(run["url"], headers=headers("viewer")).text
+    page = pdf_text(shop.client.get(f"{V1}/invoices/{made['id']}.pdf", headers=headers()).content, tmp_path)
+    figures = [set(re.findall(r"\$([0-9,]+\.[0-9]{2})", text)) for text in (report, page)]
+    assert figures[0] == figures[1] == {"33.33", "89.99", "7.42", "97.41", "40.00", "57.41"}
+
+
+def test_logo(shop, tmp_path):
+    path = "/settings/logo"
+    shop("GET", path, role="viewer", expect=404)
+    shop("DELETE", path, role="admin", expect=404)
+    made = part_paid(shop)
+    pdf = f"{V1}/invoices/{made['id']}.pdf"
+    assert b"/Image" not in shop.client.get(pdf, headers=headers()).content
+    secret = b"<script>hidden words</script>"
+    for data in (picture() + secret, picture("JPEG", comment=secret), picture("PNG", mode="RGBA"),
+                 picture("JPEG", mode="CMYK")):  # fmt: skip
+        response = send_logo(shop, data)
+        assert response.status_code == 200, response.text
+        assert (response.json()["width"], response.json()["height"]) == (300, 100)
+        kept = shop.client.get(V1 + path, headers=headers("viewer"))
+        assert kept.headers["content-type"] == "image/png" and kept.content.startswith(b"\x89PNG")
+        assert b"hidden" not in kept.content  # drawn afresh, so nothing else in the file survives
+    assert send_logo(shop, picture(size=(4000, 1000))).json()["width"] == 1200
+    assert b"/Image" in shop.client.get(pdf, headers=headers()).content
+    for role in ("viewer", "editor"):
+        assert send_logo(shop, picture(), role).status_code == 403
+        shop("DELETE", path, role=role, expect=403)
+    assert shop("DELETE", path, role="admin") == {"deleted": True}
+    shop("GET", path, expect=404)
+    rows = shop("GET", "/audit?op=settings.logo", role="admin")["items"]
+    assert len(rows) == 6 and rows[0]["after"] is None and rows[0]["before"]["width"] == 1200
+
+
+def test_bad_logos(shop):
+    whole = picture(size=(600, 600))
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'
+    for data in (b"", b"text", svg, picture("GIF"), picture("BMP"), whole[: len(whole) // 2],
+                 picture(size=(6000, 6000), mode="1")):  # fmt: skip
+        response = send_logo(shop, data)
+        assert (response.status_code, response.json()["error"]["field"]) == (422, "file"), response.text
+    assert send_logo(shop, b"x" * (2 * 1024 * 1024 + 1)).status_code == 413
+    assert send_logo(shop, picture(), kind="image/png").status_code == 422
+    shop("GET", "/settings/logo", expect=404)
 
 
 def test_pdf_page_loads_nothing(tmp_path):
     """Neither the network nor local files, whatever the page asks for."""
     (tmp_path / "secret.txt").write_text("the secret text")
-    secret = (tmp_path / "secret.txt").as_uri()
-    html = f"""<link rel="stylesheet" href="http://127.0.0.1:9/a.css"><link rel="attachment" href="{secret}">
-        <style>@import "{secret}"; p {{ background: url(http://127.0.0.1:9/b.png) }}</style>
-        <img src="{secret}"><p>Still here</p>"""
-    content = asyncio.run(api_pdf.to_pdf(html))
+    (tmp_path / "secret.png").write_bytes(picture())
+    secret, image = (tmp_path / "secret.txt").as_uri(), (tmp_path / "secret.png").as_uri()
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(0.2)
+        web = f"http://127.0.0.1:{server.getsockname()[1]}"
+        html = f"""<link rel="stylesheet" href="{web}/a.css"><link rel="attachment" href="{secret}">
+            <style>@import "{secret}"; p {{ background: url({web}/b.png) }}</style>
+            <img src="{image}"><img src="{web}/c.png"><img src="logo:"><p>Still here</p>"""
+        content = asyncio.run(api_pdf.to_pdf(html))
+        with pytest.raises(TimeoutError):
+            server.accept()
     assert "Still here" in pdf_text(content, tmp_path)
     assert b"EmbeddedFile" not in content and b"/Image" not in content
-    with pytest.raises(ValueError, match="may not load"):
-        api_pdf._refuse(secret)
+    assert b"/Image" in asyncio.run(api_pdf.to_pdf(html, picture()))  # only the logo sent with it
 
 
 def test_pdf_needs_no_gtk():
-    code = (f"import sys, runpy, io; m = runpy.run_path({api_pdf.__file__!r}); m['main']();"
+    code = (f"import sys, runpy; m = runpy.run_path({api_pdf.__file__!r});"
+            "sys.stdout.buffer.write(m['make_pdf'](bytes(8) + b'<p>x</p>'));"
             "sys.stderr.write(open('/proc/self/maps').read())")  # fmt: skip
-    done = subprocess.run(["/usr/bin/python3", "-I", "-c", code], input=b"<p>x</p>", capture_output=True)
+    done = subprocess.run(["/usr/bin/python3", "-I", "-c", code], capture_output=True)
     maps = done.stderr.decode()
     assert done.stdout.startswith(b"%PDF-") and "libpango" in maps
     assert "gtk" not in maps.lower() and "gdk" not in maps.lower()
@@ -232,6 +380,7 @@ def test_pdf_failures_are_reported(monkeypatch):
     assert caught.value.code == "unavailable"
     monkeypatch.setattr(api_pdf, "TIMEOUT", 60)
     monkeypatch.setattr(api_pdf, "MEMORY", 20 * 1024 * 1024)
-    with pytest.raises(ApiError) as caught:
-        asyncio.run(api_pdf.to_pdf("<p>x</p>"))
-    assert caught.value.code == "engine"
+    for job in (api_pdf.to_pdf("<p>x</p>"), api_pdf.to_logo(picture())):
+        with pytest.raises(ApiError) as caught:
+            asyncio.run(job)
+        assert caught.value.code == "engine"

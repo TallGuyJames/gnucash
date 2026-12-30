@@ -8,9 +8,9 @@ from pydantic import Field
 
 from ..auth import Editor, Viewer
 from ..deps import (
-    Amount, Body, Cursor, Day, Guid, Limit, Name, Read, RequestId, Text, Version, VersionQuery, Write,
+    Amount, Body, Cursor, Day, Db, Guid, Limit, Name, Read, RequestId, Text, Version, VersionQuery, Write,
 )  # fmt: skip
-from ..pdf import to_pdf
+from ..printable import page
 
 router = APIRouter()
 
@@ -51,7 +51,8 @@ class NewDocument(Body):
     date_opened: Day = None
     terms_id: Guid | None = None  # Left out: the terms of the customer or vendor.
     reference: Text = ""
-    notes: Text = ""
+    notes: Text = ""  # Our own. Never printed.
+    printed_note: Text = ""  # The customer sees this on the PDF.
     lines: Lines = []
 
 
@@ -64,6 +65,7 @@ class DocumentChange(Body):
     terms_id: Guid | None = None
     reference: Text = None
     notes: Text = None
+    printed_note: Text = None
     lines: Lines = None
 
 
@@ -116,14 +118,13 @@ def _add(group: str, name: str) -> None:
 
     # Before /{id}, which would otherwise take this address.
     @router.get(f"/{group}/{{id}}.pdf")
-    async def pdf(user: Viewer, read: Read, request: Request, id: Guid):
-        document = await read(f"{group}.get", id=id)
-        title = "Credit note" if document["credit_note"] else name.capitalize()
-        html = await request.app.state.reports.html("invoice", {"invoice": id, "title": title, "notes": ""})
+    async def pdf(user: Viewer, read: Read, db: Db, request: Request, id: Guid):
+        data = await read(f"{group}.print_data", id=id)
+        logo = db.logo()
         # Numbers can hold any text, so only plain characters go into the file name.
-        number = "".join(ch for ch in document["number"] if ch.isascii() and (ch.isalnum() or ch in "-_"))
+        number = "".join(ch for ch in data["document"]["number"] if ch.isascii() and (ch.isalnum() or ch in "-_"))
         return Response(
-            await to_pdf(html),
+            await request.app.state.reports.pdf(page(data, bool(logo)), logo["png"] if logo else b""),
             media_type="application/pdf",
             headers={"Content-Disposition": f'inline; filename="{name}-{number or id}.pdf"'},
         )

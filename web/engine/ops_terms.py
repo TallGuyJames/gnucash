@@ -3,11 +3,13 @@
 Posting a document gives it a private copy of both, so a change here reaches drafts and new
 documents only. What is already posted keeps the terms and rates it was posted with.
 """
+import gnucash
 from gnucash import gnucash_core_c as c
 
 from . import native, native_business as nb
-from .business import (find_all, find_tax_table, find_terms, money, original_tax_table,
-                       original_terms, parse_number, raw, seek)
+from .business import (can_total, document_label, document_side, find_all, find_tax_table,
+                       find_terms, is_posted, money, original_tax_table, original_terms,
+                       parse_number, raw, seek)
 from .errors import conflict, invalid
 from .ops_accounts import BUSINESS
 from .registry import op
@@ -216,6 +218,24 @@ def create_tax_table(book, *, name, entries, request_id=None):
     return serialize_tax_table(book, table)
 
 
+def _draft_without_total(book):
+    """A draft the engine could not add up, which would make every list of drafts fail."""
+    for document in find_all(book, "gncInvoice"):
+        side = document_side(document)
+        if side and not is_posted(document) and not can_total(document, side):
+            return document
+    return None
+
+
+def _restore(table, entries):
+    """Take back rates that were only tried. Nothing has been saved."""
+    nb.clear_tax_entries(table)
+    _add_entries(table, [(account, kind, gnucash.GncNumeric(amount.numerator, amount.denominator))
+                         for account, kind, amount in entries])
+    nb.mark_unchanged(table)
+    c.gncTaxTableCommitEdit(table)
+
+
 @op("tax_tables.update", write=True)
 def update_tax_table(book, *, id, version, name=UNSET, entries=UNSET):
     table = original_tax_table(find_tax_table(book, id))
@@ -226,11 +246,18 @@ def update_tax_table(book, *, id, version, name=UNSET, entries=UNSET):
     if entries is not UNSET:
         entries = _read_entries(book, entries)
     c.gncTaxTableBeginEdit(table)
-    if name is not UNSET:
-        c.gncTaxTableSetName(table, name)
     if entries is not UNSET:
+        before = [(book.find_account(a), kind, amount) for a, kind, amount in nb.tax_entries(table)]
         nb.clear_tax_entries(table)
         _add_entries(table, entries)
+        stuck = _draft_without_total(book)
+        if stuck is not None:
+            _restore(table, before)
+            raise conflict(f"{document_label(stuck)} is a draft with so many decimal places that "
+                           "its tax could not be worked out at these rates. Use fewer decimal "
+                           "places there or here.", "entries")
+    if name is not UNSET:
+        c.gncTaxTableSetName(table, name)
     c.gncTaxTableChanged(table)
     c.gncTaxTableCommitEdit(table)
     return serialize_tax_table(book, table)

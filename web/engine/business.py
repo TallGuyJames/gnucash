@@ -220,6 +220,19 @@ def document_total(document):
     return nb.exact(c.gncInvoiceGetTotal(document))
 
 
+def can_total(document, side):
+    """Whether the engine can work out every amount of a draft with the tax tables as they are."""
+    lines = []
+    for entry in c.gncInvoiceGetEntries(document):
+        get = lambda name: getattr(c, f"gncEntryGet{side.entry}{name}")(entry)  # noqa: E731
+        lines.append((
+            nb.exact(c.gncEntryGetQuantity(entry)), nb.exact(get("Price")),
+            get("TaxTable") if get("Taxable") else None, get("TaxIncluded"),
+            *((nb.exact(get("Discount")), get("DiscountType"), get("DiscountHow"))
+              if side.is_customer else (0, c.GNC_AMT_TYPE_VALUE, c.GNC_DISC_PRETAX))))
+    return nb.can_compute(lines)
+
+
 def document_direction(document, side):
     """+1 or -1: turns a lot amount into the document's own positive terms."""
     return -side.sign if c.gncInvoiceGetIsCreditNote(document) else side.sign
@@ -251,7 +264,7 @@ def status_of(document, side):
 
 
 def document_label(document):
-    kind = c.gncInvoiceGetTypeString(document)
+    kind = c.gncInvoiceGetTypeString(document).capitalize()
     return f"{kind} {c.gncInvoiceGetID(document)}"
 
 

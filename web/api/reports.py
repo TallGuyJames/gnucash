@@ -14,6 +14,7 @@ from urllib.parse import quote
 from web.reports import ReportError, run_report
 
 from .errors import ApiError
+from .pdf import to_pdf
 
 log = logging.getLogger("gncweb.reports")
 
@@ -44,12 +45,19 @@ class Reports:
         return self._keep(email, (await self.html(report, options)).encode())
 
     async def html(self, report: str, options: dict) -> str:
+        return await self._in_turn(lambda: self._run(report, options))
+
+    async def pdf(self, html: str, logo: bytes = b"") -> bytes:
+        """Making a PDF needs much memory too, so it waits for its turn like a report."""
+        return await self._in_turn(lambda: to_pdf(html, logo))
+
+    async def _in_turn(self, work):
         if self.asked >= self.RUNNING + self.WAITING:
             raise ApiError("unavailable", "Several reports are already waiting. Try again shortly.")
         self.asked += 1
         try:
             async with self.slots:
-                return await self._run(report, options)
+                return await work()
         finally:
             self.asked -= 1
 
