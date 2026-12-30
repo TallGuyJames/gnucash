@@ -33,8 +33,8 @@
   xmlns:vendor="http://www.gnucash.org/XML/vendor">
 
 <gnc-act:title>Travel Agency</gnc-act:title>
-<gnc-act:short-description>Commissions, service fees, client money and supplier payables.</gnc-act:short-description>
-<gnc-act:long-description>For a travel agency that earns commissions and service fees. Money held for clients is a liability and is kept apart from the agency's own income until it is paid to suppliers.</gnc-act:long-description>
+<gnc-act:short-description>Commissions and service fees. Clients pay suppliers directly.</gnc-act:short-description>
+<gnc-act:long-description>For a travel agency that earns commissions and service fees, and whose clients pay the suppliers directly. It has no accounts for client money: add a separate bank account and a liability if the agency ever holds any.</gnc-act:long-description>
 <gnc-act:exclude-from-select-all>1</gnc-act:exclude-from-select-all>
 
 <gnc:account version="2.0.0">
@@ -104,18 +104,6 @@
   <act:parent type="new">c1bca51697399bd1ccaba57b6119e6e4</act:parent>
 </gnc:account>
 <gnc:account version="2.0.0">
-  <act:name>Client Funds Bank Account</act:name>
-  <act:id type="new">6155570136b71315540e66db0219b8c9</act:id>
-  <act:type>BANK</act:type>
-  <act:commodity>
-    <cmdty:space>ISO4217</cmdty:space>
-    <cmdty:id>USD</cmdty:id>
-  </act:commodity>
-  <act:commodity-scu>100</act:commodity-scu>
-  <act:description>Client money kept apart from the agency's own</act:description>
-  <act:parent type="new">c1bca51697399bd1ccaba57b6119e6e4</act:parent>
-</gnc:account>
-<gnc:account version="2.0.0">
   <act:name>Accounts Receivable</act:name>
   <act:id type="new">ee1fc6cfc899c9955e0560e7b4ebb322</act:id>
   <act:type>RECEIVABLE</act:type>
@@ -137,18 +125,6 @@
   </act:commodity>
   <act:commodity-scu>100</act:commodity-scu>
   <act:description>Commissions earned that suppliers have not paid yet</act:description>
-  <act:parent type="new">c1bca51697399bd1ccaba57b6119e6e4</act:parent>
-</gnc:account>
-<gnc:account version="2.0.0">
-  <act:name>Supplier Deposits</act:name>
-  <act:id type="new">4e0313b3d60e07fcc5b00441465dcfb7</act:id>
-  <act:type>ASSET</act:type>
-  <act:commodity>
-    <cmdty:space>ISO4217</cmdty:space>
-    <cmdty:id>USD</cmdty:id>
-  </act:commodity>
-  <act:commodity-scu>100</act:commodity-scu>
-  <act:description>Deposits the agency has paid to suppliers</act:description>
   <act:parent type="new">c1bca51697399bd1ccaba57b6119e6e4</act:parent>
 </gnc:account>
 <gnc:account version="2.0.0">
@@ -244,7 +220,7 @@
     <cmdty:id>USD</cmdty:id>
   </act:commodity>
   <act:commodity-scu>100</act:commodity-scu>
-  <act:description>Bills not paid yet, including suppliers</act:description>
+  <act:description>Bills not paid yet</act:description>
   <act:parent type="new">27813c8195041c937656c26b8c2a3351</act:parent>
 </gnc:account>
 <gnc:account version="2.0.0">
@@ -258,84 +234,6 @@
   <act:commodity-scu>100</act:commodity-scu>
   <act:description>Business credit card</act:description>
   <act:parent type="new">27813c8195041c937656c26b8c2a3351</act:parent>
-</gnc:account>
-<gnc:account version="2.0.0">
-  <act:name>Client Funds Held</act:name>
-  <act:id type="new">ef780c0e843aea51180aea16ceee4f94</act:id>
-  <act:type>LIABILITY</act:type>
-  <act:commodity>
-    <cmdty:space>ISO4217</cmdty:space>
-    <cmdty:id>USD</cmdty:id>
-  </act:commodity>
-  <act:commodity-scu>100</act:commodity-scu>
-  <act:description>Client payments not yet passed on to suppliers</act:description>
-  <act:parent type="new">27813c8195041c937656c26b8c2a3351</act:parent>
-</gnc:account>
-<gnc:account version="2.0.0">
-  <act:name>Client Refunds Due</act:name>
-  <act:id type="new">f443c2d104006f76d129cf7b5cf93b19</act:id>
-  <act:type>LIABILITY</act:type>
-  <act:commodity>
-    <cmdty:space>ISO4217</cmdty:space>
-    <cmdty:id>USD</cmdty:id>
-  </act:commodity>
-  <act:commodity-scu>100</act:commodity-scu>
-  <act:description>Refunds received from suppliers and owed to clients</act:description>
-  <act:parent type="new">27813c8195041c937656c26b8c2a3351</act:parent>
-</gnc:account>
-<gnc:account version="2.0.0">
-  <act:name>Supplier Payables</act:name>
-  <act:id type="new">f835bd8b328f22f3ced70b37fb69a703</act:id>
-  <act:type>LIABILITY</act:type>
-  <act:commodity>
-    <cmdty:space>ISO4217</cmdty:space>
-    <cmdty:id>USD</cmdty:id>
-  </act:commodity>
-  <act:commodity-scu>100</act:commodity-scu>
-  <act:description>Client bookings to be paid to suppliers, when not entered as bills</act:description>
-  <act:parent type="new">27813c8195041c937656c26b8c2a3351</act:parent>
-  <act:slots>
-    <slot>
-      <slot:key>placeholder</slot:key>
-      <slot:value type="string">true</slot:value>
-    </slot>
-  </act:slots>
-</gnc:account>
-<gnc:account version="2.0.0">
-  <act:name>Cruise Lines Payable</act:name>
-  <act:id type="new">555720938abe8db81e9071dc4783e320</act:id>
-  <act:type>LIABILITY</act:type>
-  <act:commodity>
-    <cmdty:space>ISO4217</cmdty:space>
-    <cmdty:id>USD</cmdty:id>
-  </act:commodity>
-  <act:commodity-scu>100</act:commodity-scu>
-  <act:description>Due to cruise lines</act:description>
-  <act:parent type="new">f835bd8b328f22f3ced70b37fb69a703</act:parent>
-</gnc:account>
-<gnc:account version="2.0.0">
-  <act:name>Tour Operators Payable</act:name>
-  <act:id type="new">5e78196fb6f2a583eb03da14e64314ee</act:id>
-  <act:type>LIABILITY</act:type>
-  <act:commodity>
-    <cmdty:space>ISO4217</cmdty:space>
-    <cmdty:id>USD</cmdty:id>
-  </act:commodity>
-  <act:commodity-scu>100</act:commodity-scu>
-  <act:description>Due to tour operators</act:description>
-  <act:parent type="new">f835bd8b328f22f3ced70b37fb69a703</act:parent>
-</gnc:account>
-<gnc:account version="2.0.0">
-  <act:name>Hotels and Airlines Payable</act:name>
-  <act:id type="new">8a60919e265fbaca7bd4a044fcc07e0d</act:id>
-  <act:type>LIABILITY</act:type>
-  <act:commodity>
-    <cmdty:space>ISO4217</cmdty:space>
-    <cmdty:id>USD</cmdty:id>
-  </act:commodity>
-  <act:commodity-scu>100</act:commodity-scu>
-  <act:description>Due to hotels and airlines</act:description>
-  <act:parent type="new">f835bd8b328f22f3ced70b37fb69a703</act:parent>
 </gnc:account>
 <gnc:account version="2.0.0">
   <act:name>Unearned Commissions</act:name>

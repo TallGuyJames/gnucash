@@ -244,7 +244,8 @@ def test_new_book_command(tmp_path):
     assert stat.S_IMODE(path.stat().st_mode) == 0o600 and path.stat().st_nlink == 1
     with Book.open(path) as book:
         call = Direct(book)
-        assert "Liabilities:Client Funds Held" in ids(call)
+        assert "Income:Commissions" in ids(call)
+        assert not [name for name in ids(call) if "Client Funds" in name]  # Clients pay suppliers directly.
         assert call("book.info")["currency"] == "USD"
         settings = call("book.settings")
         assert (settings["company"]["name"], settings["fiscal_year_start"]) == (
