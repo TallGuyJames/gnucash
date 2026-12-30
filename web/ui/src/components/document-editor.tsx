@@ -9,7 +9,7 @@ import {
 } from '@/lib/business'
 import type { BusinessDocument, Owner } from '@/lib/business-types'
 import { cn } from '@/lib/cn'
-import { isIsoDate, today } from '@/lib/dates'
+import { dateProblem, today } from '@/lib/dates'
 import { useUnsavedWarning } from '@/lib/hooks'
 import { patch } from '@/lib/landed'
 import { isZero } from '@/lib/money'
@@ -101,13 +101,15 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
 
   const allow = useCallback((a: Account) => canPost(a) && !a.currency.includes('::') && (!currency || a.currency === currency), [currency])
 
-  const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }))
+  // Not while a save is on its way: its answer would replace what was typed meanwhile.
+  const edit = (change: (d: Draft) => Draft) => !save.isPending && setDraft(change)
+  const set = (change: Partial<Draft>) => edit((d) => ({ ...d, ...change }))
   const setLine = (key: string, change: Partial<LineDraft>) =>
-    setDraft((d) => ({ ...d, lines: withSpare(d.lines.map((l) => (l.key === key ? { ...l, ...change } : l)), owner) }))
+    edit((d) => ({ ...d, lines: withSpare(d.lines.map((l) => (l.key === key ? { ...l, ...change } : l)), owner) }))
   const chooseOwner = (id: string) => {
     const next = choices.data?.find((o) => o.id === id)
     const [was, now] = [usualDiscount(owner), usualDiscount(next)]
-    setDraft((d) => ({ ...d, owner_id: id, lines: d.lines.map((l) => (!l.saved && l.discount === was ? { ...l, discount: now } : l)) }))
+    edit((d) => ({ ...d, owner_id: id, lines: d.lines.map((l) => (!l.saved && l.discount === was ? { ...l, discount: now } : l)) }))
   }
 
   const save = useWrite(
@@ -156,7 +158,8 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
     }
     const fields: Record<string, string> = {}
     if (!draft.owner_id) fields.owner_id = `Choose a ${side.name}.`
-    if (!isIsoDate(draft.date)) fields.date_opened = 'Enter a date.'
+    const badDate = dateProblem(draft.date)
+    if (badDate) fields.date_opened = badDate
     const read = readLines(side, draft.lines, draft.tax_included, currency)
     setProblems({ fields, lines: read.problems })
     if (Object.keys(fields).length || Object.keys(read.problems).length) {
@@ -317,7 +320,7 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
                       size="icon"
                       className="col-start-6 row-start-1 justify-self-end md:col-start-auto md:row-start-auto"
                       aria-label={`Remove line ${n}`}
-                      onClick={() => setDraft((d) => ({ ...d, lines: withSpare(d.lines.filter((l) => l.key !== line.key), owner) }))}
+                      onClick={() => edit((d) => ({ ...d, lines: withSpare(d.lines.filter((l) => l.key !== line.key), owner) }))}
                     >
                       <X />
                     </Button>

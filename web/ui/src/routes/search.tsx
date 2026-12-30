@@ -5,13 +5,13 @@ import { z } from 'zod'
 import { rootRoute } from '@/app/root'
 import { AccountPicker } from '@/components/account-picker'
 import { DateInput } from '@/components/date-input'
+import { DownloadButton } from '@/components/download-button'
 import { MoneyInput } from '@/components/money'
 import { Page, Sheet, ShowMore } from '@/components/page'
 import { Empty, ErrorState, Loading } from '@/components/states'
 import { TransactionEditor } from '@/components/transaction-editor'
 import { TransactionTable } from '@/components/transaction-table'
 import { Button, Field, Input } from '@/components/ui'
-import { downloadUrl } from '@/lib/api'
 import { isIsoDate } from '@/lib/dates'
 import { mayCloseEditor } from '@/lib/hooks'
 import { parseInput } from '@/lib/money'
@@ -52,11 +52,9 @@ function Search({ search }: { search: Filters }) {
       title="Search"
       actions={
         active && (
-          <Button asChild>
-            <a download href={downloadUrl('/search.csv', search)}>
-              Download CSV
-            </a>
-          </Button>
+          <DownloadButton path="/search.csv" params={search} name="search.csv">
+            Download CSV
+          </DownloadButton>
         )
       }
     >

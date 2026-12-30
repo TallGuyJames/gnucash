@@ -6,6 +6,7 @@ import { Money } from '@/components/money'
 import { Page, Sheet } from '@/components/page'
 import { Empty, ErrorState, Loading } from '@/components/states'
 import { TransactionTable } from '@/components/transaction-table'
+import { Button } from '@/components/ui'
 import { forDisplay } from '@/lib/accounts'
 import { isZero, sign } from '@/lib/money'
 import { useAccounts, useBook, useDashboard, useMe, useSearch } from '@/lib/queries'
@@ -27,6 +28,7 @@ const DAILY: ReadonlySet<AccountType> = new Set(['BANK', 'CASH', 'CREDIT'])
 
 function Overview() {
   const figures = useDashboard()
+  const isAdmin = useCan('admin')
   const accounts = useAccounts()
   const main = useMe().data?.currency ?? undefined
   // The dashboard may bring its own list. Until it answers, or if it has none, ask for the newest entries.
@@ -106,7 +108,20 @@ function Overview() {
           ) : latest.error ? (
             <ErrorState error={latest.error} retry={() => void latest.refetch()} />
           ) : (
-            <Empty title="Nothing entered yet">New transactions will show here. Open an account to enter the first one.</Empty>
+            <Empty
+              title="Nothing entered yet"
+              action={
+                isAdmin && (
+                  <Button asChild>
+                    <Link to="/setup" search={{ step: 'balances' }}>
+                      Enter opening balances
+                    </Link>
+                  </Button>
+                )
+              }
+            >
+              New transactions will show here. Open an account to enter the first one.
+            </Empty>
           )}
         </Panel>
       </div>

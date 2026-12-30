@@ -5,6 +5,7 @@ import { rootRoute } from '@/app/root'
 import { AccountDialog } from '@/components/account-dialog'
 import { DataTable } from '@/components/data-table'
 import { DateInput } from '@/components/date-input'
+import { DownloadButton, fileName } from '@/components/download-button'
 import { DateText } from '@/components/date-text'
 import { EntryForm, EntryRow } from '@/components/entry-row'
 import { Money } from '@/components/money'
@@ -14,7 +15,6 @@ import { TransactionEditor } from '@/components/transaction-editor'
 import { ReconcileMark } from '@/components/transaction-view'
 import { Button, Tag } from '@/components/ui'
 import { forDisplay, isBusinessType, isSecurityType, typeInfo } from '@/lib/accounts'
-import { downloadUrl } from '@/lib/api'
 import { isIsoDate } from '@/lib/dates'
 import { mayCloseEditor, useIsPhone } from '@/lib/hooks'
 import { absolute, sign } from '@/lib/money'
@@ -160,11 +160,9 @@ function Register({ account }: { account: Account }) {
                   Search this account
                 </Link>
               </Button>
-              <Button asChild>
-                <a download href={downloadUrl(`/accounts/${account.id}/register.csv`, range)}>
-                  Download CSV
-                </a>
-              </Button>
+              <DownloadButton path={`/accounts/${account.id}/register.csv`} params={range} name={`${fileName(account.name)}.csv`}>
+                Download CSV
+              </DownloadButton>
               {canEdit && <Button onClick={() => setEditing(true)}>Edit account</Button>}
             </>
           )}

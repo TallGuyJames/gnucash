@@ -41,7 +41,7 @@ export const useSignedOut = () => useSyncExternalStore(watch, () => signedOut)
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 type Params = Record<string, string | boolean | null | undefined>
 
-/** Address of a file to download, for a plain link. */
+/** Address of a file to open in a new tab. To save one, use DownloadButton. */
 export function downloadUrl(path: string, params: Params): string {
   return `${BASE}${path}${queryOf(params)}`
 }
@@ -54,7 +54,10 @@ function queryOf(params: Params = {}): string {
   return query.size ? `?${query}` : ''
 }
 
-export async function api<T>(method: Method, path: string, options: { params?: Params; body?: unknown } = {}): Promise<T> {
+type Options = { params?: Params; body?: unknown }
+
+/** Send, and sort out the answers that did not come from the app itself. */
+async function send(method: Method, path: string, options: Options): Promise<Response> {
   const search = queryOf(options.params)
 
   let response: Response
@@ -76,13 +79,31 @@ export async function api<T>(method: Method, path: string, options: { params?: P
     throw new ApiError(401, 'signed_out', 'You have been signed out. Sign in again in another tab, then come back and try again.')
   }
   setSignedOut(false)
-  if (response.status === 204) return undefined as T
+  return response
+}
 
+export async function api<T>(method: Method, path: string, options: Options = {}): Promise<T> {
+  const response = await send(method, path, options)
+  if (response.status === 204) return undefined as T
   const data: unknown = await response.json().catch(() => null)
   if (response.ok && data !== null) return data as T
+  throw refusal(response, data)
+}
 
+/** A whole file. Unlike a plain link, a refusal can be shown on the page. */
+export async function fetchFile(path: string, params: Params): Promise<Blob> {
+  const response = await send('GET', path, { params })
+  if (!response.ok) throw refusal(response, await response.json().catch(() => null))
+  try {
+    return await response.blob()
+  } catch {
+    throw new ApiError(0, 'network', 'The download stopped halfway. Try again.')
+  }
+}
+
+function refusal(response: Response, data: unknown): ApiError {
   const error = (data as { error?: { code?: string; message?: string; field?: string | null } } | null)?.error
-  throw new ApiError(
+  return new ApiError(
     response.status,
     error?.code ?? 'unexpected',
     error?.message ?? 'The server sent an answer this page could not read. Try again.',

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { api, ApiError, messageOf } from '@/lib/api'
 import { documentTitle, sideOf, useOpenItems, useTerms } from '@/lib/business'
 import type { BusinessDocument, Credit } from '@/lib/business-types'
-import { isIsoDate } from '@/lib/dates'
+import { dateProblem, isIsoDate } from '@/lib/dates'
 import { sign } from '@/lib/money'
 import { useAccounts, useWrite } from '@/lib/queries'
 import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
@@ -55,7 +55,13 @@ export function PostDialog({ document: d, onClose }: { document: BusinessDocumen
     },
   )
   const field = post.error instanceof ApiError ? post.error.field : null
-  const at = (name: string) => (field === name ? messageOf(post.error) : undefined)
+  const [wrong, setWrong] = useState<Record<string, string | undefined>>({})
+  const at = (name: string) => wrong[name] ?? (field === name ? messageOf(post.error) : undefined)
+  const submit = () => {
+    const found = { date: dateProblem(date), due_date: due === null || d.credit_note ? undefined : dateProblem(due) }
+    setWrong(found)
+    if (!found.date && !found.due_date) post.mutate(undefined)
+  }
 
   return (
     <FormDialog
@@ -69,7 +75,7 @@ export function PostDialog({ document: d, onClose }: { document: BusinessDocumen
       }
       submitLabel="Post"
       busy={post.isPending}
-      onSubmit={() => post.mutate(undefined)}
+      onSubmit={submit}
       error={field === 'date' || field === 'due_date' || field === 'account_id' ? undefined : outdatedMessage(post.error)}
     >
       <div className="grid grid-cols-2 gap-3">
