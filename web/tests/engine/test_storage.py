@@ -1,4 +1,5 @@
 """Saving, reopening, locks, crashes and simultaneous users."""
+import fcntl
 import hashlib
 import json
 import os
@@ -14,7 +15,7 @@ from decimal import Decimal
 
 import pytest
 
-from web.engine.book import Book, convert_to_sqlite
+from web.engine.book import Book, _process_start, convert_to_sqlite
 from web.engine.errors import BookLocked
 
 from .conftest import SAMPLE, Direct, everything, ids, purchase
@@ -240,6 +241,30 @@ def test_lock_is_recovered_when_its_pid_was_reused(sample):
     finally:
         other.kill()
         other.wait()
+
+
+def test_lock_is_kept_while_the_recorded_process_lives(sample):
+    other = subprocess.Popen(["sleep", "60"])
+    try:
+        set_lock(sample, socket.gethostname(), other.pid)
+        record = {"host": socket.gethostname(), "pid": other.pid,
+                  "start": _process_start(other.pid)}
+        sample.with_name(sample.name + ".weblock").write_text(json.dumps(record))
+        with pytest.raises(BookLocked):
+            Book.open(sample)
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_worker_that_has_not_locked_the_book_yet_is_respected(sample, dead_pid):
+    """Two workers starting after a crash both see a stale lock; only one may clear it."""
+    set_lock(sample, socket.gethostname(), dead_pid)
+    with open(f"{sample}.weblock", "a") as starting:
+        fcntl.flock(starting, fcntl.LOCK_EX)
+        with pytest.raises(BookLocked):
+            Book.open(sample)
+    assert lock_rows(sample) == [(socket.gethostname(), dead_pid)]
 
 
 def test_xml_lock_is_never_broken(tmp_path):
