@@ -1,7 +1,7 @@
 # Running GnuCash web
 
 One server owns one book. Cloudflare Access must sit in front of it: the server listens on
-127.0.0.1 and refuses any request without a valid Access token.
+127.0.0.1 and refuses any request without a valid Access token, except `/healthz`.
 
 ## Install
 
@@ -17,7 +17,7 @@ One server owns one book. Cloudflare Access must sit in front of it: the server 
 6. Put the book at the path in `GNCWEB_BOOK`, owned by `gncweb`. It must be in SQLite format
    and closed everywhere else. `web/engine/README.md` says how to convert an XML book.
    To start an empty book, run this as `gncweb` in `/opt/gncweb`:
-   `. web/env.sh && python3 -c 'from web.engine.book import Book; Book.create("/var/lib/gncweb/book.gnucash").close()'`.
+   `umask 077; . web/env.sh && python3 -c 'from web.engine.book import Book; Book.create("/var/lib/gncweb/book.gnucash").close()'`.
    Do not rename the machine while the server runs: the lock in the book names the host.
 7. Run `systemctl enable --now gncweb gncweb-backup.timer`.
 
@@ -56,8 +56,10 @@ Backups sit on the same disk as the book unless you change `GNCWEB_BACKUPS`. Cop
        install -o gncweb -g gncweb -m 600 backups/<name>/app.db data/app.db
 
 5. A backup made while the server ran still holds that server's lock. On the same machine the
-   server clears it by itself. On another machine it will refuse to open the book. Once you are
-   sure nothing else uses this copy, clear the lock:
+   server normally clears it by itself. It refuses to open the book on another machine, or if
+   the old server's process number now belongs to some other program. `journalctl -u gncweb`
+   then says the book is open in another program. Once you are sure nothing else uses this
+   copy, clear the lock:
    `sqlite3 book.gnucash 'DELETE FROM gnclock;'`
 6. Start the server, sign in, and compare a few balances with what you expect.
 
