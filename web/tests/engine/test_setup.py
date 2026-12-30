@@ -371,3 +371,15 @@ def test_two_charts_at_once(tmp_path, start):
     assert outside.execute("SELECT count(*) FROM accounts").fetchone() == (
         len(first["result"]["items"]) + 2,)
     outside.close()
+
+
+def test_opening_balances_in_a_closed_period(business):
+    accounts = ids(business)
+    first, *rest = listed(accounts)
+    request = {"date": "2026-01-01", "request_id": "first", "balances": [first]}
+    made = business("setup.opening_balances", **request)
+    business("book.update_settings", version=business("book.settings")["version"],
+             closed_through="2026-01-01")
+    assert business("setup.opening_balances", **request) == made  # a repeat, as after a timeout
+    refused(business, "conflict", "setup.opening_balances", "date", date="2026-01-01",
+            balances=rest)

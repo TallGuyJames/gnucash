@@ -1,7 +1,7 @@
 """Whole books in and out, each in a process of its own.
 
     python -m web.engine.convert export SNAPSHOT.gnucash OUT.gnucash.xml
-    python -m web.engine.convert import UPLOAD OUT.gnucash
+    python -m web.engine.convert import UPLOAD OUT.gnucash [MEGABYTES]
 
 Prints {"accounts", "transactions"} or {"error"} as JSON. SNAPSHOT must be a copy, never the
 book that a worker has open. An upload is not trusted: memory, time and size are limited.
@@ -16,7 +16,7 @@ import tempfile
 import zlib
 
 LARGEST = 400 * 1024 * 1024  # unpacked
-MEMORY = 2 * 1024 ** 3
+MEMORY = 1024  # megabytes: 170,000 transactions, which is about 20 MB packed
 SECONDS = 300
 _START = re.compile(rb'<\?xml version="1\.0"( encoding="utf-8")?\s*\?>\s*(?:<!--(?>.*?-->)\s*)*+<gnc-v2[\s>]',
                     re.IGNORECASE | re.DOTALL)
@@ -71,13 +71,18 @@ def run(action, source, target):
             raise Refused("GnuCash could not read this book. It may be damaged.") from None
     counts = count(target)
     if not counts["accounts"]:
-        raise Refused("This book has no accounts.")
+        raise Refused("This book has no accounts, or it is damaged.")
     return counts
 
 
-def main(action, source, target):
+def main(action, source, target, memory=MEMORY):
+    # The engine prints parts of a damaged book. Only the answer may go to whoever asked.
+    answer = os.fdopen(os.dup(1), "w")
+    with open(os.devnull, "w") as nowhere:
+        os.dup2(nowhere.fileno(), 1)
     if action == "import":
-        resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+        memory = int(memory) * 1024 ** 2
+        resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
         resource.setrlimit(resource.RLIMIT_CPU, (SECONDS, SECONDS))
         resource.setrlimit(resource.RLIMIT_FSIZE, (4 * LARGEST, 4 * LARGEST))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -93,7 +98,7 @@ def main(action, source, target):
         if isinstance(error, OSError) and not isinstance(error, gzip.BadGzipFile):
             raise
         result = {"error": "The file is damaged."}
-    print(json.dumps(result))
+    print(json.dumps(result), file=answer, flush=True)
 
 
 if __name__ == "__main__":

@@ -440,7 +440,7 @@ def test_whole_book_refusals(api, real):
     bad = [b"", b"hello", head + entity + rest, plain.replace(b"</gnc:book>", entity + b"</gnc:book>"),
            plain[:len(plain) // 2], gzip.compress(plain)[:500], plain.decode().encode("utf-16"),
            b'<?xml version="1.0"?>\n<html/>', bomb(head + rest[:200]),
-           sqlite_bytes(real.book)]
+           sqlite_bytes(real.book), plain.replace(b"trn:date-posted", b"trn:date-postex")]
     for data in bad:
         error = api.upload(data, expect=422, role="admin", path="/book/import")["error"]
         assert error["field"] == "file", error

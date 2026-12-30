@@ -515,18 +515,17 @@ def test_new_invoices_start_with_the_default_note(shop):
 
 
 def test_printed_note_works_beside_every_other_module():
-    """Modules that call the same engine function share one declaration of its arguments, and
-    the last one imported wins. So load them all, in both orders."""
+    """Modules that call the same engine function share one declaration of its arguments. So
+    load them all, in both orders."""
     code = """
 import importlib, pkgutil, sys
 import web.engine
 names = sorted("web.engine." + m.name for m in pkgutil.iter_modules(web.engine.__path__))
-modules = [importlib.import_module(name) for name in names
-           if name.split(".")[2].startswith(("native", "ops_", "planning"))]
-native = [m for m in modules if ".native_" in m.__name__]
+native = [name for name in names if ".native_" in name]
 assert len(native) > 1
-for module in native if sys.argv[1] == "up" else native[::-1]:
-    importlib.reload(module)  # declare again, in this order
+rest = [name for name in names if name.split(".")[2].startswith(("ops_", "planning"))]
+for name in (native if sys.argv[1] == "up" else native[::-1]) + rest:
+    importlib.import_module(name)
 from web.engine import native_business as nb
 from gnucash import gnucash_core_c as c, Session, SessionOpenMode
 with Session("xml://" + sys.argv[2], SessionOpenMode.SESSION_NEW_STORE) as session:

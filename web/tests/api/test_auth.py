@@ -327,6 +327,7 @@ def test_settings_from_environment():
         {"GNCWEB_PORT": "abc"},
         {"GNCWEB_ACCENT": "red; x"},
         {"GNCWEB_TIMEOUT": "nan"},
+        {"GNCWEB_IMPORT_MEMORY": "255"},
         {"GNCWEB_ADMIN_EMAIL": "not an email"},
         {"GNCWEB_ORIGIN": "books.example.com"},
         {"GNCWEB_CF_TEAM": "", "GNCWEB_CF_AUD": "", "GNCWEB_DEV_USER": "d@example.com", "GNCWEB_BIND": "0.0.0.0"},

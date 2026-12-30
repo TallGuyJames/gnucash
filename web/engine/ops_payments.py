@@ -11,11 +11,11 @@ from .book import commodity_name
 from .business import (SIDES, any_owner, discard_if_empty, document_direction, document_label,
                        document_side, is_posted, lot_balance, lot_document, lot_splits, money,
                        owner_accounts, posting_account, raw, remaining, seek, split_lot)
+from .closing import any_closed, check_not_closed, check_open, closed_through
 from .errors import conflict, invalid, not_found
 from .ops_accounts import BUSINESS
 from .ops_owners import open_credits
-from .ops_transactions import (_after, _confirm, _date_range, _has_reconciled,
-                               check_not_closed, check_open)
+from .ops_transactions import _after, _confirm, _date_range, _has_reconciled
 from .registry import op
 from .values import (check_version, content_version, parse_amount, parse_bool, parse_date,
                      parse_limit, parse_text)
@@ -253,6 +253,12 @@ def create(book, *, owner_id, date, amount, account_id, documents=(), posted_acc
         if amount > available:
             raise invalid("Only {} of unused payments can be refunded.".format(
                 money(available, posted.GetCommoditySCU())), "amount")
+        # A refund takes a payment out of the unused payments in the aging of its own date.
+        credits = [(credit, lot) for credit, lot in credits
+                   if not any_closed(book, lot_splits(lot))]
+        if amount > sum(abs(lot_balance(lot)) for _, lot in credits):
+            raise conflict("This would refund a payment from the closed period, through "
+                           f"{closed_through(book)}. Open the period to refund it.", "amount")
     elif refund and sum(take for _, take in plan) != amount:
         raise invalid("A refund cannot be more than the credit notes it pays out.", "amount")
 
@@ -303,6 +309,11 @@ def delete(book, *, id, version, confirm_reconciled=False):
             if lot_document(lot) is None and any(
                     nb.exact(s.GetAmount()) * own < 0 for s in lot_splits(lot)):
                 raise conflict("Part of this payment was refunded. Undo the refund first.")
+    if now["kind"] == "refund" and any(lot_document(lot) is None
+                                       and any_closed(book, lot_splits(lot))
+                                       for lot in lots.values()):
+        raise conflict("This refunded a payment from the closed period, through "
+                       f"{closed_through(book)}. Open the period to undo it.")
     transaction.Destroy()
     discard_if_empty(lots.values())
     return {"id": id, "deleted": True}
