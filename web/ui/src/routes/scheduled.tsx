@@ -77,7 +77,7 @@ export const scheduledRoute = createRoute({
   },
 })
 
-const Heading = ({ children }: { children: string }) => <h2 className="px-4 pb-2 text-lg font-semibold md:px-0">{children}</h2>
+const Heading = ({ children }: { children: string }) => <h2 className="px-4 pb-2 font-semibold md:px-0">{children}</h2>
 
 const Amount = ({ splits, currency }: Pick<Occurrence, 'splits' | 'currency'>) => {
   const size = sizeOf(splits)

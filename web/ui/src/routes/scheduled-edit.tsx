@@ -202,7 +202,7 @@ function Editor({ scheduled, currency }: { scheduled?: Scheduled; currency: stri
         </Sheet>
 
         <Sheet className="space-y-4 px-4 py-4">
-          <h2 className="text-lg font-semibold">The transaction it makes</h2>
+          <h2 className="font-semibold">The transaction it makes</h2>
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_7rem]">
             <Field label="Description" hint="Leave empty to use the name.">
               <Input value={form.draft.description} onChange={(e) => setDraft({ description: e.target.value })} />
@@ -218,7 +218,7 @@ function Editor({ scheduled, currency }: { scheduled?: Scheduled; currency: stri
         </Sheet>
 
         <Sheet className="space-y-4 px-4 py-4">
-          <h2 className="text-lg font-semibold">Posting</h2>
+          <h2 className="font-semibold">Posting</h2>
           <Checkbox
             checked={form.auto_create}
             onChange={(e) => set({ auto_create: e.target.checked })}

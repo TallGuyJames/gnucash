@@ -26,7 +26,7 @@ export function Page({
     <div className="mx-auto w-full max-w-[90rem] pb-10 md:px-4 xl:px-6">
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 pb-3 pt-4 md:px-0">
         <div className="min-w-0">
-          {above && <div className="text-sm text-ink-soft">{above}</div>}
+          {above && <div className="text-sm text-ink-soft [&_a]:underline [&_a]:underline-offset-2">{above}</div>}
           <div className="flex flex-wrap items-baseline gap-x-5">
             <h1 className="text-xl font-semibold">{title}</h1>
             {aside}

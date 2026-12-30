@@ -125,7 +125,7 @@ function Holdings({ items, totals, canEdit, ask }: { items: Holding[]; totals: H
   const missing = 'Unknown'
   return (
     <section aria-label="What you own">
-      <h2 className="px-4 pb-2 text-lg font-semibold md:px-0">What you own</h2>
+      <h2 className="px-4 pb-2 font-semibold md:px-0">What you own</h2>
       <Sheet>
         <DataTable
           label="What you own"
@@ -223,7 +223,7 @@ function Gains() {
   return (
     <section aria-label="Sales and gains">
       <div className="flex items-end justify-between gap-4 pr-4 md:pr-0">
-        <h2 className="px-4 pb-2 text-lg font-semibold md:px-0">Sales and gains</h2>
+        <h2 className="px-4 pb-2 font-semibold md:px-0">Sales and gains</h2>
         <Select className="mb-2 w-32" aria-label="Year" value={year} onChange={(e) => setYear(e.target.value)}>
           <option value="">All years</option>
           {Array.from({ length: 8 }, (_, i) => `${+thisYear - i}`).map((y) => (

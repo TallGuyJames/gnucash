@@ -18,6 +18,10 @@ import { Button, Input, Select } from './ui'
 
 const NONE: ReadonlyMap<string, string> = new Map()
 
+// Once the grid is scrolled, amounts fade out beside the account names. Cut off sharply, 2,150.00 would read as 150.00.
+const FADE =
+  "after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-14 after:bg-gradient-to-r after:from-50% after:to-transparent after:opacity-0 after:content-[''] group-data-[scrolled]:after:opacity-100"
+
 /** Type the budget, one account per row and one period per column. On a phone, one period at a time. */
 export function BudgetGrid({ budget, onDirty }: { budget: Budget; onDirty: (dirty: boolean) => void }) {
   const { list, byId } = useAccounts()
@@ -109,12 +113,12 @@ export function BudgetGrid({ budget, onDirty }: { budget: Budget; onDirty: (dirt
           </Select>
         </div>
       )}
-      <div className="relative overflow-x-auto">
+      <div className="group relative overflow-x-auto" onScroll={(e) => e.currentTarget.toggleAttribute('data-scrolled', e.currentTarget.scrollLeft > 0)}>
         <table ref={table} className="ledger w-full border-separate border-spacing-0" onKeyDown={onKeyDown}>
           <caption className="sr-only">Budget amounts</caption>
           <thead>
             <tr>
-              <th scope="col" className="sticky left-0 z-10 border-b border-rule-strong bg-sheet py-2 pl-4 pr-2 text-left text-sm font-semibold">
+              <th scope="col" className={cn('sticky left-0 z-10 border-b border-rule-strong bg-sheet py-2 pl-4 pr-2 text-left text-sm font-semibold', FADE, 'after:from-sheet')}>
                 Account
               </th>
               {columns.map((i) => (
@@ -138,11 +142,11 @@ export function BudgetGrid({ budget, onDirty }: { budget: Budget; onDirty: (dirt
                 <tr key={account.id} className={band}>
                   <th
                     scope="row"
-                    className={cn('sticky left-0 z-10 max-w-64 truncate py-1 pr-3 text-left font-normal', band)}
+                    className={cn('sticky left-0 z-10 py-1 pr-3 text-left font-normal', band, FADE, n % 2 === 1 ? 'after:from-band' : 'after:from-sheet')}
                     style={{ paddingLeft: `${1 + depth}rem` }}
                     title={account.full_name}
                   >
-                    {account.name}
+                    <span className="block max-w-64 truncate">{account.name}</span>
                   </th>
                   {columns.map((i) => {
                     const key = cellKey(account.id, i)

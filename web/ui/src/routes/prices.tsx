@@ -71,7 +71,7 @@ export const pricesRoute = createRoute({
       >
         <div className="space-y-6">
           <section aria-label="Stocks and funds">
-            <h2 className="px-4 pb-2 text-lg font-semibold md:px-0">Stocks and funds</h2>
+            <h2 className="px-4 pb-2 font-semibold md:px-0">Stocks and funds</h2>
             <Sheet>
               <QueryState query={securities}>
                 {({ items }) =>
@@ -129,7 +129,7 @@ function PriceHistory({ only, onOnly, securities, canEdit, onDelete }: HistoryPr
   return (
     <section id="price-history" aria-label="All prices">
       <div className="flex items-end justify-between gap-4 pr-4 md:pr-0">
-        <h2 className="px-4 pb-2 text-lg font-semibold md:px-0">All prices and exchange rates</h2>
+        <h2 className="px-4 pb-2 font-semibold md:px-0">All prices and exchange rates</h2>
         <Select className="mb-2 w-40" aria-label="Show prices of" value={only} onChange={(e) => onOnly(e.target.value)}>
           <option value="">Everything</option>
           {securities.map((s) => (
