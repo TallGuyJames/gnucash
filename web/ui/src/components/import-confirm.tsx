@@ -10,7 +10,7 @@ import { api, ApiError, messageOf } from '@/lib/api'
 import { addedAnyway, asOnStatement, count, moneyColumns, summarize, type ImportDraft } from '@/lib/bank'
 import { fetchImport, useStoreImport } from '@/lib/bank-queries'
 import { negate } from '@/lib/money'
-import { useAccounts, useWrite } from '@/lib/queries'
+import { useAccounts, useSettings, useWrite } from '@/lib/queries'
 import type { Account } from '@/lib/types'
 
 /** Measured: about 400 transactions a second for a full file, and a moment for a small one. */
@@ -40,6 +40,39 @@ export const confirmProblem = (error: Error): string =>
   error instanceof ApiError && error.unconfirmed && !error.explained
     ? 'The answer did not arrive, so it is not known yet whether the rows were added. Press the button again. Nothing is added twice.'
     : messageOf(error)
+
+/** The rows a refused confirm is about. The server names the first; a closed period stops every row up to that day. */
+function rowsConcerned(error: Error, draft: ImportDraft, closed: string | null | undefined) {
+  const at = error instanceof ApiError && /^rows\.(\d+)/.exec(error.field ?? '')
+  const first = at && draft.rows.find((r) => r.row === +at[1]!)
+  if (!first) return []
+  const shut = (date: string | null) => Boolean(closed && date && date <= closed)
+  return shut(first.date) ? draft.rows.filter((r) => (r.action === 'add' || r.action === 'match') && shut(r.date)) : [first]
+}
+
+const NAMED = 5
+
+/** What the server said, and the rows it is about. */
+export function ConfirmProblem({ error, draft }: { error: Error; draft: ImportDraft }) {
+  const { byId } = useAccounts()
+  const account = draft.account_id ? byId.get(draft.account_id) : undefined
+  const rows = rowsConcerned(error, draft, useSettings().data?.closed_through)
+  return (
+    <>
+      {confirmProblem(error)}
+      {rows.length > 0 && (
+        <ul aria-label="Rows this is about" className="pt-1">
+          {rows.slice(0, NAMED).map((r) => (
+            <li key={r.row}>
+              {r.date && <DateText date={r.date} />} {r.description} {r.amount && account && <Money value={asOnStatement(r.amount, account)} currency={account.currency} className="text-inherit" />}
+            </li>
+          ))}
+          {rows.length > NAMED && <li>and {count(rows.length - NAMED, 'more row')}</li>}
+        </ul>
+      )}
+    </>
+  )
+}
 
 export function Working({ rows }: { rows: number }) {
   const [seconds, setSeconds] = useState(0)
@@ -140,7 +173,7 @@ export function ImportConfirm({ draft, account, confirm, onClose }: { draft: Imp
             {ending_date && <> on <DateText date={ending_date} /></>}. Reconcile afterwards to check it.
           </p>
         )}
-        {confirm.error && <Notice tone="danger">{confirmProblem(confirm.error)}</Notice>}
+        {confirm.error && <Notice tone="danger"><ConfirmProblem error={confirm.error} draft={draft} /></Notice>}
         {confirm.busy && <Working rows={s.add + s.match} />}
       </div>
       <div className="flex flex-row-reverse justify-start gap-2 px-5 pb-4 pt-3">

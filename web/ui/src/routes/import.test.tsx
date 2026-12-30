@@ -279,3 +279,22 @@ describe('whole book', () => {
     expect(await screen.findByText('Only admins can see this.')).toBeInTheDocument()
   })
 })
+
+it('names every row a closed period stops, in the server\'s own words', async () => {
+  const { replies } = server(draftOf([row(0, { account_id: RENT.id }), row(1, { account_id: RENT.id, action: 'skip' }), row(2, { account_id: RENT.id }), row(3, { account_id: RENT.id })]))
+  const words = 'The book is closed through 2026-03-03. Skip this row, or open the period again.'
+  const app = renderApp(`/import/${ID}`, {
+    replies: {
+      ...replies,
+      'GET /settings': { company: {}, fiscal_year_start: '01-01', default_printed_note: '', closed_through: '2026-03-03', version: 's1' },
+      [`POST /imports/${ID}/confirm`]: new Refuse(409, 'conflict', words, 'rows.0'),
+    },
+  })
+  await app.user.click(await screen.findByRole('button', { name: 'Check and import' }))
+  await app.user.click(await screen.findByRole('button', { name: 'Add 3 transactions' }))
+  const dialog = within(screen.getByRole('dialog'))
+  expect(await dialog.findByText(words)).toBeVisible()
+  await waitFor(() => expect(within(dialog.getByRole('list', { name: 'Rows this is about' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+    expect.stringContaining('Shop 0'), expect.stringContaining('Shop 2'),
+  ]))
+})

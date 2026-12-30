@@ -9,7 +9,7 @@ import { DataTable } from '@/components/data-table'
 import { DateText } from '@/components/date-text'
 import { ConfirmDialog } from '@/components/dialog'
 import { ImportColumns } from '@/components/import-columns'
-import { confirmProblem, useConfirmImport, Working, type Confirm } from '@/components/import-confirm'
+import { ConfirmProblem, useConfirmImport, Working, type Confirm } from '@/components/import-confirm'
 import { ImportReview } from '@/components/import-review'
 import { Money } from '@/components/money'
 import { Page, Sheet, ShowMore } from '@/components/page'
@@ -278,7 +278,7 @@ function Unanswered({ draft, confirm }: { draft: ImportDraft; confirm: Confirm }
     <div className="space-y-4">
       <Notice actions={<Button size="sm" busy={confirm.busy} onClick={confirm.run}>Finish this import</Button>}>
         {confirm.error
-          ? confirmProblem(confirm.error)
+          ? <ConfirmProblem error={confirm.error} draft={draft} />
           : 'This import was started, but it is not known yet whether it finished. Someone may be running it right now. Finishing it is safe: nothing is added twice.'}
       </Notice>
       {confirm.busy && <div className="px-4 md:px-0"><Working rows={rows} /></div>}
