@@ -146,6 +146,16 @@ it('settles a statement full of doubtful rows at once, skipping first', async ()
   expect(screen.queryByRole('button', { name: 'Skip them all' })).not.toBeInTheDocument()
 })
 
+it('names the entry a doubtful row looks like, with its other bank id or its other amount', async () => {
+  const { replies } = server(draftOf([
+    row(0, { action: 'review', match: { ...near, other_id: true, amount: '-10.00' } }),
+    row(1, { action: 'review', match: { ...near, kind: 'changed', amount: '-12.50' } }),
+  ]))
+  renderApp(`/import/${ID}`, { replies })
+  expect(await screen.findByText(/Same amount, under another bank id/)).toHaveTextContent(/2026.*Paper$/)
+  expect(screen.getByText(/Imported before with another amount/)).toHaveTextContent(/Paper.*12\.50.*in the book/)
+})
+
 it('shows warnings above the rows and again before confirm', async () => {
   const start = draftOf([row(0, { account_id: RENT.id })])
   const { replies } = server({ ...start, statement: { ...start.statement, warnings: ['Some rows are listed twice.'] } })

@@ -57,7 +57,7 @@ export type ImportRow = {
   num: string
   /** Why this row cannot be imported. */
   problem: string | null
-  match: { kind: 'imported' | 'changed' | 'same' | 'near'; split_id: string; transaction_id: string; date: string; description: string } | null
+  match: { kind: 'imported' | 'changed' | 'same' | 'near'; split_id: string; transaction_id: string; date: string; description: string; other_id?: boolean; amount?: Decimal } | null
   suggested_account_id: string | null
   account_id: string | null
   action: RowAction
