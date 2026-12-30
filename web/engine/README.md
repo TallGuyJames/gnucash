@@ -101,8 +101,9 @@ Customers and vendors take the same operations, and so do invoices and bills:
 | `tax_tables.list`, `.get`, `.create` W, `.update` W | `name, entries: [{account_id, type?, amount}]` | TaxTable |
 | `invoices.list`, `bills.list` | `text?, status?, owner_id?, credit_note?, date_from?, date_to?, limit?, cursor?` | list of Document, without lines |
 | `invoices.get` | `id` | Document |
-| `invoices.create` W | `owner_id, lines?, date_opened?, number?, terms_id?, reference?, notes?, credit_note?, request_id?` | Document |
-| `invoices.update` W | `id, version, lines?, date_opened?, number?, terms_id?, reference?, notes?` | Document |
+| `invoices.create` W | `owner_id, lines?, date_opened?, number?, terms_id?, reference?, notes?, printed_note?, credit_note?, request_id?` | Document |
+| `invoices.update` W | `id, version, lines?, date_opened?, number?, terms_id?, reference?, notes?, printed_note?` | Document |
+| `invoices.print_data` | `id` | `{document, owner, company, terms}`: everything the PDF needs |
 | `invoices.delete` W | `id, version` (drafts only) | `{id, deleted}` |
 | `invoices.duplicate` W | `id, credit_note?, date_opened?, request_id?` | Document, a draft |
 | `invoices.post` W | `id, version, date, due_date?, account_id?, memo?, apply_credit?` | Document |
@@ -154,6 +155,11 @@ fraction such as `1/3` instead of being rounded.
 
 ## Invoices, bills and payments
 
+- `notes` are private: they are for the people who keep the books, and never reach the PDF.
+  `printed_note` is the text for the customer, such as how to pay, and is printed below the
+  totals. Both can change only while the document is a draft. Copying an invoice keeps its
+  printed note, but making a credit note from it does not. GnuCash itself keeps the printed note
+  in the book but does not show it.
 - **Documents.** Status is `draft`, `open`, `partly_paid`, `paid`, `overdue`, or `credit` (a
   credit note with something left to use). Amounts are positive, credit notes included; look at
   `credit_note` for the direction. Only a draft can be edited or deleted.
