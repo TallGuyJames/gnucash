@@ -9,6 +9,7 @@ logo sent with it.
 import asyncio
 import io
 import logging
+import os
 import signal
 import struct
 import sys
@@ -116,3 +117,5 @@ async def to_logo(data: bytes) -> dict:
 if __name__ == "__main__":
     job = {"pdf": make_pdf, "picture": clean_picture}[sys.argv[1]]
     sys.stdout.buffer.write(job(sys.stdin.buffer.read()))
+    sys.stdout.buffer.flush()
+    os._exit(0)  # Pango's font thread may still run, and crashes if an ordinary exit unloads its library.
