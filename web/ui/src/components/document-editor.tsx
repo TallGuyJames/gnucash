@@ -328,7 +328,7 @@ export function DocumentEditor({ side, document, creditNote, printedNote = '', o
                       ))}
                     </Select>
                   )}
-                  <span className={cn('col-span-3 text-right md:col-span-1', !anyTax && 'col-span-6', !clean && 'text-ink-soft')} title={clean ? undefined : taxIncluded ? 'With tax' : 'Before tax'}>
+                  <span className={cn('col-span-3 text-right md:col-span-1', customer === anyTax && 'col-span-6', !clean && 'text-ink-soft')} title={clean ? undefined : taxIncluded ? 'With tax' : 'Before tax'}>
                     {clean ? <Money value={line.saved!.subtotal} currency={currency} /> : live && <Money value={live.value} currency={currency} className="text-ink-soft" />}
                     {!clean && live && !live.discounted && <span className="block text-sm">before discount</span>}
                   </span>
