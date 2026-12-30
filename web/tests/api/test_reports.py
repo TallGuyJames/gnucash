@@ -170,6 +170,34 @@ def test_real_report_of_a_live_book(call, accounts, tmp_path, monkeypatch):  # n
     assert list(tmp_path.glob("gncweb-*")) == []
 
 
+@needs_reports
+@pytest.mark.parametrize("index", ["sqlite_autoindex_transactions_1", "slots_guid_index"])
+def test_no_report_of_a_damaged_book(call, accounts, real, index):  # noqa: F811
+    """GnuCash would leave out the transactions that it cannot find, without a word."""
+    call("POST", "/transactions", lunch(accounts), expect=201)
+    options = {"options": {"date": "2026-01-31"}}
+    call("POST", "/reports/balance_sheet/run", options)
+    con = sqlite3.connect(real.book)
+    con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    [size] = con.execute("PRAGMA page_size").fetchone()
+    [page] = con.execute("SELECT rootpage FROM sqlite_master WHERE name = ?", (index,)).fetchone()
+    con.close()
+    with open(real.book, "r+b") as file:
+        file.seek((page - 1) * size)
+        file.write(b"\xff" * 100)
+
+    def refused():
+        error = call.client.post(f"{V1}/balance_sheet/run", json=options, headers=headers("admin"))
+        assert error.status_code == 500
+        assert error.json()["error"]["message"] == "Part of this book could not be read. The file may be damaged."
+
+    refused()  # The worker still has it open.
+    call.client.portal.call(call.app.state.worker._stop)
+    assert call.client.get("/api/v1/accounts", headers=headers("admin")).status_code >= 500  # A new one refuses it.
+    assert call.app.state.worker.process is None
+    refused()
+
+
 def test_the_api_never_loads_the_engine():
     code = "import sys, web.api.app; sys.exit('gnucash' in sys.modules or 'web.engine.book' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parents[3]).returncode == 0
