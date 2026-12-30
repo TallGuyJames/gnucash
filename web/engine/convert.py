@@ -82,6 +82,10 @@ def main(action, source, target):
         resource.setrlimit(resource.RLIMIT_CPU, (SECONDS, SECONDS))
         resource.setrlimit(resource.RLIMIT_FSIZE, (4 * LARGEST, 4 * LARGEST))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        # A small file of tiny tags can use all of that memory. If the machine runs short, this
+        # process must be the one that is stopped, not the worker that has the book open.
+        with open("/proc/self/oom_score_adj", "w") as score:
+            score.write("1000")
     try:
         result = run(action, source, target)
     except Refused as error:

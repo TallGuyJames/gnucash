@@ -245,3 +245,18 @@ def test_large_statement_is_quick_enough(bank):
     print(f"prepare {prepared - start:.1f}s confirm {confirmed - prepared:.1f}s again {time.monotonic() - confirmed:.1f}s")
     assert set(again) == {"imported"}
     assert time.monotonic() - start < 60
+
+
+def test_closed_period(bank):
+    bank.confirm([row(0, "2026-01-05", "-4.50", fitid="A")])
+    old = bank.kinds([row(0, "2026-01-05", "-4.50", fitid="A")])
+    bank("book.update_settings", version=bank("book.settings")["version"], closed_through="2026-01-31")
+    rows = [row(0, "2026-02-01", "-1.00"), row(1, "2026-01-31", "-2.00")]
+    with pytest.raises(OpError) as error:
+        bank.confirm(rows, draft="d2")
+    assert (error.value.code, error.value.field) == ("conflict", "rows.1")
+    assert bank.balance() == "-4.50"
+    bank.confirm(rows[:1], draft="d2")
+    assert bank.balance() == "-5.50"
+    # What is there already is still recognised, but matching would change it.
+    assert bank.kinds([row(0, "2026-01-05", "-4.50", fitid="A")]) == old == ["imported"]

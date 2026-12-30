@@ -449,3 +449,28 @@ def test_reopen_and_no_leftovers(sample):
             " OR tx_guid NOT IN (SELECT guid FROM transactions)").fetchone()[0]
         recurrences = db.execute("SELECT count(*) FROM recurrences").fetchone()[0]
     assert (templates, orphans, recurrences) == (2, 0, 3)
+
+
+def close(call, date):
+    call("book.update_settings", version=call("book.settings")["version"], closed_through=date)
+
+
+def test_closed_period(call, accounts):
+    call("scheduled.create", **rent(accounts, auto_create=True))
+    phone = call("scheduled.create", **rent(accounts, name="Phone", auto_create=True,
+                                            start_date="2026-03-05"))
+    close(call, "2026-01-31")
+    before = count(call)
+    due = [i for i in call("scheduled.due", today="2026-03-10")["items"] if i["name"] == "Rent"]
+    assert [i["date"] for i in due] == ["2026-01-31", "2026-02-28"]
+    refused(call, "scheduled.process", "conflict", "items.0.date", items=pick(due))
+    done = call("scheduled.run_automatic", today="2026-03-10")
+    assert [p["name"] for p in done["problems"]] == ["Rent"]
+    assert "closed through 2026-01-31" in done["problems"][0]["problem"]
+    assert [t["date"] for t in done["transactions"]] == ["2026-03-05"]
+    assert count(call) == before + 1
+    # Skipping the closed one lets the rest go on.
+    call("scheduled.process", items=pick(due[:1], "skip"))
+    done = call("scheduled.run_automatic", today="2026-03-10")
+    assert (done["posted"], done["problems"]) == (1, [])
+    assert call("scheduled.get", id=phone["id"])["last_date"] == "2026-03-05"
