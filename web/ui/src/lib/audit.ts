@@ -9,7 +9,7 @@ const VERBS: Record<string, string> = {
 
 // The words the screens use, where the API's name for the record is another one.
 const NOUNS: Record<string, string> = {
-  users: 'person', scheduled: 'schedule', securities: 'stock or fund', tax_tables: 'tax', terms: 'payment terms',
+  users: 'person', attachments: 'file', scheduled: 'schedule', securities: 'stock or fund', tax_tables: 'tax', terms: 'payment terms',
 }
 
 const WHOLE: Record<string, string> = {
@@ -48,7 +48,7 @@ export function subject(entry: AuditEntry): string {
 }
 
 // Bookkeeping of ours that tells a reader nothing, and balances, which change by themselves.
-const SKIP = new Set(['id', 'version', 'balance', 'reconciled_balance', 'total_balance', 'created_at', 'updated_at'])
+const SKIP = new Set(['id', 'sha256', 'object_id', 'version', 'balance', 'reconciled_balance', 'total_balance', 'created_at', 'updated_at'])
 
 const line = (s: Split): string => {
   const { debit, credit } = debitCredit(s.value)

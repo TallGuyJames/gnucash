@@ -35,6 +35,12 @@ if [[ ${1:-} == --snapshot ]]; then
     snapshot "$GNCWEB_BOOK" book.gnucash books
     snapshot "$GNCWEB_DATA/app.db" app.db users
     sha256sum book.gnucash app.db >SHA256SUMS
+    # The files that this app.db speaks of. An app.db from before there were any has no such table.
+    if [[ $(sqlite3 -bail app.db "SELECT count(*) FROM sqlite_master WHERE name = 'attachments';") == 1 ]]; then
+        sqlite3 -bail app.db 'SELECT DISTINCT sha256 FROM attachments;' >files.txt
+    else
+        : >files.txt
+    fi
     exit
 fi
 
@@ -60,7 +66,28 @@ enter() { # Go to a backup folder. In a folder of its own, the web server could 
     cd "$1"
 }
 
+store_files() { # Attached files never change, so all backups in this folder share one copy of each.
+    local file
+    while read -r file; do
+        [[ $file =~ ^[0-9a-f]{64}$ ]] || { echo "Not a file name: $file" >&2; exit 1; }
+        [[ ! -e files/$file ]] || continue
+        mkdir -p files
+        # Read as the owner, so that a link put there cannot make root copy something else.
+        "${as_owner[@]}" cat -- "$GNCWEB_DATA/files/$file" >files/.partial ||
+            { echo "An attached file is missing: $file" >&2; exit 1; }
+        [[ $(sha256sum <files/.partial) == "$file  -" ]] || { echo "Damaged: $file" >&2; exit 1; }
+        if [[ -n $service && $1 == readable ]]; then
+            chgrp "$group" files files/.partial
+            chmod 750 files
+            chmod 640 files/.partial
+        fi
+        sync files/.partial
+        mv files/.partial "files/$file"
+    done <"$work/files.txt"
+}
+
 store() { # Copy the snapshot into this folder, check the copy, and remove old ones.
+    store_files "$1"
     rm -rf .partial
     mkdir .partial
     cp --no-dereference "$work"/{book.gnucash,app.db,SHA256SUMS} .partial/

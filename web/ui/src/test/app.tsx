@@ -59,6 +59,7 @@ export function renderApp(path: string, options: { role?: Role; me?: Partial<Me>
     'GET /me': me,
     'GET /accounts': { items: ACCOUNTS, next_cursor: null },
     [`GET /accounts/${CHECKING.id}/register`]: { items: [rowOf(PAPER)], next_cursor: null },
+    'GET /attachments': { items: [], next_cursor: null },
     'GET /search': { items: [PAPER], next_cursor: null },
     [`GET /transactions/${PAPER.id}`]: PAPER,
     ...options.replies,

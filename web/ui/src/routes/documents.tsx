@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { z } from 'zod'
 
 import { rootRoute } from '@/app/root'
+import { Attachments } from '@/components/attachments'
 import { documentName, OwnerSelect, StatusTag } from '@/components/business-links'
 import { DateInput } from '@/components/date-input'
 import { ConfirmDialog } from '@/components/dialog'
@@ -344,6 +345,9 @@ function DocumentPage({ side, document: d, post }: { side: Side; document: Busin
         ) : (
           <DocumentView document={d} />
         )}
+      </Sheet>
+      <Sheet className="mt-4">
+        <Attachments kind={side.document} id={d.id} />
       </Sheet>
       {!draft && d.credit_note && canPay && (
         <p className="px-4 pt-2 text-ink-soft md:px-0">To use this credit, open the {side.document} it should pay and choose Use credit.</p>

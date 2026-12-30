@@ -157,6 +157,45 @@ class Database:
             self._audit(by, "settings.logo", "logo", before, about(logo))
         return about(logo) or {}
 
+    # Attached files
+
+    def attachments(self, kind: str, object_id: str) -> list[dict]:
+        rows = self.con.execute(
+            "SELECT id, name, size, at, email FROM attachments WHERE kind = ? AND object_id = ? ORDER BY id",
+            (kind, object_id),
+        )
+        return [dict(row) for row in rows]
+
+    def attachment(self, id: int) -> dict:
+        row = self.con.execute("SELECT * FROM attachments WHERE id = ?", (id,)).fetchone()
+        if row is None:
+            raise ApiError("not_found", "This file was removed.")
+        return dict(row)
+
+    def attached_files(self) -> set[str]:
+        return {row["sha256"] for row in self.con.execute("SELECT DISTINCT sha256 FROM attachments")}
+
+    def attach(self, by: str, kind: str, object_id: str, name: str, sha256: str, size: int) -> dict:
+        with self.transaction():
+            row = self.con.execute(
+                "INSERT INTO attachments (kind, object_id, name, sha256, size, at, email) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT DO NOTHING RETURNING *",
+                (kind, object_id, name, sha256, size, now(), by),
+            ).fetchone()
+            if row is None:  # The same file is already on this record.
+                row = self.con.execute(
+                    "SELECT * FROM attachments WHERE kind = ? AND object_id = ? AND sha256 = ?", (kind, object_id, sha256)
+                ).fetchone()
+            else:
+                self._audit(by, "attachments.add", object_id, None, dict(row))
+        return {key: row[key] for key in ("id", "name", "size", "at", "email")}
+
+    def detach(self, by: str, id: int) -> None:
+        with self.transaction():
+            found = self.attachment(id)
+            self.con.execute("DELETE FROM attachments WHERE id = ?", (id,))
+            self._audit(by, "attachments.delete", found["object_id"], found, None)
+
     def _audit(self, email, op, object_id, before, after, outcome="ok", request=None) -> int:
         return self.con.execute(
             "INSERT INTO audit (at, email, op, object_id, before, after, outcome, request) "

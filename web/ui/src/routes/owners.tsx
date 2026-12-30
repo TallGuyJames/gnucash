@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
 import { rootRoute } from '@/app/root'
+import { Attachments } from '@/components/attachments'
 import { DocumentLink, OwnerLink, PaymentLink } from '@/components/business-links'
 import { DataTable, type Column } from '@/components/data-table'
 import { DateText } from '@/components/date-text'
@@ -347,43 +348,48 @@ function OwnerDetails({ side, open }: { side: Side; open: OpenItems }) {
             )}
           </Panel>
         </div>
-        <Panel title="Details">
-          <dl className="space-y-3 px-4 py-3">
-            <Fact label="Number">{o.number}</Fact>
-            {o.address.name && <Fact label="Contact person">{o.address.name}</Fact>}
-            {o.address.phone && <Fact label="Phone">{o.address.phone}</Fact>}
-            {o.address.fax && <Fact label="Fax">{o.address.fax}</Fact>}
-            {o.address.email && (
-              <Fact label="Email">
-                <a href={`mailto:${encodeURIComponent(o.address.email)}`} className="underline-offset-2 hover:underline">
-                  {o.address.email}
-                </a>
-              </Fact>
-            )}
-            {address.length > 0 && (
-              <Fact label={side.name === 'customer' ? 'Billing address' : 'Address'}>
-                <span className="whitespace-pre-line">{address.join('\n')}</span>
-              </Fact>
-            )}
-            {shipping && shipping.length > 0 && (
-              <Fact label="Shipping address">
-                <span className="whitespace-pre-line">{shipping.join('\n')}</span>
-              </Fact>
-            )}
-            <Fact label="Payment terms">{terms?.name ?? 'None'}</Fact>
-            <Fact label="Tax">{tax?.name ?? 'The book’s usual tax'}</Fact>
-            {o.credit_limit && !isZero(o.credit_limit) && (
-              <Fact label="Credit limit">
-                <NamedMoney value={o.credit_limit} currency={o.currency} />
-              </Fact>
-            )}
-            {o.notes && (
-              <Fact label="Notes">
-                <span className="whitespace-pre-line">{o.notes}</span>
-              </Fact>
-            )}
-          </dl>
-        </Panel>
+        <div className="space-y-6">
+          <Panel title="Details">
+            <dl className="space-y-3 px-4 py-3">
+              <Fact label="Number">{o.number}</Fact>
+              {o.address.name && <Fact label="Contact person">{o.address.name}</Fact>}
+              {o.address.phone && <Fact label="Phone">{o.address.phone}</Fact>}
+              {o.address.fax && <Fact label="Fax">{o.address.fax}</Fact>}
+              {o.address.email && (
+                <Fact label="Email">
+                  <a href={`mailto:${encodeURIComponent(o.address.email)}`} className="underline-offset-2 hover:underline">
+                    {o.address.email}
+                  </a>
+                </Fact>
+              )}
+              {address.length > 0 && (
+                <Fact label={side.name === 'customer' ? 'Billing address' : 'Address'}>
+                  <span className="whitespace-pre-line">{address.join('\n')}</span>
+                </Fact>
+              )}
+              {shipping && shipping.length > 0 && (
+                <Fact label="Shipping address">
+                  <span className="whitespace-pre-line">{shipping.join('\n')}</span>
+                </Fact>
+              )}
+              <Fact label="Payment terms">{terms?.name ?? 'None'}</Fact>
+              <Fact label="Tax">{tax?.name ?? 'The book’s usual tax'}</Fact>
+              {o.credit_limit && !isZero(o.credit_limit) && (
+                <Fact label="Credit limit">
+                  <NamedMoney value={o.credit_limit} currency={o.currency} />
+                </Fact>
+              )}
+              {o.notes && (
+                <Fact label="Notes">
+                  <span className="whitespace-pre-line">{o.notes}</span>
+                </Fact>
+              )}
+            </dl>
+          </Panel>
+          <Sheet>
+            <Attachments kind={side.name} id={o.id} />
+          </Sheet>
+        </div>
       </div>
       {editing && <OwnerDialog side={side} owner={o} onClose={() => setEditing(false)} />}
     </Page>

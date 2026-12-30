@@ -10,6 +10,7 @@ import logging
 import time
 from pathlib import Path
 
+from . import files
 from .auth import User
 from .errors import ApiError
 
@@ -65,7 +66,12 @@ async def old_request_ids(state) -> dict:
     return {"ok": True, "removed": state.db.forget_old_keys()}
 
 
-STEPS = (scheduled_transactions, old_request_ids)
+async def unused_files(state) -> dict:
+    # No await in between, so nothing can be attached between the list and the removal.
+    return {"ok": True, "removed": files.remove_unused(state.settings.data, state.db.attached_files())}
+
+
+STEPS = (scheduled_transactions, old_request_ids, unused_files)
 
 
 async def maintain(state) -> dict:

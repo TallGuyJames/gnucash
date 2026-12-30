@@ -15,6 +15,7 @@ import {
 } from '@/lib/splits'
 import type { Transaction } from '@/lib/types'
 import { AccountPicker } from './account-picker'
+import { Attachments } from './attachments'
 import { DateInput } from './date-input'
 import { ConfirmDialog, FormDialog } from './dialog'
 import { Money, MoneyInput } from './money'
@@ -95,6 +96,9 @@ function LockedTransaction({
           </Button>
         )}
         <Button onClick={onClose}>Close</Button>
+      </div>
+      <div className="-mx-4 border-t border-rule">
+        <Attachments kind="transaction" id={transaction.id} />
       </div>
     </div>
   )
@@ -427,6 +431,13 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
           )}
         </div>
       </form>
+      {base ? (
+        <div className="border-t border-rule">
+          <Attachments kind="transaction" id={base.id} />
+        </div>
+      ) : (
+        <p className="px-4 pb-4 text-sm text-ink-soft">To attach a receipt, add the transaction first, then open it.</p>
+      )}
 
       <ConfirmDialog
         open={asking === 'reconciled'}

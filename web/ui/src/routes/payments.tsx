@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { z } from 'zod'
 
 import { rootRoute } from '@/app/root'
+import { Attachments } from '@/components/attachments'
 import { DocumentLink, OwnerLink, OwnerSelect, PaymentLink } from '@/components/business-links'
 import { DataTable, type Column } from '@/components/data-table'
 import { DateInput } from '@/components/date-input'
@@ -299,6 +300,9 @@ function PaymentDetails({ payment: p }: { payment: Payment }) {
             )}
           </ul>
         </div>
+      </Sheet>
+      <Sheet className="mt-4">
+        <Attachments kind="transaction" id={p.id} />
       </Sheet>
       <ConfirmDialog
         open={from !== undefined}

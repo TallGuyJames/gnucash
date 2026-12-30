@@ -77,6 +77,10 @@ To hear about a failed backup or daily job, set `GNCWEB_ON_FAILURE` to a command
 keeps the newest `GNCWEB_BACKUPS_KEEP`. It is safe while the server runs. The two files are
 copied one after the other, so the audit log can be a moment newer than the book.
 
+Attached files are kept once each in the folder `files` beside the backups, named by their SHA-256.
+Every backup shares them, and they are never removed from there, not even when somebody removes a
+file in the app. A backup fails if a file is missing or damaged.
+
 They go to `/var/backups/gncweb`, on the same disk as the book. Keep them elsewhere too. The folder
 belongs to root: the web server can read the backups but not remove them, even if somebody takes
 it over. For the same reason the backup refuses a folder that belongs to the service user.
@@ -95,7 +99,8 @@ On a new machine, do this first:
 1. Run `./install_release.sh gncweb-….tar.gz`, with the release you used before or a newer one.
 2. Put your saved `gncweb.env` in `/etc/gncweb/`, and
    `chown root:gncweb /etc/gncweb/gncweb.env && chmod 640 /etc/gncweb/gncweb.env`.
-3. Copy the backup, a folder named like `20260131T023000Z`, into `/var/backups/gncweb/`. Make that
+3. Copy the backup, a folder named like `20260131T023000Z`, and the folder `files` beside it, into
+   `/var/backups/gncweb/`. Make that
    folder if it is missing. The installer refuses to go on until the book is in place.
 
 Then, on any machine:
@@ -115,7 +120,15 @@ Then, on any machine:
        install -o gncweb -g gncweb -m 600 /var/backups/gncweb/<name>/book.gnucash book.gnucash
        install -o gncweb -g gncweb -m 600 /var/backups/gncweb/<name>/app.db data/app.db
 
-5. Start the server with `systemctl start gncweb`, or on a new machine by running the installer
+5. Put the attached files back. Those that are still there are left as they are:
+
+       if [ -d /var/backups/gncweb/files ]; then
+           install -d -o gncweb -g gncweb -m 700 data/files
+           cp --no-clobber /var/backups/gncweb/files/* data/files/
+           chown gncweb:gncweb data/files/* && chmod 600 data/files/*
+       fi
+
+6. Start the server with `systemctl start gncweb`, or on a new machine by running the installer
    again. Sign in, and compare a few balances with what you expect.
 
 People and roles come back as they were at the time of the backup. Anyone removed since then
