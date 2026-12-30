@@ -85,6 +85,17 @@ def test_bad_transaction_changes_nothing(call, change, field):
     refused(call, "invalid", "transactions.create", field, **purchase(ids(call)) | change)
 
 
+def test_amounts_too_large_to_add_up(call):
+    """Each is allowed and they balance, but the engine would lose count and add a split."""
+    accounts = ids(call)
+    splits = [{"account_id": accounts["Expenses:Books"], "value": f"{sign}999999999999999.99"}
+              for sign in ("", "-") for _ in range(100)]
+    refused(call, "invalid", "transactions.create", "splits", date="2026-01-01", splits=splits)
+    made = call("transactions.create", date="2026-01-01", splits=[splits[0], splits[-1]])
+    refused(call, "invalid", "transactions.update", "splits", id=made["id"],
+            version=made["version"], splits=splits)
+
+
 def test_unknown_argument_and_operation(call):
     refused(call, "invalid", "transactions.create", color="red", **purchase(ids(call)))
     refused(call, "invalid", "transactions.explode")
