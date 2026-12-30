@@ -1,0 +1,159 @@
+# Engine layer
+
+The only code that imports `gnucash`. It runs inside the worker process.
+
+    . web/env.sh          # points Python at the engine installed in /opt/gnucash
+    pytest -n 2 web/tests/engine
+    python -m web.engine.demo
+    python web/tests/engine/benchmark.py 20000
+
+`web/deploy/install_engine.sh SOURCE BUILD` (as root) installs the engine, including the
+settings schemas the headless build leaves out and `libgncweb.so`, built from
+`sql_transaction.cpp`. `/opt/gnucash` can be copied to another
+machine with the same Debian release and run-time packages.
+
+## Starting the worker
+
+    from web.engine import worker              # does not load gnucash in the caller
+    process, conn = worker.start(path, create=False)
+    conn.recv()    # {"ready": True} or {"ready": False, "error": {...}}
+    conn.send({"id": 1, "op": "accounts.list", "args": {}, "user": "a@example.com"})
+    conn.recv()    # {"id": 1, "ok": True, "result": ...} or {"ok": False, "error": ...}
+    conn.send(None); process.join()            # clean stop; SIGTERM or closing also work
+
+- With `create=True` a missing book is created. A new book uses the currency in
+  `GNCWEB_CURRENCY`, or USD, until it has accounts. Otherwise a missing book is an error.
+- The book must be SQLite. Convert XML first with `book.convert_to_sqlite(source, target)`.
+- An unexpected failure during a write replies with code `engine`, then the worker exits with
+  status 70, because memory may no longer match the file. Restart it. Do not replay.
+- Run the supervisor from a module guarded by `if __name__ == "__main__"` (spawn needs it).
+
+## Adding operations
+
+Put them in `ops_<domain>.py`. The worker imports every such module.
+
+    @op("things.create", write=True)
+    def create(book, *, name, request_id=None):
+
+- `book` is `web.engine.book.Book`: `.qof` (gnucash Book), `.root`, `.user`, `.readonly`,
+  `.account(id, field)`, `.find_account(id)`, `.transaction(id)`, `.commodity(name)`,
+  `.default_currency()`, `.request_guid(op, request_id)`.
+- Validate everything first and raise `OpError` (or `invalid`, `not_found`, `conflict`) before
+  changing anything. Any other exception in a write restarts the worker.
+- Each write operation is one database transaction: a crash or failure anywhere inside it,
+  even across many engine commits, leaves the file as it was. The engine alone does not give
+  this. It saves a transaction and each split separately, and drops some save errors, which
+  `Book.atomic` also catches. Outside an operation, use `with book.atomic():` yourself.
+- Money: `parse_amount(text, fraction, field)` and `format_amount(numeric, fraction)`.
+- Versions: `content_version(dict)` over the object's own fields, `check_version(given, now)`.
+- Safe repeats: `guid = book.request_guid(op, request_id)`; if an object with that GUID exists,
+  return it; otherwise `native.set_guid(new_object, guid)`. The id is stored in the book, so
+  this survives a worker crash between saving and answering. The user is part of the id.
+- `native.py` calls engine functions the bindings do not export, without changing upstream.
+
+## Operations
+
+`?` marks an optional argument. In updates, leaving an argument out means "keep", while an
+explicit `None` is a value, so pass only the fields the client sent (`exclude_unset`).
+Shapes are in `web/ARCHITECTURE.md`; additions are listed below.
+
+| Operation | Arguments | Result |
+|---|---|---|
+| `book.info` | | `{currency, read_only, account_count}` |
+| `book.currencies` | | list of `{code, name, fraction}` |
+| `accounts.list` | | list of Account, whole tree, parents first |
+| `accounts.get` | `id` | Account |
+| `accounts.create` W | `name, type, parent_id?, currency?, code?, description?, placeholder?, hidden?, request_id?` | Account |
+| `accounts.update` W | `id, version, name?, type?, parent_id?, currency?, code?, description?, placeholder?, hidden?` | Account |
+| `accounts.delete` W | `id, version` | `{id, deleted}` |
+| `accounts.register` | `account_id, limit?=100, cursor?, date_from?, date_to?, order?="desc"` | list of RegisterRow |
+| `transactions.list` | `text?, date_from?, date_to?, amount_min?, amount_max?, account_id?, limit?=100, cursor?` | list of Transaction, newest first |
+| `transactions.get` | `id` | Transaction |
+| `transactions.create` W | `date, splits, description?, num?, notes?, currency?, request_id?` | Transaction |
+| `transactions.update` W | `id, version, date?, description?, num?, notes?, splits?, confirm_reconciled?` | Transaction |
+| `transactions.delete` W | `id, version, confirm_reconciled?` | `{id, deleted}` |
+| `transactions.void` W | `id, version, reason, confirm_reconciled?` | Transaction |
+| `transactions.unvoid` W | `id, version` | Transaction |
+
+| `setup.charts` | | list of `{id, title, short_description, description, accounts: [{full_name, type}]}` |
+| `setup.apply_chart` W | `chart, currency?` | list of Account |
+| `setup.opening_balances` W | `date, balances: [{account_id, amount}], request_id?` | list of Transaction |
+| `book.settings` | | `{company: {name, address, contact, phone, fax, email, website, tax_id}, fiscal_year_start, version}` |
+| `book.update_settings` W | `version, company?, fiscal_year_start?` | as `book.settings` |
+
+W is a write. "List of" means `{"items": [...], "next_cursor": null}`. `limit` is 1 to 1000.
+
+**Accounts.** `parent_id` is null at the top level, and `accounts.update` with
+`parent_id=None` moves an account there. `type` is an engine name: BANK, CASH, ASSET, CREDIT,
+LIABILITY, STOCK, MUTUAL, INCOME, EXPENSE, EQUITY, RECEIVABLE, PAYABLE, TRADING. `currency` is
+`USD`, or `NAMESPACE::SYMBOL` for a security. `balance` covers the account alone;
+`total_balance` (extra field) includes the accounts inside it, converted by the engine.
+Balances are not part of `version`. Hide an account with `accounts.update(hidden=True)`.
+
+**Split input:** `{id?, account_id, value, amount?, memo?, action?, reconcile?}`. `value` is in
+the transaction's currency and values must add up to zero. `amount` is in the account's own
+currency or units; it is required only when that differs. In an update, `splits` is the full
+new list: keep a split by `id`, leave one out to remove it, omit `id` to add one.
+`reconcile` may be set to `n` or `c` here; `y` comes from reconciling. A fetched split can be
+sent back as it is.
+
+**Reconciled splits.** Changing the account, value, amount or flag of a split marked `y` or
+`f`, removing it, or deleting or voiding its transaction needs `confirm_reconciled=True`.
+Otherwise the error is `conflict` with field `confirm_reconciled`. A changed split goes back
+to `n`, and so does every split of a voided transaction that is restored.
+
+**Trading accounts.** Books with that option on work normally. The engine adds the splits in
+TRADING accounts and keeps them right after an edit, whether or not they are sent back. New
+splits there are `invalid`.
+
+**Refused with `conflict`:** editing a void transaction, or one that belongs to an invoice,
+bill or payment; deleting an account that has children, transactions or other users. New
+splits in RECEIVABLE and PAYABLE accounts are `invalid`; use the business operations.
+
+**Transaction** also has `read_only_reason`, text or null. **RegisterRow** `transfer_label` is
+the other account's full name, "Split transaction", or empty. A cursor whose row has gone
+gives `stale`; start again from the first page.
+
+**Amounts** must fit the currency (`60.005` USD is refused; `60.000` is fine). Output has at
+least the currency's places. A stored value with no finite decimal form is returned as a
+fraction such as `1/3` instead of being rounded.
+
+## Setting up a book
+
+    web/deploy/new_book.sh /path/to/book.gnucash --chart business [--currency USD]
+        [--company "Name"] [--fiscal-year-start 01-01]
+    web/deploy/new_book.sh --list
+
+It never replaces a file, makes the book readable by its owner only, and leaves nothing behind
+if it fails. Run it as the user the service runs as.
+
+- Charts come from GnuCash (`share/gnucash/accounts/C`, its US English set) and `web/charts`,
+  in the same format, through the engine's loader. Add-on charts without an Opening Balances
+  account, and charts with securities, are left out. A chart goes only into an empty book.
+- `setup.opening_balances` makes one transaction per account, all or none. Amounts use the
+  engine's sign: money owed is negative. Zero amounts are skipped. An account that has an
+  opening balance already gives `conflict`. Receivables and payables need their real invoices
+  and bills, and securities a purchase.
+- `book.settings` are GnuCash's own book options, so its reports and invoices use them.
+  `fiscal_year_start` is `MM-DD`. Fields left out of `company` are kept.
+
+## Storage
+
+Opening a book for writing switches it to SQLite's write-ahead log, which is stored in the
+file. The engine never waits for a lock, so without this a report or backup reading the book
+would make a save fail. While the worker runs, copy the book only with SQLite's online backup
+API: the newest changes may still be in `<book>-wal`. Inside the worker, never open the book
+file directly, because closing it would drop SQLite's locks.
+
+With 20,000 transactions (24 MB) the worker takes about 2.5 s to open the book and 170 MB of
+memory. Typical times: account tree 5 ms, register page 30 to 60 ms, search 170 to 210 ms,
+create 70 ms in an account with 20,000 splits and 3 ms in a small one, small edit 1 ms.
+
+## Locks
+
+While open for writing, the worker holds an `flock` on `<book>.weblock`, which the kernel
+releases if it dies, and the engine keeps its own lock row naming host and PID. At start, a
+row is cleared only if it names this host and that process is proven gone: the PID does not
+exist, or `.weblock` shows it was a worker of ours whose PID now belongs to another process.
+Anything else, including a row from another host, gives `unavailable`. XML lock files name
+nobody, so they are never cleared. The host name must stay the same between restarts.
