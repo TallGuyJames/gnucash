@@ -6,7 +6,7 @@ reach nothing that is not listed. Values are checked before they leave Python.
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from .sanitize import encode
 
@@ -186,6 +186,8 @@ REPORTS = {
         "Equity statement", "How the owners' equity changed over a period.", "Financial statements",
         "c2a996c8970f43448654ca84f17dda24",
         (_start(), _end(), _currency()),
+        # Closing the year would otherwise add the same amount to both figures.
+        (("Entries", "Leave closing entries out of investments and withdrawals", "bool", True),),
     ),
     "trial_balance": Report(
         "Trial balance", "Debit and credit balance of every account.", "Accountant",
@@ -311,21 +313,28 @@ REPORTS = {
 }
 
 
-def _default(option, today):
+def _default(option, today, fiscal_year_start):
     """The option's default as a form would show it."""
     if option.type == "date":
+        year_start = date.fromisoformat(f"{today.year}-{fiscal_year_start}")
+        if year_start > today:
+            year_start = year_start.replace(year=today.year - 1)
         return {
             "today": today,
-            "year_start": today.replace(month=1, day=1),
-            "last_year_end": today.replace(year=today.year - 1, month=12, day=31),
+            "year_start": year_start,
+            "last_year_end": year_start - timedelta(1),
         }[option.default].isoformat()
     if option.type == "accounts":
         return []
     return option.default
 
 
-def catalogue(today=None):
-    """Describe every report and its options, for building forms. JSON-ready."""
+def catalogue(today=None, fiscal_year_start="01-01"):
+    """Describe every report and its options, for building forms. JSON-ready.
+
+    `fiscal_year_start` is `MM-DD`, as `book.settings` gives it. Dates that start a period
+    default to the start of that year.
+    """
     today = today or date.today()
     return [
         {
@@ -339,7 +348,7 @@ def catalogue(today=None):
                     "label": option.label,
                     "type": option.type,
                     "required": option.required,
-                    "default": _default(option, today),
+                    "default": _default(option, today, fiscal_year_start),
                     "choices": [{"value": value, "label": label} for value, label in option.choices],
                     "help": option.help,
                 }
@@ -407,7 +416,7 @@ def _check_dates(report, values):
             raise ReportError("invalid", "That is too many columns. Choose longer periods.", "compare")
 
 
-def build_request(report_id, options, today=None):
+def build_request(report_id, options, today=None, fiscal_year_start="01-01"):
     """Check a request and turn it into the template and typed settings for run.scm."""
     report = REPORTS.get(report_id) if isinstance(report_id, str) else None
     if report is None:
@@ -420,7 +429,7 @@ def build_request(report_id, options, today=None):
             raise ReportError("invalid", "This report has no such option.", str(name)[:60])
 
     today = today or date.today()
-    # A start date left out means 1 January of the year the report ends in.
+    # A start date left out means the start of the fiscal year the report ends in.
     end = next((option for option in report.options if option.id in ("end", "date")), None)
     if end and options.get(end.id):
         _check(end, options[end.id])
@@ -440,7 +449,7 @@ def build_request(report_id, options, today=None):
             if option.type == "currency":
                 settings.append((option.section, option.name, "book_currency", None, option.id))
                 continue
-            value = _default(option, today)
+            value = _default(option, today, fiscal_year_start)
         kind, checked = _check(option, value)
         values[option.id] = value
         settings.append((option.section, option.name, kind, checked, option.id))
