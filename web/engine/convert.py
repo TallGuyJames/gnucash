@@ -3,7 +3,8 @@
     python -m web.engine.convert export SNAPSHOT.gnucash OUT.gnucash.xml
     python -m web.engine.convert import UPLOAD OUT.gnucash
 
-Prints {"accounts", "transactions"} or {"error"} as JSON. SNAPSHOT must be a copy, never the
+Prints {"accounts", "transactions"} or {"error"} as JSON, and for an import "lost_dates": the
+postponed dates of scheduled transactions, which the new book cannot hold. SNAPSHOT must be a copy, never the
 book that a worker has open. An upload is not trusted: memory, time and size are limited.
 """
 import gzip
@@ -66,13 +67,13 @@ def run(action, source, target):
         plain = os.path.join(folder, "upload")
         unpack(source, plain)
         try:
-            convert_to_sqlite(plain, target)
+            lost = convert_to_sqlite(plain, target)
         except GnuCashBackendException:
             raise Refused("GnuCash could not read this book. It may be damaged.") from None
     counts = count(target)
     if not counts["accounts"]:
         raise Refused("This book has no accounts.")
-    return counts
+    return counts | {"lost_dates": lost}
 
 
 def main(action, source, target):

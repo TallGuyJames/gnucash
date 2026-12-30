@@ -24,7 +24,7 @@ const TITLES: Record<TradeKind, [title: string, submit: string, done: string]> =
 
 const NOTES: Partial<Record<TradeKind, string>> = {
   buy: 'Enter purchases in date order. If you buy the same stock more than once on one day, a later sale uses the last purchase of that day first.',
-  sell: 'The oldest shares are sold first. Of several purchases on one day, the last one goes first. The gain is worked out from what those shares cost.',
+  sell: 'The oldest shares are sold first. Of several purchases on one day, the last one goes first. The gain is worked out from what those shares cost. Capital that was returned to you is not counted, so after that the gain shown is too low.',
   split: 'For a 2 for 1 split, enter 2 new shares for every 1 old share. What you paid stays the same.',
 }
 

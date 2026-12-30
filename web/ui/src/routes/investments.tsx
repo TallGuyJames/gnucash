@@ -172,7 +172,7 @@ function Holdings({ items, totals, canEdit, ask }: { items: Holding[]; totals: H
         />
         <PhoneTotals totals={totals} />
         <p className="border-t border-rule px-4 py-3 text-sm text-ink-soft">
-          Cost is what you paid for the shares you still have. When you sell, the oldest shares go first.
+          Cost is what you paid for the shares you still have. When you sell, the oldest shares go first. Of several purchases on one day, the last one goes first.
         </p>
       </Sheet>
     </section>
@@ -272,6 +272,9 @@ function Gains() {
             )
           }
         </QueryState>
+        <p className="border-t border-rule px-4 py-3 text-sm text-ink-soft">
+          Capital that was returned to you (a return of capital) is not counted in these gains. If you sold after that, the real gain is higher than the one shown.
+        </p>
       </Sheet>
     </section>
   )
@@ -288,7 +291,7 @@ function WorkOutGains({ holding, onClose }: { holding: Holding; onClose: () => v
       open
       onClose={onClose}
       title={`Work out gains for ${holding.symbol}`}
-      description="Some sales have no gain or loss yet, for example because they came from another program. This adds one to each, selling the oldest shares first."
+      description="Some sales have no gain or loss yet, for example because they came from another program. This adds one to each, selling the oldest shares first, and of several purchases on one day the last one first."
       submitLabel="Work out gains"
       busy={run.isPending}
       error={run.error ? messageOf(run.error) : undefined}
@@ -297,7 +300,7 @@ function WorkOutGains({ holding, onClose }: { holding: Holding; onClose: () => v
       <Field label="Gain or loss goes to" error={checked && !account ? 'Choose an account.' : undefined} hint="Usually an income account for capital gains.">
         <AccountPicker allow={canTakeGain} value={account} onChange={setAccount} />
       </Field>
-      <Notice>This adds lines to sales in past dates, so reports for those dates change.</Notice>
+      <Notice>This adds lines to sales in past dates, so reports for those dates change. Capital that was returned to you is not counted, so after that a gain is too low.</Notice>
     </FormDialog>
   )
 }

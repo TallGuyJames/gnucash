@@ -416,6 +416,18 @@ def test_with_trading_accounts(tmp_path):
         assert (call("investments.holdings"), call("accounts.list")) == before
 
 
+def test_returned_capital_is_not_in_the_gain(call):
+    """10 bought for 1000.00, 50.00 paid back, all sold for 1200.00: 250.00 was really gained.
+    The engine says 200.00, and the screens and the API say why."""
+    buy(call, "2026-01-05", "10", "100")
+    call("transactions.create", date="2026-02-05", currency="USD", splits=[
+        {"account_id": call.accounts["Shares"], "amount": "0", "value": "-50"},
+        {"account_id": call.accounts["Bank"], "value": "50"}])
+    assert holding(call)["cost"] == "950.00"
+    assert sell(call, "2026-03-05", "10", "120")["realised_gain"] == "200.00"
+    assert holding(call)["cost"] == "-50.00"
+
+
 def test_closed_period(call):
     a = call.accounts
     buy(call, "2026-01-05", "10", "100")

@@ -258,6 +258,19 @@ PyObject* gncweb_sx_read (QofSession* session, SchedXaction* sx)
     return result;
 }
 
+/* The dates postponed in the desktop program. Only XML files hold them: the SQL backend does
+ * not save them. */
+PyObject* gncweb_sx_postponed (SchedXaction* sx)
+{
+    auto dates = PyList_New (0);
+    for (auto node = gnc_sx_get_defer_instances (sx); node; node = node->next)
+    {
+        auto date = xaccSchedXactionGetNextInstance (sx, static_cast<SXTmpStateData*> (node->data));
+        append (dates, PyLong_FromLong (from_date (&date)));
+    }
+    return dates;
+}
+
 /* The dates a schedule gives after a day, at most `count` of them. */
 PyObject* gncweb_schedule_dates (PyObject* schedule, long after, int count)
 {

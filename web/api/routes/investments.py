@@ -54,6 +54,7 @@ class WorkOutGains(Body):
 
 @router.get("/holdings")
 async def holdings(user: Viewer, read: Read):
+    """`cost` counts capital that was paid back to you. The gains of sales do not."""
     return await read("investments.holdings")
 
 
@@ -61,6 +62,8 @@ async def holdings(user: Viewer, read: Read):
 async def gains(
     user: Viewer, read: Read, account_id: Guid | None = None, date_from: Day | None = None, date_to: Day | None = None
 ):
+    """A gain is the proceeds less what the shares sold had cost. Capital that was paid back to you
+    (a return of capital) is not taken off that cost, so such a gain is too low."""
     return await read("investments.gains", account_id=account_id, date_from=date_from, date_to=date_to)
 
 
@@ -71,6 +74,8 @@ async def buy(user: Editor, write: Write, body: Buy):
 
 @router.post("/sell", status_code=201)
 async def sell(user: Editor, write: Write, body: Sell):
+    """The oldest shares are sold first. Of several purchases on one day, the last one goes first.
+    Capital that was paid back to you is not counted in the gain."""
     return await write(user, "investments.sell", body.model_dump(exclude_unset=True))
 
 
@@ -86,5 +91,7 @@ async def split(user: Editor, write: Write, body: StockSplit):
 
 @router.post("/work-out-gains")
 async def work_out_gains(user: Editor, write: Write, body: WorkOutGains):
-    """For sales that were entered without a gain, for example in an imported book."""
+    """For sales that were entered without a gain, for example in an imported book. The oldest
+    shares are sold first, and of several purchases on one day, the last one. Capital that was
+    paid back to you is not counted."""
     return await write(user, "investments.work_out_gains", body.model_dump())

@@ -25,6 +25,7 @@ _start_guile = _declare("gncweb_start_guile", None)
 _sx_list = _declare("gncweb_sx_list", _obj, _ptr)
 _sx_read = _declare("gncweb_sx_read", _obj, _ptr, _ptr)
 _sx_write = _declare("gncweb_sx_write", _obj, _ptr, _ptr, ctypes.c_char_p, _obj)
+_sx_postponed = _declare("gncweb_sx_postponed", _obj, _ptr)
 _schedule_dates = _declare("gncweb_schedule_dates", _obj, _obj, _long, ctypes.c_int)
 _sx_delete = _declare("gncweb_sx_delete", None, _ptr, _ptr)
 _sx_instances = _declare("gncweb_sx_instances", _obj, _ptr, _long)
@@ -35,6 +36,7 @@ _budget_write = _declare("gncweb_budget_write", _obj, _ptr, _ptr, _ptr, ctypes.c
 _budget_compare = _declare("gncweb_budget_compare", _obj, _ptr, _ptr)
 _budget_history = _declare("gncweb_budget_history", _obj, _ptr, _ptr, _long)
 
+_sx_name = native._declare("xaccSchedXactionGetName", ctypes.c_char_p, _ptr)
 _budget_destroy = native._declare("gnc_budget_destroy", None, _ptr)
 _use_feature = native._declare("gnc_features_set_used", None, _ptr, ctypes.c_char_p)
 _assign_lots = native._declare("xaccAccountAssignLots", None, _ptr)
@@ -105,6 +107,12 @@ def scheduled(book):
 
 def read_scheduled(book, sx):
     return _sx_read(_session(book), sx)
+
+
+def postponed(book):
+    """Dates put off in the desktop program, which a SQLite book cannot hold."""
+    return [{"name": (_sx_name(sx) or b"").decode(errors="replace"), "date": day_text(day)}
+            for sx in scheduled(book) for day in _sx_postponed(sx)]
 
 
 def schedule_dates(schedule, after, count):
