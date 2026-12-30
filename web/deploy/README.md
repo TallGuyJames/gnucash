@@ -7,7 +7,8 @@ One server owns one book. Cloudflare Access must sit in front of it: the server 
 
 1. Install the packages: `python3-fastapi python3-uvicorn python3-jwt python3-cryptography
    python3-httpx python3-multipart sqlite3`. Install the engine with
-   `install_engine.sh`.
+   `install_engine.sh`, from a build of this repository, which includes the reports. Reports
+   also need `guile-3.0` and `util-linux`.
 2. Create the user: `useradd --system --home-dir /var/lib/gncweb --shell /usr/sbin/nologin gncweb`.
 3. Put this repository's `web` folder, with the built UI in `web/ui/dist`, at `/opt/gncweb/web`.
    It should belong to root.

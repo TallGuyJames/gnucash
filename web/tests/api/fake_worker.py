@@ -26,7 +26,7 @@ def versioned(item):
 
 def handle(state, op, args):
     if op in ("book.info", "book.currencies"):
-        return {"ok": True, "result": {"op": op}}
+        return {"ok": True, "result": {"op": op, "currency": "USD"}}
     domain, verb = op.split(".")
     if verb in ("list", "register"):
         return {"ok": True, "result": {"items": list(state["accounts"].values()), "next_cursor": None, "args": args}}

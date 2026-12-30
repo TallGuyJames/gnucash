@@ -1,0 +1,145 @@
+import asyncio
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from web.api import reports as api_reports
+from web.api.reports import Reports, snapshot
+from web.reports import ReportError
+
+from .conftest import headers
+from .test_engine_e2e import accounts, call, lunch, real  # noqa: F401  (fixtures)
+from .test_worker import running
+
+V1 = "/api/v1/reports"
+PREFIX = Path(os.environ.get("GNCWEB_GNUCASH", "/opt/gnucash"))
+needs_reports = pytest.mark.skipif(
+    not list(PREFIX.glob("lib/**/libgnc-report.so")), reason="the report engine is not installed"
+)
+
+
+@pytest.fixture
+def plain_book(book):
+    with sqlite3.connect(book.path) as con:
+        con.execute("CREATE TABLE t (x)")
+    con.close()
+
+
+@pytest.fixture
+def fake_run(monkeypatch, plain_book):
+    """Replaces the report engine. Records what it was given and how many ran at once."""
+    seen = {"paths": [], "now": 0, "most": 0}
+
+    async def run_report(path, report, options):
+        assert Path(path).exists()
+        seen["paths"].append(Path(path))
+        seen["now"] += 1
+        seen["most"] = max(seen["most"], seen["now"])
+        await asyncio.sleep(0.1)
+        seen["now"] -= 1
+        if report == "broken":
+            raise ReportError("invalid", "Choose a budget.", "budget")
+        return f"<p>{report} {options}</p>"
+
+    monkeypatch.setattr(api_reports, "run_report", run_report)
+    return seen
+
+
+def test_catalogue(client):
+    items = client.get(V1, headers=headers("viewer")).json()["items"]
+    assert "balance_sheet" in {item["id"] for item in items}
+
+
+def test_run_and_show(client, fake_run):
+    response = client.post(f"{V1}/cash_flow/run", json={"options": {"a": 1}}, headers=headers("viewer"))
+    assert response.status_code == 200
+    page = client.get(response.json()["url"], headers=headers("viewer"))
+    assert page.text == "<p>cash_flow {'a': 1}</p>"
+    assert page.headers["Content-Type"] == "text/html; charset=utf-8"
+    policy = page.headers["Content-Security-Policy"]
+    assert "sandbox" in policy and "allow-scripts" not in policy and "frame-ancestors 'self'" in policy
+    assert page.headers["X-Frame-Options"] == "SAMEORIGIN"
+    assert page.headers["Cache-Control"] == "no-store"
+    # Somebody else's page, and one that never was.
+    assert client.get(response.json()["url"], headers=headers("admin")).status_code == 404
+    assert client.get(f"{V1}/pages/{'0' * 32}", headers=headers()).status_code == 404
+    assert not any(path.parent.exists() for path in fake_run["paths"])
+
+
+def test_refusals(client, fake_run):
+    response = client.post(f"{V1}/broken/run", json={}, headers=headers())
+    assert response.status_code == 422
+    assert response.json()["error"] == {"code": "invalid", "message": "Choose a budget.", "field": "budget"}
+    sent = headers(Origin="https://evil.example.com")
+    assert client.post(f"{V1}/cash_flow/run", json={}, headers=sent).status_code == 403
+    assert len(fake_run["paths"]) == 1
+    assert not fake_run["paths"][0].parent.exists()
+
+
+def test_missing_book(client, book):
+    response = client.post(f"{V1}/cash_flow/run", json={}, headers=headers())
+    assert response.status_code == 503
+    assert not book.path.exists()
+
+
+def test_one_at_a_time_and_a_short_queue(settings, cloudflare, fake_run):
+    async def test():
+        async with running(settings, cloudflare) as client:
+            found = await asyncio.gather(*(client.post(f"{V1}/cash_flow/run", json={}) for _ in range(7)))
+            assert sorted(response.status_code for response in found) == [200] * 5 + [503] * 2
+            assert (await client.post(f"{V1}/cash_flow/run", json={})).status_code == 200
+
+    asyncio.run(test())
+    assert fake_run["most"] == 1
+
+
+def test_pages_are_forgotten(tmp_path):
+    store = Reports(tmp_path / "book")
+    store.KEEP_BYTES = 10
+    first = store._keep("a", b"123456")
+    second = store._keep("a", b"123456")
+    assert first not in store.pages and store.page("a", second) == b"123456"
+    store.KEEP_SECONDS = -1
+    third = store._keep("a", b"1")
+    assert third in store.pages
+    with pytest.raises(Exception, match="no longer available"):
+        store.page("a", third)
+
+
+def test_snapshot_includes_the_write_ahead_log(tmp_path):
+    live = tmp_path / "a book?#%.gnucash"
+    con = sqlite3.connect(live)
+    con.execute("PRAGMA journal_mode = WAL")
+    con.execute("CREATE TABLE t (x)")
+    con.execute("INSERT INTO t VALUES (1)")
+    con.commit()
+    con.execute("INSERT INTO t VALUES (2)")  # Not saved yet, so not in the snapshot.
+    snapshot(live, tmp_path / "copy")
+    con.close()
+    assert not (tmp_path / "copy-wal").exists()  # Finished, as run_report requires.
+    assert sqlite3.connect(tmp_path / "copy").execute("SELECT x FROM t").fetchall() == [(1,)]
+
+
+@needs_reports
+def test_real_report_of_a_live_book(call, accounts, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))  # Others may be running reports in /tmp.
+    call("POST", "/transactions", lunch(accounts), expect=201)
+    options = {"start": "2026-01-01", "end": "2026-01-31"}
+    made = call("POST", "/reports/income_statement/run", {"options": options})
+    html = call.app.state.reports.page("admin@example.com", made["id"]).decode()
+    assert "Food" in html and "60.00" in html
+    error = call("POST", "/reports/income_statement/run", {"options": {"start": "soon"}}, expect=422)["error"]
+    assert error["field"] == "start"
+    assert call("POST", "/reports/nothing/run", {}, expect=404)["error"]["code"] == "not_found"
+    assert list(tmp_path.glob("gncweb-*")) == []
+
+
+def test_the_api_never_loads_the_engine():
+    code = "import sys, web.api.app; sys.exit('gnucash' in sys.modules or 'web.engine.book' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parents[3]).returncode == 0
