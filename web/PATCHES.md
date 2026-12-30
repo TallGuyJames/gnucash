@@ -34,3 +34,8 @@ comes back. Drop it when moving to a release that has it.
   entries (the engine's closing flag, or the report's own text pattern) moved the year's expenses
   through equity and added the same amount to both figures. The web app always turns it on.
 - `gnucash/report/reports/standard/test/test-equity-statement.scm`: three checks with it on.
+
+## Scheduled transactions, budgets and investments
+
+No upstream file is changed. The Python bindings leave these parts out, so
+`web/engine/planning.cpp` calls the installed libraries directly.

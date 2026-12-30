@@ -66,6 +66,18 @@ def _existing_opening_account(book, commodity):
     return book.find_account(c.guid_to_string(c.gncAccountGetGUID(found))) if found else None
 
 
+def _check_opening_account(book, commodity):
+    """The engine would also use an account it has not marked, going by its name."""
+    marked = _existing_opening_account(book, commodity)
+    for account in [marked] if marked else book.root.get_descendants():
+        if account.GetPlaceholder() and (marked or (
+                account.GetType() == c.ACCT_TYPE_EQUITY
+                and account.GetName().startswith("Opening Balances")
+                and commodity_name(account.GetCommodity()) == commodity_name(commodity))):
+            raise conflict(f"{account.GetName()} only groups other accounts, so nothing can be "
+                           "entered in it.")
+
+
 def _opening_account(book, commodity):
     """The opening balances account for a currency, made by the engine if missing."""
     account = _existing_opening_account(book, commodity)
@@ -126,10 +138,7 @@ def opening_balances(book, *, date, balances, request_id=None):
         if not done and _has_opening_balance(account):
             raise conflict("This account already has an opening balance. Edit that instead.",
                            f"{field}.account_id")
-        opening = _existing_opening_account(book, commodity)
-        if opening and opening.GetPlaceholder():
-            raise conflict(f"{opening.GetName()} only groups other accounts, so nothing can be "
-                           "entered in it.")
+        _check_opening_account(book, commodity)
         if amount.num():
             entries.append((guid, commodity, amount, part))
     made = []

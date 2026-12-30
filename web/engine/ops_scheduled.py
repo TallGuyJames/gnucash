@@ -88,19 +88,24 @@ def _engine_start(start, schedule):
     The engine compares the moved date with the start date, so it would drop the first
     occurrence if the start stayed on the weekend.
     """
-    if start.weekday() >= 5:
-        last_day = (start + datetime.timedelta(days=1)).day == 1
-        for kind, _, first, weekend in schedule:
-            if weekend == "back" and (last_day if kind == "end of month"
-                                      else first == planning.day_number(start)):
-                return start - datetime.timedelta(days=start.weekday() - 4)
+    if start.weekday() < 5:
+        return start
+    friday = start - datetime.timedelta(days=start.weekday() - 4)
+    weekend_days = [start + datetime.timedelta(days=n) for n in range(7 - start.weekday())]
+    for kind, _, first, weekend in schedule:
+        if weekend == "back" and any(
+                (day + datetime.timedelta(days=1)).day == 1 if kind == "end of month"
+                else planning.day_number(day) == first for day in weekend_days):
+            return friday
     return start
 
 
 def _shown_start(raw):
-    """The start date as it was entered: undoes _engine_start."""
+    """The start date as it was entered: undoes _engine_start. For a twice-monthly schedule
+    it can be another date in the same weekend that gives the same occurrences."""
+    firsts = [first for _, _, first, _ in raw["schedule"]]
     for _, _, first, weekend in raw["schedule"]:
-        if weekend == "back" and first and raw["start"]:
+        if weekend == "back" and first and raw["start"] and first == min(firsts):
             day = datetime.date.fromordinal(first)
             if day.weekday() >= 5 and first - (day.weekday() - 4) == raw["start"]:
                 return first

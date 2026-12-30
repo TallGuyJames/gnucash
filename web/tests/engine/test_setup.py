@@ -319,3 +319,55 @@ def test_trading_accounts(tmp_path):
     assert read_in_new_process(path) == final
     convert_to_sqlite(path, tmp_path / "copy.gnucash")
     assert read_in_new_process(tmp_path / "copy.gnucash") == final
+
+
+@pytest.mark.parametrize("name", ["Opening Balances", "Opening Balances - USD"])
+def test_opening_balances_account_that_only_groups(empty, name):
+    """Found by its name, as in a book from elsewhere, since the engine has not marked it."""
+    empty("accounts.create", name=name, type="EQUITY", placeholder=True)
+    banks = [empty("accounts.create", name=n, type="BANK")["id"] for n in ("One", "Two")]
+    refused(empty, "conflict", "setup.opening_balances", date="2026-01-01",
+            balances=[{"account_id": bank, "amount": "5"} for bank in banks])
+
+
+@pytest.mark.parametrize("how", ["ROLLBACK", "ABORT"])
+@pytest.mark.parametrize("op, table, at", [("setup.apply_chart", "accounts", 30),
+                                           ("setup.opening_balances", "transactions", 1),
+                                           ("setup.opening_balances", "splits", 3)])
+def test_failure_halfway_leaves_nothing(tmp_path, start, op, table, at, how):
+    path = tmp_path / "book.gnucash"
+    with Book.create(path) as book:
+        call = Direct(book)
+        args = {"chart": "business"}
+        if op == "setup.opening_balances":
+            call("setup.apply_chart", chart="business")
+            args = {"date": "2026-01-01", "balances": listed(ids(call))}
+    outside = sqlite3.connect(path)
+    outside.execute(f"CREATE TRIGGER broken BEFORE INSERT ON {table} WHEN (SELECT count(*) "
+                    f"FROM {table}) = {at} BEGIN SELECT RAISE({how}, 'broken'); END")
+    outside.commit()
+
+    def content():
+        return [outside.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall()
+                for t in ("accounts", "transactions", "splits", "slots")]
+    before = content()
+    client = start(path)
+    reply = client.raw(op, **args)
+    client.process.join(10)
+    assert (reply["ok"], client.process.exitcode, content()) == (False, 70, before)
+    outside.execute("DROP TRIGGER broken")
+    assert start(path)(op, **args)["items"]
+    assert content() != before
+    outside.close()
+
+
+def test_two_charts_at_once(tmp_path, start):
+    client = start(tmp_path / "book.gnucash", create=True)
+    for chart in ("business", "common"):
+        client.connection.send({"id": chart, "op": "setup.apply_chart", "args": {"chart": chart}})
+    first, second = client.connection.recv(), client.connection.recv()
+    assert first["ok"] and second["error"]["code"] == "conflict"
+    outside = sqlite3.connect(tmp_path / "book.gnucash")
+    assert outside.execute("SELECT count(*) FROM accounts").fetchone() == (
+        len(first["result"]["items"]) + 2,)
+    outside.close()

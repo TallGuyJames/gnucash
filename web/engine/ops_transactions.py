@@ -349,6 +349,7 @@ def void(book, *, id, version, reason, confirm_reconciled=False):
     reason = parse_text(reason, "reason", required=True)
     _confirm(confirm_reconciled, _has_reconciled(transaction))
     transaction.Void(reason)
+    sort_accounts(transaction)
     return serialize(transaction)
 
 
@@ -360,6 +361,7 @@ def unvoid(book, *, id, version):
     if not transaction.GetVoidStatus():
         raise conflict("This transaction is not void.")
     transaction.Unvoid()
+    sort_accounts(transaction)
     return serialize(transaction)
 
 

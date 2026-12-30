@@ -1,5 +1,8 @@
 import datetime
 import sqlite3
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -92,6 +95,23 @@ def test_dates_match_the_calendar(call, accounts, schedule, expected):
         if key != "days":
             assert made[key] == schedule[key]
     assert made["days"] == (sorted(schedule["days"]) if "days" in schedule else None)
+
+
+@pytest.mark.parametrize("schedule, expected", [
+    # Saturday, and the last day is Sunday the 31st: the first one must not be lost.
+    ({"frequency": "end_of_month", "start_date": "2026-05-30"}, ["2026-05-29", "2026-06-30"]),
+    ({"frequency": "twice_monthly", "days": [14, 28], "start_date": "2026-06-13"},
+     ["2026-06-12", "2026-06-26", "2026-07-14"]),
+    # The 12th is a Friday, and the 14th moves to it as well.
+    ({"frequency": "twice_monthly", "days": [12, 14], "start_date": "2026-06-12"},
+     ["2026-06-12", "2026-07-10", "2026-07-14"])])
+def test_first_date_before_a_weekend(call, accounts, schedule, expected):
+    made = call("scheduled.create", **rent(accounts, weekend="before", **schedule))
+    assert dates(call, "2026-05-01")[:len(expected)] == expected
+    # Saving it again, as a form does, changes nothing.
+    call("scheduled.update", id=made["id"], version=made["version"], weekend="before",
+         **{key: made[key] for key in schedule})
+    assert dates(call, "2026-05-01")[:len(expected)] == expected
 
 
 def test_yearly_on_a_leap_day(call, accounts):
@@ -251,6 +271,56 @@ def test_automatic(call, accounts):
         {"scheduled_id": auto["id"], "date": "2026-03-31", "action": "post"}])
     call("scheduled.update", id=auto["id"], version=off["version"], enabled=True)
     assert call("scheduled.run_automatic", today="2026-03-31")["posted"] == 1
+
+
+def test_account_deleted_elsewhere(call, accounts):
+    """The desktop program can delete an account that a scheduled transaction uses."""
+    gone = call("accounts.create", name="Gone", type="EXPENSE", currency="USD")["id"]
+    made = call("scheduled.create", **rent(accounts, auto_create=True, splits=[
+        {"account_id": gone, "value": "5"}, {"account_id": accounts[CHECKING], "value": "-5"}]))
+    account = call.book.account(gone)
+    account.BeginEdit()
+    account.Destroy()
+    before = count(call)
+    done = call("scheduled.run_automatic", today="2026-02-01")
+    assert (done["posted"], [p["problem"] for p in done["problems"]]) == (
+        0, ["An account it uses no longer exists."])
+    due = call("scheduled.due", today="2026-02-01")["items"]
+    refused(call, "scheduled.process", "conflict", "items", items=pick(due))
+    assert count(call) == before
+    call("scheduled.update", id=made["id"], version=call("scheduled.get", id=made["id"])["version"],
+         splits=rent(accounts)["splits"])
+    assert call("scheduled.run_automatic", today="2026-02-01")["posted"] == 1
+
+
+@pytest.mark.parametrize("step", ["planning.process", "native.commit"])
+def test_crash_while_posting(sample, step):
+    """The transactions are made, and the worker dies before they are saved for good."""
+    with Book.open(sample) as book:
+        call = Direct(book)
+        call("scheduled.create", **rent(ids(call), frequency="daily", start_date="2026-02-01",
+                                        auto_create=True))
+        before = call("scheduled.list"), call("transactions.list", limit=1000)
+    module, name = step.split(".")
+    child = subprocess.run([sys.executable, "-c", f"""
+import os, sys
+from web.engine import native, planning
+from web.engine.book import Book
+from web.tests.engine.conftest import Direct
+real = {step}
+def die(*args):
+    if {name!r} == "process":
+        assert len(real(*args)[0]) == 5
+    os._exit(9)
+{module}.{name} = die
+Direct(Book.open(sys.argv[1]))("scheduled.run_automatic", today="2026-02-05")
+""", str(sample)], cwd=Path(__file__).parents[3])
+    assert child.returncode == 9
+    with Book.open(sample) as book:
+        call = Direct(book)
+        assert (call("scheduled.list"), call("transactions.list", limit=1000)) == before
+        assert call("scheduled.run_automatic", today="2026-02-05")["posted"] == 5
+        assert call("scheduled.run_automatic", today="2026-02-05")["posted"] == 0
 
 
 def test_automatic_reports_what_it_cannot_post(call, accounts):

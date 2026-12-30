@@ -13,6 +13,7 @@ from .auth import Auth, check_roles
 from .db import Database
 from .guard import Guard
 from .reports import Reports
+from .routes.book_file import sweep
 from .settings import Settings, SettingsError
 from .supervisor import Supervisor
 from .turns import Turns
@@ -29,6 +30,7 @@ def create_app(settings: Settings, key_transport: httpx.AsyncBaseTransport | Non
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
                 raise SettingsError("Another server is already using this data folder.") from None
+            sweep(settings)
             db = Database(settings.data / "app.db")
             try:
                 db.seed_admin(settings.admin_email or settings.dev_user)
