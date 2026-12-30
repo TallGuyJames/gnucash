@@ -18,7 +18,10 @@ mkdir .partial
 snapshot() { # source, name, a table it must contain
     # sqlite3 would create a missing source and back up nothing.
     [[ -f $1 ]] || { echo "Missing: $1" >&2; exit 1; }
-    sqlite3 -bail -cmd '.timeout 30000' "$1" ".backup '.partial/$2'"
+    # Reading first holds one view of the file. Without it, every change made meanwhile
+    # starts the copy again, and a busy book is never finished.
+    sqlite3 -bail -cmd '.timeout 30000' "$1" 'BEGIN; SELECT count(*) FROM sqlite_master;' \
+        ".backup '.partial/$2'" >/dev/null
     local check
     check=$(sqlite3 -bail ".partial/$2" 'PRAGMA integrity_check;')
     [[ $check == ok ]] || { echo "Damaged: $1: $check" >&2; exit 1; }

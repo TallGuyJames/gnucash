@@ -2,8 +2,12 @@
 import errno
 import gzip
 import os
+import shutil
+import signal
+import sqlite3
 import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -138,6 +142,72 @@ def test_new_book_that_will_not_open_gives_the_old_one_back(api, real, monkeypat
     api("POST", "/accounts", {"name": "Still works", "type": "BANK"}, 201)
 
 
+def test_converter_killed_half_way_leaves_no_book(tmp_path):
+    """A half-written book would open as an empty one."""
+    upload, target = tmp_path / "upload", tmp_path / "new.gnucash"
+    upload.write_bytes(sample())
+    killed = 0
+    for delay in (0, 0.02, 0.05, 0.1):
+        process = subprocess.Popen([sys.executable, "-m", "web.engine.convert", "import", str(upload), str(target)],
+                                   cwd=REPO, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        while process.poll() is None and not list(tmp_path.glob(".new.gnucash-*/new.gnucash")):
+            time.sleep(0.001)
+        time.sleep(delay)
+        process.send_signal(signal.SIGKILL)
+        process.wait()
+        if target.exists():  # it was finished first, so it must be whole
+            with sqlite3.connect(target) as con:
+                assert con.execute("SELECT count(*) FROM transactions").fetchone()[0] >= 2
+            target.unlink()
+        else:
+            killed += 1
+        for folder in tmp_path.glob(".new.gnucash-*"):
+            shutil.rmtree(folder)
+    assert killed
+
+
+def test_converter_that_dies_changes_nothing(api, monkeypatch):
+    monkeypatch.setattr("web.api.child.sys.executable", "/bin/false")
+    assert api.upload(sample(), expect=422, role="admin", path="/book/import")["error"]["field"] == "file"
+    monkeypatch.undo()
+    assert api("GET", "/audit?op=book.import", role="admin")["items"] == []
+    assert api("GET", "/accounts")["items"] == []
+
+
+def test_engine_lost_just_before_the_swap(api, monkeypatch):
+    worker = api.app.state.worker
+    request = worker._request
+
+    async def die(op, *args):
+        if op == "book.counts" and args[1] == ADMIN and worker.lock.locked() and dying:
+            dying.pop()
+            os.kill(worker.process.pid, signal.SIGKILL)
+        return await request(op, *args)
+    replace_book, dying = worker.replace_book, []
+
+    async def replacing(*args):
+        dying.append(1)
+        return await replace_book(*args)
+    monkeypatch.setattr(worker, "_request", die)
+    monkeypatch.setattr(worker, "replace_book", replacing)
+    error = api.upload(sample(), expect=503, role="admin", path="/book/import")["error"]
+    assert "not been replaced" in error["message"]
+    assert api("GET", "/audit?op=book.import", role="admin")["items"] == []
+    monkeypatch.undo()
+    assert api.upload(sample(), role="admin", path="/book/import")["accounts"] == 64
+
+
+def test_replaced_but_not_recorded_says_so(api, monkeypatch):
+    def full(*_):
+        raise sqlite3.OperationalError("database or disk is full")
+    monkeypatch.setattr(api.app.state.db, "finish_write", full)
+    error = api.upload(sample(), expect=503, role="admin", path="/book/import")["error"]
+    assert "was replaced" in error["message"]
+    [row] = api("GET", "/audit?op=book.import", role="admin")["items"]
+    assert row["outcome"] == "unknown"
+    assert len(api("GET", "/accounts")["items"]) == 64
+
+
 def test_starting_clears_what_a_killed_server_left(real, cloudflare):
     left = [real.data / "export-abc", real.book.parent / f".import-{real.book.name}-abc"]
     other = real.book.parent / ".import-other.gnucash-abc"  # another server's work in the same folder
@@ -178,6 +248,23 @@ def test_engine_dies_just_after_saving_an_import(broken, book):
     assert "were added" in message and "Confirm again" in message
     assert broken("GET", f"/imports/{broken.draft['id']}")["status"] == "confirming"
     assert len(broken.confirm(broken.draft)["result"]["created"]) == 4
+    assert saved(book) == 4
+
+
+@pytest.mark.parametrize("part", ["audit", "draft"])
+def test_import_saved_but_not_recorded(bank, book, monkeypatch, part):
+    draft = bank.fill(bank.upload(ofx(JANUARY), account=bank.bank)["items"][0])
+
+    def full(*_):
+        raise sqlite3.OperationalError("database or disk is full")
+    if part == "audit":
+        monkeypatch.setattr(bank.app.state.db, "finish_write", full)
+    else:
+        monkeypatch.setattr("web.api.bank_store.Imports.finish", full)
+    message = bank.confirm(draft, 503)["error"]["message"]
+    assert "were added" in message and "Confirm again" in message
+    monkeypatch.undo()
+    assert len(bank.confirm(draft)["result"]["created"]) == 4
     assert saved(book) == 4
 
 

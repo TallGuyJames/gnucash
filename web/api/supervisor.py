@@ -100,6 +100,7 @@ class Supervisor:
             reply = await self._send(message, timeout)
             if reply["id"] != message["id"]:
                 raise ValueError("answer to a different request")
+            self.failures = 0
             if reply["ok"]:
                 return reply["result"]
             error = reply["error"]
@@ -130,6 +131,7 @@ class Supervisor:
         self._reap()
         if time.monotonic() < self.retry_at:
             raise ApiError("unavailable", DOWN)
+        self.failures += 1  # Until it answers a request. Opening the book is not enough.
         context = multiprocessing.get_context("spawn")
         self.conn, child = context.Pipe()
         self.process = context.Process(target=run, args=(self.target, child, self.book), daemon=True)
@@ -142,15 +144,18 @@ class Supervisor:
         except BaseException as exc:
             child.close()
             self._reap()
-            self.failures += 1
-            self.retry_at = time.monotonic() + min(60, 2**self.failures / 2)
+            self._back_off()
             if not isinstance(exc, Exception):
                 raise
             log.error("The worker could not open the book: %s %s", type(exc).__name__, exc)
             raise ApiError("unavailable", DOWN) from None
-        self.failures = 0
+        if self.failures > 3:
+            self._back_off()  # Used only if this one dies too.
         asyncio.get_running_loop().add_reader(self.process.sentinel, self._died, self.process)
         log.info("Worker %s is ready", self.process.pid)
+
+    def _back_off(self) -> None:
+        self.retry_at = time.monotonic() + min(60, 2**self.failures / 2)
 
     def _died(self, process) -> None:
         asyncio.get_running_loop().remove_reader(process.sentinel)

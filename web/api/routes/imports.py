@@ -1,5 +1,7 @@
 """Bank statement files: upload, review, confirm. Nothing reaches the book before confirm."""
 
+import logging
+import sqlite3
 from hashlib import sha256
 from typing import Annotated, Literal
 
@@ -16,6 +18,10 @@ router = APIRouter(prefix="/imports")
 
 Column = Annotated[int, Field(ge=0, lt=100)] | None
 DateOrder = Literal["ymd", "mdy", "dmy"] | None
+log = logging.getLogger("gncweb.imports")
+
+ADDED = "The rows were added, but the answer was lost."
+AGAIN = "Confirm again to see the result. Nothing is added twice."
 UNDECIDED = {"near", "changed"}
 
 
@@ -274,7 +280,11 @@ async def confirm(user: Editor, read: Read, write: Write, db: Db, id: Guid, body
             if error.code == "stale":
                 await _refresh(user, read, imports, id, body.version)
         raise
-    imports.finish(user.email, id, result)
+    try:
+        imports.finish(user.email, id, result)
+    except sqlite3.Error:
+        log.exception("Import %s was saved, but its draft could not be closed", id)
+        raise ApiError("unavailable", f"{ADDED} {AGAIN}", unknown=True) from None
     return _view(imports, id)
 
 
@@ -289,8 +299,8 @@ async def _lost(read, imports, id, rows) -> ApiError:
         if not added["count"]:
             imports.reopen(id)
             return ApiError("unavailable", "The import did not finish, and nothing was added. Try again.", unknown=True)
-        what = "The rows were added, but the answer was lost."
-    return ApiError("unavailable", f"{what} Confirm again to see the result. Nothing is added twice.", unknown=True)
+        what = ADDED
+    return ApiError("unavailable", f"{what} {AGAIN}", unknown=True)
 
 
 async def _refresh(user, read, imports, id, version) -> None:

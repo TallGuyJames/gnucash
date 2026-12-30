@@ -10,9 +10,12 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
+import threading
+import time
 from contextlib import closing
 from datetime import date
 from html import unescape
@@ -30,18 +33,26 @@ PERIOD = {"start": "2025-01-01", "end": "2025-06-30"}
 DAY = {"date": "2025-06-30"}
 
 
-@pytest.fixture(scope="session")
-def book(tmp_path_factory):
-    folder = tmp_path_factory.mktemp("book")
+def make(script, folder):
     path, facts = folder / "book.gnucash", folder / "facts.json"
     env = reports._environment(folder)
     env["PYTHONPATH"] = str(next(Path(os.environ["GNCWEB_GNUCASH"]).glob("lib/python3*/site-packages")))
     subprocess.run(
-        [sys.executable, Path(__file__).with_name("make_book.py"), path, facts],
+        [sys.executable, Path(__file__).with_name(script), path, facts],
         env=env, check=True, capture_output=True, timeout=60,
     )
     path.chmod(0o444)
     return path, json.loads(facts.read_text())
+
+
+@pytest.fixture(scope="session")
+def book(tmp_path_factory):
+    return make("make_book.py", tmp_path_factory.mktemp("book"))
+
+
+@pytest.fixture(scope="session")
+def awkward(tmp_path_factory):
+    return make("make_awkward_book.py", tmp_path_factory.mktemp("awkward"))
 
 
 @pytest.fixture(scope="session")
@@ -169,6 +180,12 @@ def test_cleaner_drops_what_a_report_should_never_contain():
     body = page[page.index("<body>"):]
     assert body == "<body><p>a &amp; b &lt;i&gt;</p>link&lt;b&gt;&#x27;&quot;&amp;</body></html>\n"
     assert "url(" not in page and "color:red" in page and "T&lt;i&gt;" in page
+
+
+def test_encoding_is_undone_exactly():
+    text = "<a> & \"b\" 'c' &amp; ＜全角＞ ＆ ＂ ＇ ： a:b"
+    page = clean(f"<p>{encode(text)}</p>", "T")
+    assert unescape(re.search("<p>(.*)</p>", page)[1]) == text
 
 
 def test_option_text_is_never_code(run):
@@ -347,6 +364,102 @@ def test_investment_portfolio(run):
     assert amounts(html, "Total")[:7] == [50000, 60000, 50000, 0, 0, 10000, 10000]
 
 
+# Awkward data: tax, credit note, part payments, two currencies, a void, a closed June year
+
+
+YEAR = {"start": "2024-07-01", "end": "2025-06-30"}
+
+
+@pytest.fixture
+def run_awkward(awkward):
+    return lambda report, options: asyncio.run(run_report(awkward[0], report, options))
+
+
+def dollars(held, *keys, rate=120):
+    """Cents, with the euro accounts at the year-end price of 1.20 unless told otherwise."""
+    return sum(held[key] * rate // 100 if key in ("euro", "travel") else held[key] for key in keys)
+
+
+def test_awkward_balance_sheet(run_awkward, awkward):
+    html = run_awkward("balance_sheet", DAY)
+    held = awkward[1]["balances"]["2025-06-30"]
+    owned = dollars(held, "checking", "euro", "receivable")
+    owed = -dollars(held, "payable", "tax")
+    assert amounts(html, "Total For Asset") == [owned]
+    assert amounts(html, "Total For Liability") == [owed]
+    assert amounts(html, "Total For Equity") == [owned - owed]
+    assert amounts(html, "Total For Liability and Equity") == [owned]
+
+
+def test_awkward_profit_ignores_closing_and_void(run_awkward, awkward):
+    html = run_awkward("income_statement", YEAR)
+    held = awkward[1]["before_closing"]["2025-06-30"]
+    income, spent = -held["sales"], dollars(held, "rent", "supplies", "travel")
+    assert income and spent
+    assert amounts(html, "Total For Income") == [income]
+    assert amounts(html, "Total For Expense") == [spent]
+    assert amounts(html, "Total For Net Income") == [income - spent]
+
+
+def test_awkward_equity_leaves_closing_entries_out(run_awkward, awkward):
+    before = awkward[1]["before_closing"]["2025-06-30"]
+    earned = -before["sales"] - dollars(before, "rent", "supplies", "travel")
+    html = run_awkward("equity_statement", YEAR)
+    assert amounts(html, "Net income for Period") == [earned]
+    # Nobody put money in or took any out this year. The two closing entries are not that.
+    assert before["retained"] == 0 and awkward[1]["balances"]["2025-06-30"]["retained"] != 0
+    assert amounts(html, "Investments for Period") == [0]
+    assert amounts(html, "Withdrawals for Period") == [0]
+
+
+def test_awkward_trial_balance(run_awkward, awkward):
+    texts = cells(run_awkward("trial_balance", DAY | {"start": "2024-07-01"}))
+    held = awkward[1]["balances"]["2025-06-30"]
+    # This report values euros at their average cost, 1.05.
+    values = [dollars(held, key, rate=105) for key in held]
+    debits, credits = sum(v for v in values if v > 0), -sum(v for v in values if v < 0)
+    assert debits == credits
+    assert [cents(text) for text in texts[-2:]] == [debits, credits]
+
+
+def test_awkward_cash_flow(run_awkward, awkward):
+    start, end = (awkward[1]["balances"][day] for day in ("2024-06-30", "2025-06-30"))
+    # The euro ticket is valued at the price nearest its own date, 1.04.
+    moved = end["checking"] - start["checking"] + (end["euro"] - start["euro"]) * 104 // 100
+    assert amounts(run_awkward("cash_flow", YEAR), "Difference") == [moved]
+
+
+def test_awkward_aging(run_awkward, awkward):
+    held = awkward[1]["balances"]["2025-06-30"]
+    html = run_awkward("receivable_aging", DAY)
+    # Prepaid, current, 0-30, 31-60, 61-90, 91+ days late, total. Paid later still counts as owed.
+    assert amounts(html, "Early \"payer\"") == [-2500, 0, 0, 0, 0, 0, -2500]
+    assert amounts(html, "Oakley") == [0, 0, 5000, 0, 0, 0, 5000]
+    assert amounts(html, "Smith Brothers") == [0, 7000, 0, 0, 0, 0, 7000]
+    assert amounts(html, "O'Brien") == [0, 0, 0, 0, 0, 10000, 10000]
+    assert amounts(html, "Total")[-1] == held["receivable"]
+    bills = run_awkward("payable_aging", DAY)
+    assert amounts(bills, "Paper <Supply> \"Co\"") == [0, 0, 0, 0, 9900, 0, 9900]
+    assert amounts(bills, "Total") == [0, 3000, 0, 0, 9900, 0, -held["payable"]]
+
+
+def test_aging_includes_an_inactive_customer_who_still_owes(run_awkward):
+    assert amounts(run_awkward("receivable_aging", DAY), "Gone away") == [0, 0, 0, 0, 0, 4000, 4000]
+
+
+def test_punctuation_does_not_change_the_order(run_awkward):
+    names = ["Early \"payer\"", "Gone away", "O'Brien", "Oakley", "Smith & Sons", "Smith Brothers"]
+    texts = cells(run_awkward("receivable_aging", DAY))
+    assert [text for text in texts if text in names] == names
+
+
+def test_awkward_names_are_shown_as_typed(run_awkward, awkward):
+    names = awkward[1]["names"]
+    texts = cells(run_awkward("trial_balance", DAY)) + cells(run_awkward("income_statement", YEAR))
+    for key in ("euro", "tax", "retained", "sales", "rent", "supplies", "travel"):
+        assert names[key] in texts, key
+
+
 # Requests
 
 
@@ -361,6 +474,33 @@ def test_catalogue_describes_every_report(facts):
         for option in item["options"]:
             assert option["label"] and option["type"]
             assert (option["type"] == "choice") == bool(option["choices"])
+
+
+def test_a_period_defaults_to_the_fiscal_year(run_awkward):
+    # This book's year ends on 30 June, and says so.
+    for report, day, option, year in (
+        ("income_statement", "2025-06-30", "end", "2024-07-01"),
+        ("income_statement", "2025-07-31", "end", "2025-07-01"),
+        ("trial_balance", "2025-06-30", "date", "2024-07-01"),
+    ):
+        assert run_awkward(report, {option: day}) == run_awkward(report, {option: day, "start": year})
+    html = run_awkward("balance_sheet", DAY | {"compare": "YearDelta"})
+    assert [text for text in cells(html) if re.fullmatch(r"\d{4}-\d\d-\d\d", text)] == ["2025-06-30", "2024-06-30"]
+
+
+@pytest.mark.parametrize("fiscal, day, start, last_end", [
+    ("01-01", "2025-06-30", "2025-01-01", "2024-12-31"),
+    ("07-01", "2025-06-30", "2024-07-01", "2024-06-30"),
+    ("07-01", "2025-07-01", "2025-07-01", "2025-06-30"),
+    ("03-01", "2024-02-29", "2023-03-01", "2023-02-28"),
+    ("03-01", "2024-12-31", "2024-03-01", "2024-02-29"),
+])
+def test_fiscal_year_dates_in_forms(fiscal, day, start, last_end):
+    listed = {item["id"]: {option["id"]: option["default"] for option in item["options"]}
+              for item in catalogue(date.fromisoformat(day), fiscal)}
+    assert listed["income_statement"]["start"] == listed["general_journal"]["start"] == start
+    assert listed["income_statement"]["end"] == day
+    assert listed["balance_sheet"]["start"] == last_end
 
 
 def test_every_choice_is_accepted_by_gnucash(run):
@@ -414,8 +554,33 @@ def test_limits(book):
         asyncio.run(run_report(book[0], "balance_sheet", DAY, timeout=0.05))
     assert caught.value.code == "unavailable"
     with pytest.raises(ReportError) as caught:
-        asyncio.run(run_report(book[0], "balance_sheet", DAY, memory=60 * 1024 * 1024))
+        asyncio.run(run_report(book[0], "balance_sheet", DAY, memory=100 * 1024 * 1024))
     assert caught.value.code == "engine"
+
+
+def test_a_list_too_long_to_show_is_refused_not_cut(run, monkeypatch):
+    html = run("general_ledger")
+    size = len(re.findall("<t[dh][ >]", html))
+    monkeypatch.setattr(reports, "MAX_CELLS", size)
+    assert run("general_ledger") == html
+    monkeypatch.setattr(reports, "MAX_CELLS", size - 1)
+    with pytest.raises(ReportError) as caught:
+        run("general_ledger")
+    assert caught.value.code == "invalid"
+    assert caught.value.message == (
+        f"This report is too long to show ({html.count('<tr')} lines). "
+        "Try a shorter period or fewer accounts."
+    )
+
+
+def test_running_out_of_memory_says_what_to_do(book, monkeypatch):
+    async def full(*args):
+        return 1, "GC Warning: Out of Memory! Heap size: 72 MiB. Returning NULL!"
+
+    monkeypatch.setattr(reports, "_execute", full)
+    with pytest.raises(ReportError) as caught:
+        asyncio.run(run_report(book[0], "general_ledger", PERIOD))
+    assert caught.value.code == "engine" and "shorter period" in caught.value.message
 
 
 def test_cancelling_stops_the_process(book, monkeypatch):
@@ -430,7 +595,7 @@ def test_cancelling_stops_the_process(book, monkeypatch):
 
     async def go():
         task = asyncio.create_task(run_report(book[0], "balance_sheet", DAY))
-        while not started:
+        while not started and not task.done():
             await asyncio.sleep(0.001)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -439,6 +604,77 @@ def test_cancelling_stops_the_process(book, monkeypatch):
     asyncio.run(go())
     assert started[0].returncode == -9
     assert not Path(f"/proc/{started[0].pid}").exists()
+
+
+def test_cancelling_waits_for_the_copy(monkeypatch):
+    started, finished = threading.Event(), []
+
+    def slow(book_path, folder, request):
+        started.set()
+        time.sleep(0.2)
+        (folder / "book.gnucash").write_text("private")
+        finished.append(folder)
+
+    monkeypatch.setattr(reports, "_prepare", slow)
+
+    async def go():
+        task = asyncio.create_task(run_report("unused", "balance_sheet", DAY))
+        await asyncio.to_thread(started.wait)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(go())
+    assert finished and not finished[0].exists()
+
+
+def test_changes_beside_the_book_are_never_missed(book, tmp_path, monkeypatch):
+    live, link = tmp_path / "live.gnucash", tmp_path / "link.gnucash"
+    live.write_bytes(book[0].read_bytes())
+    link.symlink_to(live)
+
+    def refused(path):
+        with pytest.raises(ReportError) as caught:
+            asyncio.run(run_report(path, "balance_sheet", DAY))
+        return caught.value.code == "engine" and "finished snapshot" in str(caught.value.__cause__)
+
+    for suffix in ("-wal", "-journal"):
+        beside = Path(f"{live}{suffix}")
+        beside.write_bytes(b"")
+        assert "Checking" in cells(asyncio.run(run_report(link, "balance_sheet", DAY)))
+        beside.write_bytes(b"x")
+        assert refused(live) and refused(link)
+        beside.unlink()
+
+    copy = shutil.copyfile
+    for write in (lambda: Path(f"{live}-wal").write_bytes(b"x"), lambda: os.utime(live, (1, 1))):
+        def slow(source, target):
+            copy(source, target)
+            write()
+        monkeypatch.setattr(reports.shutil, "copyfile", slow)
+        assert refused(live)
+        Path(f"{live}-wal").unlink(missing_ok=True)
+
+
+def test_accounts_with_the_same_full_name_stay_apart(awkward, tmp_path):
+    ids, held = awkward[1]["accounts"], awkward[1]["before_closing"]["2025-06-30"]
+    path = tmp_path / "names.gnucash"
+    path.write_bytes(awkward[0].read_bytes())
+    with closing(sqlite3.connect(path)) as db:
+        for key, name in (("rent", "Office:Rent"), ("travel", "Office"), ("supplies", "Rent"),
+                          ("checking", "St. Mary.Bank"), ("retained", "全角：")):
+            db.execute("UPDATE accounts SET name = ? WHERE guid = ?", (name, ids[key]))
+        db.execute("UPDATE accounts SET parent_guid = ? WHERE guid = ?", (ids["travel"], ids["supplies"]))
+        db.commit()
+    before = {"start": "2024-07-01", "end": "2025-06-29"}
+    for report in ("general_ledger", "transaction_report"):
+        texts = cells(asyncio.run(run_report(path, report, before)))
+        for key, name in (("rent", "Office:Rent"), ("supplies", "Rent")):
+            totals = [cents(texts[at + 1]) for at, text in enumerate(texts) if text == f"Total For {name}"]
+            assert totals == [held[key]], (report, name)
+    texts = cells(asyncio.run(run_report(path, "cash_flow", before)))
+    assert "Assets:St. Mary.Bank" in " ".join(texts) and texts.count("Expenses:Office:Rent") == 2
+    assert {"全角：", "Office:Rent"} <= set(cells(asyncio.run(run_report(path, "trial_balance", DAY))))
 
 
 def test_wal_books(book, facts, tmp_path):

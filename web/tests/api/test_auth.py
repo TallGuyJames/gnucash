@@ -5,6 +5,8 @@ import hmac
 import json
 import time
 
+import httpx
+import jwt
 import pytest
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import APIRouter, FastAPI
@@ -338,3 +340,91 @@ def test_bad_environment(change):
 
 def test_error_type_defaults_to_engine():
     assert ApiError("something new", "x").status == 500
+
+
+@pytest.mark.parametrize("change", ["removed", "demoted"])
+def test_role_lost_while_the_body_is_still_arriving(client, app, change):
+    """Otherwise an admin could hold a request open and use it to get back in."""
+    db = app.state.db
+    db.add_user(ADMIN, "leaver@example.com", "admin")
+
+    async def take_away():
+        if change == "removed":
+            db.remove_user(ADMIN, "leaver@example.com")
+        else:
+            db.set_role(ADMIN, "leaver@example.com", "viewer")
+
+    async def send():
+        # TestClient joins the body first, so this talks to the app directly.
+        messages = [(b'{"email": "back@example.com",', True), (b'"role": "admin"}', False)]
+        sent = []
+
+        async def receive():
+            chunk, more = messages.pop(0)
+            if not more:
+                await take_away()
+            return {"type": "http.request", "body": chunk, "more_body": more}
+
+        async def reply(message):
+            sent.append(message)
+
+        names = {"Host": "books.example.com", "Origin": ORIGIN, "Content-Type": "application/json",
+                 "Cf-Access-Jwt-Assertion": token("leaver@example.com")}
+        scope = {
+            "type": "http", "method": "POST", "path": "/api/v1/users", "raw_path": b"/api/v1/users", "root_path": "",
+            "query_string": b"", "headers": [(k.lower().encode(), v.encode()) for k, v in names.items()],
+            "server": ("127.0.0.1", 8000), "http_version": "1.1", "scheme": "http",
+        }
+        await app(scope, receive, reply)
+        return sent[0]["status"]
+
+    assert client.portal.call(send) == 403
+    assert db.user("back@example.com") is None
+
+
+def test_hostile_token_is_refused_and_cannot_forge_a_log_line(client, caplog):
+    deep = base64.urlsafe_b64encode(b"[" * 20000).decode()
+    forged = jwt.encode({"email": ADMIN}, KEY, "RS256", headers={"kid": "one", "crit": ["x\nERROR root: forged"]})
+    for value in (f"{deep}.e30.x", forged, token(exp=float("inf"))):
+        refused(ask(client, value))
+    assert len(caplog.records) >= 3
+    assert not any("\n" in record.getMessage() for record in caplog.records)
+
+
+def test_requests_waiting_for_a_slow_failure_share_it():
+    clock = [0.0]
+
+    class Slow(httpx.AsyncBaseTransport):
+        fetches = 0
+
+        async def handle_async_request(self, request):
+            self.fetches += 1
+            await asyncio.sleep(0)
+            clock[0] += 10
+            raise httpx.ConnectTimeout("no answer")
+
+    async def scenario():
+        slow = Slow()
+        keys = auth.Keys("https://keys.example.com", slow, clock=lambda: clock[0])
+        found = await asyncio.gather(*(keys.get("one") for _ in range(5)), return_exceptions=True)
+        assert [error.code for error in found] == ["unavailable"] * 5
+        assert slow.fetches == 1
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("kind", ["mount", "websocket", "plain"])
+def test_other_kinds_of_route_stop_the_server(kind):
+    app = FastAPI()
+
+    async def endpoint(_):
+        raise AssertionError
+
+    if kind == "mount":
+        app.mount("/api/v1/extra", FastAPI())
+    elif kind == "websocket":
+        app.add_api_websocket_route("/api/v1/extra", endpoint)
+    else:
+        app.add_route("/api/v1/extra", endpoint)
+    with pytest.raises(RuntimeError, match="not an ordinary route"):
+        check_roles(app)
