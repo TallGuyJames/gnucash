@@ -3,9 +3,11 @@
 GnuCash's reports put descriptions, account names and so on into HTML without escaping
 them. Two layers deal with that:
 
-1. `encode` swaps the five HTML special characters for private-use characters. The runner
-   applies it to every text in its throwaway copy of the book, so the report code never sees
-   a special character that came from a user. `clean` turns them into entities at the end.
+1. `encode` swaps the five HTML special characters for their full-width forms, which sort in
+   the same place, so lists keep their order. The runner applies it to every text in its
+   throwaway copy of the book, so the report code never sees a special character that came
+   from a user. `clean` turns them into entities at the end. Full-width characters that a user
+   really typed are parked in the private-use area meanwhile.
 2. `clean` rebuilds the page from a short list of allowed tags and attributes. Scripts, links,
    images and anything that could load a URL do not survive.
 """
@@ -15,9 +17,13 @@ from html import escape
 from html.parser import HTMLParser
 
 _SPECIAL = "<>&\"'"
-_CODES = "\ue0f0\ue0f1\ue0f2\ue0f3\ue0f4"
-_ENCODE = str.maketrans(_SPECIAL, _CODES)
-_DECODE = str.maketrans({code: escape(char) for code, char in zip(_CODES, _SPECIAL)})
+_WIDE = "\uff1c\uff1e\uff06\uff02\uff07"
+_PARKED = "\ue0f0\ue0f1\ue0f2\ue0f3\ue0f4"
+CHANGED = _SPECIAL + _WIDE  # what `encode` touches
+_ENCODE = str.maketrans(CHANGED, _WIDE + _PARKED)
+_DECODE = str.maketrans(
+    dict(zip(_PARKED, _WIDE)) | {wide: escape(char) for wide, char in zip(_WIDE, _SPECIAL)}
+)
 
 TAGS = frozenset(
     "b blockquote br caption center code col colgroup dd div dl dt em font h1 h2 h3 h4 h5 h6 "
