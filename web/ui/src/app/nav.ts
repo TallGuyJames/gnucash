@@ -1,6 +1,6 @@
 import {
   BookOpen, CalendarClock, ChartNoAxesColumn, CheckCheck, Coins, FileInput, FileText, History, Home, Receipt,
-  Search, Settings, Store, Target, UserRound, Users, type LucideIcon,
+  Search, Settings, Store, Target, TrendingUp, UserRound, Users, type LucideIcon,
 } from 'lucide-react'
 
 import type { Role } from '@/lib/types'
@@ -28,9 +28,10 @@ export const NAV: NavItem[] = [
   { label: 'Invoices', to: '/invoices', icon: FileText, group: 'Sales', ready: false },
   { label: 'Vendors', to: '/vendors', icon: Store, group: 'Purchases', ready: false },
   { label: 'Bills', to: '/bills', icon: Receipt, group: 'Purchases', ready: false },
-  { label: 'Scheduled', to: '/scheduled', icon: CalendarClock, group: 'Planning', ready: false },
-  { label: 'Budgets', to: '/budgets', icon: Target, group: 'Planning', ready: false },
-  { label: 'Prices', to: '/prices', icon: Coins, group: 'Planning', ready: false },
+  { label: 'Scheduled', to: '/scheduled', icon: CalendarClock, group: 'Planning', ready: true },
+  { label: 'Budgets', to: '/budgets', icon: Target, group: 'Planning', ready: true },
+  { label: 'Investments', to: '/investments', icon: TrendingUp, group: 'Planning', ready: true },
+  { label: 'Prices', to: '/prices', icon: Coins, group: 'Planning', ready: true },
   { label: 'People', to: '/users', icon: Users, group: 'Admin', needs: 'admin', ready: true },
   { label: 'History', to: '/history', icon: History, group: 'Admin', needs: 'admin', ready: true },
   { label: 'Settings', to: '/settings', icon: Settings, group: 'Admin', needs: 'admin', ready: false },

@@ -25,6 +25,7 @@ _start_guile = _declare("gncweb_start_guile", None)
 _sx_list = _declare("gncweb_sx_list", _obj, _ptr)
 _sx_read = _declare("gncweb_sx_read", _obj, _ptr, _ptr)
 _sx_write = _declare("gncweb_sx_write", _obj, _ptr, _ptr, ctypes.c_char_p, _obj)
+_schedule_dates = _declare("gncweb_schedule_dates", _obj, _obj, _long, ctypes.c_int)
 _sx_delete = _declare("gncweb_sx_delete", None, _ptr, _ptr)
 _sx_instances = _declare("gncweb_sx_instances", _obj, _ptr, _long)
 _sx_process = _declare("gncweb_sx_process", _obj, _ptr, _ptr, _long, _obj)
@@ -98,6 +99,11 @@ def scheduled(book):
 
 def read_scheduled(book, sx):
     return _sx_read(_session(book), sx)
+
+
+def schedule_dates(schedule, after, count):
+    """The engine's words for a schedule, and its next dates after a day number."""
+    return _schedule_dates(schedule, after, count)
 
 
 def write_scheduled(book, sx, fields, guid=None):

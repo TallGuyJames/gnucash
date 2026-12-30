@@ -24,7 +24,7 @@ export const isStale = (error: unknown): boolean => error instanceof ApiError &&
 export const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : 'Something went wrong. Try again.'
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 type Params = Record<string, string | boolean | null | undefined>
 
 /** Address of a file to download, for a plain link. */
