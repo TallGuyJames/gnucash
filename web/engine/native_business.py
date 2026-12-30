@@ -66,8 +66,9 @@ _value_init = _declare("g_value_init", c_void_p, POINTER(_GValue), ctypes.c_size
 _value_set = _declare("g_value_set_string", None, POINTER(_GValue), c_char_p)
 _value_get = _declare("g_value_get_string", c_char_p, POINTER(_GValue))
 _value_unset = _declare("g_value_unset", None, POINTER(_GValue))
-_slot_get, _slot_set = (  # the last argument is the first of a C "..." list
-    # Variable arguments follow. native_bank.py declares the second one too: keep both the same.
+# The last argument is the first of a C "..." list. Declared as in native_bank.py, because both
+# modules get the same function object and the last declaration counts for both.
+_slot_get, _slot_set = (
     _declare(name, None, c_void_p, c_void_p, ctypes.c_uint)
     for name in ("qof_instance_get_kvp", "qof_instance_set_kvp"))
 _G_TYPE_STRING = 16 << 2

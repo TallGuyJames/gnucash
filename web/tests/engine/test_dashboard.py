@@ -1,5 +1,6 @@
 """The first page's figures, on a fixed day so that months and years are known."""
 import datetime
+from decimal import Decimal
 
 import pytest
 from gnucash import GncNumeric, GncPrice
@@ -25,6 +26,7 @@ def test_empty_book(shop, today):  # noqa: F811
     assert shop("dashboard.get") == {
         "currency": "USD", "cash": "0.00", "receivables": "0.00", "receivables_overdue": "0.00",
         "payables": "0.00", "payables_overdue": "0.00",
+        "customer_credit": "0.00", "vendor_credit": "0.00",
         "month": zero | {"date_from": "2026-03-01"},
         "fiscal_year": zero | {"date_from": "2026-01-01"}, "recent": []}
 
@@ -65,6 +67,39 @@ def test_owed_and_overdue(shop, today):  # noqa: F811
                                    "payables_overdue", "cash")] == [
         "90.00", "60.00", "75.00", "70.00", "55.00"]
     assert len(found["recent"]) == 7
+    assert (found["customer_credit"], found["vendor_credit"]) == ("18.00", "0.00")
+
+
+def test_unused_credit_explains_the_account_balance(shop, today):  # noqa: F811
+    customer, vendor = shop.customer(), shop.vendor()
+
+    def check(receivables, customer_credit, payables, vendor_credit):
+        found = shop("dashboard.get")
+        assert [found[key] for key in ("receivables", "customer_credit", "payables",
+                                       "vendor_credit")] == [
+            receivables, customer_credit, payables, vendor_credit]
+        for side, owed, credit, sign in (("customers", "receivables", "customer_credit", 1),
+                                         ("vendors", "payables", "vendor_credit", -1)):
+            net = Decimal(found[owed]) - Decimal(found[credit])
+            aging = shop(f"{side}.aging")["currencies"]
+            assert net == sum(Decimal(group["totals"]["total"]) for group in aging)
+            type_ = "RECEIVABLE" if sign == 1 else "PAYABLE"
+            assert net == sign * sum(Decimal(a["balance"]) for a in shop("accounts.list")["items"]
+                                     if a["type"] == type_)
+
+    invoice = shop.invoice(customer, "100.00")
+    shop.bill(vendor, "70.00")
+    check("100.00", "0.00", "70.00", "0.00")
+    shop.pay(customer, "130.00", invoice)  # 30.00 too much
+    note = shop.invoice(customer, "8.00", credit_note=True)
+    shop.bill(vendor, "6.00", credit_note=True)
+    check("0.00", "38.00", "70.00", "6.00")
+    other = shop.invoice(customer, "50.00")
+    shop("invoices.apply_credit", id=other["id"],
+         credit_ids=[note["id"]])
+    check("42.00", "30.00", "70.00", "6.00")
+    shop.reopen()
+    check("42.00", "30.00", "70.00", "6.00")
 
 
 def test_other_currencies_need_a_price(shop, today):  # noqa: F811

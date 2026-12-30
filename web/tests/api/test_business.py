@@ -237,6 +237,35 @@ def test_invoice_pdf(shop, tmp_path):
     assert shop.client.get(f"{V1}/invoices/{made['id']}.pdf").status_code == 401
 
 
+def test_private_notes_are_never_printed(shop, tmp_path):
+    vendor = shop("POST", "/vendors", {"name": "Synthetic Vendor", "notes": "PRIVATE"})
+    now = shop("GET", "/customers/" + shop.customer["id"])
+    shop("PATCH", "/customers/" + now["id"], {"version": now["version"], "notes": "PRIVATE"})
+    for group, owner, account, credit in (("invoices", now, "Sales", False), ("invoices", now, "Sales", True),
+                                          ("bills", vendor, "Rent", False)):  # fmt: skip
+        line = {"account_id": shop.id[account], "description": "Shown", "price": "5.00", "notes": "PRIVATE"}
+        made = shop("POST", f"/{group}", {"owner_id": owner["id"], "credit_note": credit, "notes": "PRIVATE",
+                                          "printed_note": "Printed text", "lines": [line | {"taxable": False}]})  # fmt: skip
+        for step in ("draft", "posted"):
+            pdf = shop.client.get(f"{V1}/{group}/{made['id']}.pdf", headers=headers()).content
+            (tmp_path / "raw.pdf").write_bytes(pdf)
+            details = subprocess.run(["pdfinfo", tmp_path / "raw.pdf"], check=True, capture_output=True, text=True)
+            text = pdf_text(pdf, tmp_path)
+            assert "Printed text" in text and "Shown" in text, step
+            assert "PRIVATE" not in text + details.stdout, (group, step)
+            if step == "draft":
+                shop("POST", f"/{group}/{made['id']}/post", {"version": made["version"], "date": "2026-01-06"})
+
+
+def test_default_printed_note(shop):
+    now = shop("GET", "/settings")
+    change = {"version": now["version"], "default_printed_note": "Pay to Example Bank"}
+    shop("PATCH", "/settings", change, role="editor", expect=403)
+    assert shop("PATCH", "/settings", change, role="admin")["default_printed_note"] == "Pay to Example Bank"
+    assert shop("POST", "/invoices", draft(shop))["printed_note"] == "Pay to Example Bank"
+    assert shop("POST", "/invoices", draft(shop, printed_note=""))["printed_note"] == ""
+
+
 def test_other_pdfs(shop, tmp_path):
     def text(group, id):
         return pdf_text(shop.client.get(f"{V1}/{group}/{id}.pdf", headers=headers()).content, tmp_path)
