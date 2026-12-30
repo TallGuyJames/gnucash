@@ -301,6 +301,27 @@ def test_tax_table_can_change_without_touching_posted(shop):
     assert [t["name"] for t in shop("tax_tables.list")["items"]] == ["New rate"]
 
 
+def test_rates_a_draft_cannot_be_worked_out_with_are_refused(shop):
+    """One such draft would make the list of all invoices fail."""
+    table = shop.tax(("Tax", "5", "percent"))
+    customer = shop.customer(tax_table_id=table)
+    draft = shop.draft(customer, *[{"quantity": "0.333333", "price": "33.3333",
+                                    "tax_included": True}] * 30)
+    now = shop("tax_tables.get", id=table)
+    rates = [{"account_id": shop.id["Tax"], "amount": "8.875123"},
+             {"account_id": shop.id["County"], "amount": "1.123457"}]
+    # An OpError, not an EngineFault: the worker does not have to restart.
+    assert draft["number"] in refused("conflict", "entries", shop, "tax_tables.update", id=table,
+                                      version=now["version"], name="Other", entries=rates)
+    assert shop("tax_tables.get", id=table) == now and shop.again(draft) == draft
+    shop.reopen()
+    assert shop("tax_tables.get", id=table) == now and shop.again(draft) == draft
+    shop("tax_tables.update", id=table, version=now["version"],
+         entries=[rates[0] | {"amount": "20"}])
+    gross = Fraction("0.333333") * Fraction("33.3333") * 30
+    assert Decimal(shop.again(draft)["tax"]) == cents(gross / 6)
+
+
 def test_bad_tax_tables(shop):
     ok = {"account_id": shop.id["Tax"], "amount": "5"}
     for entries, field in (([], "entries"), ([ok | {"amount": "101"}], "entries.0.amount"),
@@ -756,6 +777,52 @@ def test_credit_note_larger_than_the_invoice(shop):
     assert shop.again(note)["balance"] == "15.00"
 
 
+@pytest.mark.parametrize("how", ["before_tax", "same_time", "after_tax"])
+def test_credit_note_takes_a_fixed_discount_off(shop, how):
+    """The engine alone would add it: a 44.00 invoice was credited with 66.00."""
+    customer = shop.customer(tax_table_id=shop.tax(("Tax", "10", "percent")))
+    posted = shop.invoice(customer, {"price": "50.00", "discount": "10", "discount_how": how,
+                                     "discount_type": "amount"})
+    note = shop("invoices.duplicate", id=posted["id"], credit_note=True)
+    for name in ("subtotal", "tax", "total"):
+        assert note[name] == posted[name]
+    assert (note["lines"][0]["discount"], note["lines"][0]["quantity"]) == ("10", "1")
+    # What was read can be sent back.
+    assert shop("invoices.update", id=note["id"], version=note["version"],
+                lines=note["lines"]) == note
+    shop.post(note)
+    assert set(shop.balances().values()) == {"0.00"}
+
+
+def test_credit_note_cannot_use_a_fixed_tax(shop):
+    """The engine would charge it a second time instead of giving it back."""
+    table = shop.tax(("Tax", "10", "percent"), ("County", "1.25", "amount"))
+    for kind, owner in (("invoices", shop.customer()), ("bills", shop.vendor())):
+        line = {"price": "50.00", "taxable": True, "tax_table_id": table}
+        posted = shop.invoice(owner, line, kind=kind)
+        assert posted["total"] == "56.25"
+        refused("invalid", "lines.0.tax_table_id", shop, f"{kind}.duplicate", id=posted["id"],
+                credit_note=True)
+        shop.draft(owner, line | {"taxable": False}, kind=kind, credit_note=True)
+    # The table can also change after the credit note was written.
+    plain = shop.tax(("Tax", "10", "percent"), name="Plain")
+    note = shop.draft(owner, line | {"tax_table_id": plain}, kind="bills", credit_note=True)
+    shop("tax_tables.update", id=plain, version=shop("tax_tables.get", id=plain)["version"],
+         entries=[{"account_id": shop.id["Tax"], "amount": "3", "type": "amount"}])
+    refused("invalid", "lines.0.tax_table_id", shop.post, shop.again(note))
+
+
+def test_refund_cannot_be_set_loose(shop):
+    """The credit note could then be used although its money had been given back."""
+    customer = shop.customer()
+    note = shop.invoice(customer, "40.00", credit_note=True)
+    refund = shop.pay(customer, "40.00", note, refund=True)
+    refused("conflict", None, shop, "payments.unapply", id=refund["id"],
+            version=refund["version"], document_id=note["id"])
+    assert shop.again(note)["status"] == "paid"
+    assert shop("customers.get", id=customer["id"])["unused_credit"] == "0.00"
+
+
 def test_vendor_credit_note(shop):
     vendor = shop.vendor()
     posted = shop.bill(vendor, "80.00")
@@ -822,6 +889,16 @@ def test_aging(shop):
     assert (later["owners"][0]["credit"], later["totals"]["total"]) == ("-15.00", "-15.00")
     posted = shop("customers.aging", date="2026-06-30", based_on="posted")["currencies"][0]
     assert posted["owners"][0]["over_90"] == "255.00"
+
+
+def test_aging_between_an_early_payment_and_its_invoice(shop):
+    customer = shop.customer()
+    shop.pay(customer, "40.00", shop.invoice(customer, "50.00", date="2026-05-01"),
+             date="2026-01-01")
+    held = shop("customers.aging", date="2026-02-01")["currencies"][0]["totals"]
+    assert (held["current"], held["credit"], held["total"]) == ("0.00", "-40.00", "-40.00")
+    owed = shop("customers.aging", date="2026-05-01")["currencies"][0]["totals"]
+    assert (owed["current"], owed["credit"], owed["total"]) == ("10.00", "0.00", "10.00")
 
 
 def test_activity(shop):

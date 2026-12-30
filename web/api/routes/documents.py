@@ -10,9 +10,10 @@ from ..auth import Editor, Viewer
 from ..deps import (
     Amount, Body, Cursor, Day, Guid, Limit, Name, Read, RequestId, Text, Version, VersionQuery, Write,
 )  # fmt: skip
-from ..pdf import to_pdf
 
 router = APIRouter()
+
+TOTAL_LABEL = '<td class="total-label-cell" rowspan="1" colspan="1">'
 
 Derived = Annotated[str | None, Field(exclude=True)]
 
@@ -119,11 +120,15 @@ def _add(group: str, name: str) -> None:
     async def pdf(user: Viewer, read: Read, request: Request, id: Guid):
         document = await read(f"{group}.get", id=id)
         title = "Credit note" if document["credit_note"] else name.capitalize()
-        html = await request.app.state.reports.html("invoice", {"invoice": id, "title": title, "notes": ""})
+        html = await request.app.state.reports.html(
+            "invoice", {"invoice": id, "title": title, "notes": "", "show_invoice_notes": bool(document["notes"])}
+        )
+        if document["credit_note"]:  # The report's words would ask the customer to pay it.
+            html = html.replace(f"{TOTAL_LABEL}Amount Due<", f"{TOTAL_LABEL}Credit left<")
         # Numbers can hold any text, so only plain characters go into the file name.
         number = "".join(ch for ch in document["number"] if ch.isascii() and (ch.isalnum() or ch in "-_"))
         return Response(
-            await to_pdf(html),
+            await request.app.state.reports.pdf(html),
             media_type="application/pdf",
             headers={"Content-Disposition": f'inline; filename="{name}-{number or id}.pdf"'},
         )

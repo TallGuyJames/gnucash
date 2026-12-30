@@ -6,6 +6,7 @@ import subprocess
 import pytest
 
 from web.api import pdf as api_pdf
+from web.api import reports as api_reports
 from web.api.errors import ApiError
 
 from .conftest import ADMIN, PEOPLE, headers
@@ -200,6 +201,62 @@ def test_invoice_pdf(shop, tmp_path):
         assert wanted in text, text
     assert shop.client.get(f"{V1}/invoices/{'0' * 32}.pdf", headers=headers()).status_code == 404
     assert shop.client.get(f"{V1}/invoices/{made['id']}.pdf").status_code == 401
+
+
+def pages(shop, document, tmp_path):
+    response = shop.client.get(f"{V1}/invoices/{document['id']}.pdf", headers=headers("viewer"))
+    assert response.status_code == 200, response.text
+    return pdf_text(response.content, tmp_path).split("\f")[:-1]
+
+
+@needs_reports
+def test_invoice_pdf_keeps_amounts_on_the_page(shop, tmp_path):
+    """A long word used to push every amount past the edge of the paper."""
+    line = {"account_id": shop.id["Sales"], "quantity": "2", "price": "61.73"}
+    attack = "</td></table><script>x</script><style>*{display:none}</style>&lt;"
+    made = shop("POST", "/invoices", draft(shop, notes=f"Pay soon.\n{attack}", reference="R" * 300, lines=[
+        line | {"description": "W" * 1900}, line | {"description": "word " * 390},
+        line | {"description": attack}]))  # fmt: skip
+    text = "\n".join(pages(shop, made, tmp_path))
+    assert text.count("$123.46") == 3 and "Pay soon." in text and "<script>" in text
+    for wanted in (made["subtotal"], made["tax"], made["total"]):
+        assert f"${wanted}" in text, text
+
+
+@needs_reports
+def test_long_invoice_pdf_starts_on_the_first_page(shop, tmp_path):
+    lines = [{"account_id": shop.id["Sales"], "price": "1.00", "description": f"Item {n}."} for n in range(60)]
+    first, *others = pages(shop, shop("POST", "/invoices", draft(shop, lines=lines)), tmp_path)
+    assert "Item 0." in first and "Item 20." in first and "Page 1 of 2" in first
+    assert len(others) == 1 and "Item 59." in others[0]
+    assert "Description" in others[0]  # the headings are repeated
+
+
+@needs_reports
+def test_credit_note_pdf_does_not_ask_for_money(shop, tmp_path):
+    made = shop("POST", "/invoices", draft(shop, credit_note=True))
+    (text,) = pages(shop, made, tmp_path)
+    assert "Credit note #" in text and "Credit left" in text and "Amount Due" not in text
+
+
+def test_pdfs_wait_for_their_turn(monkeypatch, tmp_path):
+    """Each may need a gigabyte."""
+    running = most = 0
+
+    async def slow(html):
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        await asyncio.sleep(0.01)
+        running -= 1
+        return html
+
+    async def several():
+        reports = api_reports.Reports(tmp_path / "book")
+        return await asyncio.gather(*(reports.pdf(n) for n in range(4)))
+
+    monkeypatch.setattr(api_reports, "to_pdf", slow)
+    assert asyncio.run(several()) == [0, 1, 2, 3] and most == 1
 
 
 def test_pdf_page_loads_nothing(tmp_path):
