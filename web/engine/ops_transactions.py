@@ -6,13 +6,13 @@ from gnucash import GncNumeric, gnucash_core_c as c
 
 from . import native
 from .book import commodity_name
+from .closing import check_not_closed, check_open
 from .errors import OpError, conflict, invalid
 from .ops_accounts import BUSINESS, SECURITIES, account_id
 from .registry import op
 from .values import (MAX_UNITS, UNSET, check_version, content_version, format_amount, parse_amount,
                      parse_bool, parse_date, parse_decimal, parse_limit, parse_text)
 
-CLOSED_THROUGH = "gncweb-closed-through"  # where the book keeps the date
 RECONCILED = ("y", "f")  # reconciled, or frozen into a closed period
 
 
@@ -211,31 +211,6 @@ def create(book, *, date, splits, description="", num="", notes="", currency=Non
     transaction.CommitEdit()
     sort_accounts(transaction)
     return serialize(transaction)
-
-
-def closed_through(book):
-    """The last closed day, or None: our own setting, or GnuCash's "Day Threshold for
-    Read-Only Transactions", which moves along with today. The later one counts."""
-    own = native.get_book_text(book.qof, CLOSED_THROUGH)
-    days = c.qof_book_get_num_days_autoreadonly(book.qof.instance)
-    ends = [datetime.date.fromisoformat(own)] if own else []
-    if days > 0:
-        ends.append(datetime.date.today() - datetime.timedelta(days + 1))
-    return max(ends, default=None)
-
-
-def check_open(book, date, field="date"):
-    """Refuse to enter anything on a day in a closed period."""
-    last = closed_through(book)
-    if last and date <= last:
-        raise conflict(f"The book is closed through {last}. Use a later date.", field)
-
-
-def check_not_closed(book, transaction):
-    """Refuse to change what is in a closed period."""
-    last = closed_through(book)
-    if last and transaction.GetDate().date() <= last:
-        raise conflict(f"This cannot be changed. The book is closed through {last}.")
 
 
 def _check_editable(book, transaction):

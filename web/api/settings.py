@@ -51,6 +51,7 @@ class Settings:
     ui: Path = DEFAULT_UI
     max_json: int = 1024 * 1024
     max_upload: int = 20 * 1024 * 1024
+    import_memory: int = 1024  # MB
     timeout: float = 30.0
     start_timeout: float = 120.0
     # "module:function" run in the worker process. Not read from the environment.
@@ -79,6 +80,8 @@ class Settings:
         if self.origin and not re.fullmatch(r"https?://[^/\s]+", self.origin):
             raise SettingsError("GNCWEB_ORIGIN must look like https://books.example.com.")
 
+        if self.import_memory < 256:
+            raise SettingsError("GNCWEB_IMPORT_MEMORY must be 256 or more.")
         if self.accent and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.accent):
             raise SettingsError("GNCWEB_ACCENT must be a color like #1a7f5a.")
 
@@ -122,6 +125,7 @@ class Settings:
             ui=Path(env.get("GNCWEB_UI") or DEFAULT_UI),
             max_json=number("GNCWEB_MAX_JSON", cls.max_json, int),
             max_upload=number("GNCWEB_MAX_UPLOAD", cls.max_upload, int),
+            import_memory=number("GNCWEB_IMPORT_MEMORY", cls.import_memory, int),
             timeout=number("GNCWEB_TIMEOUT", cls.timeout, float),
             start_timeout=number("GNCWEB_START_TIMEOUT", cls.start_timeout, float),
         )

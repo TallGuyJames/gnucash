@@ -14,12 +14,15 @@ import gnucash
 
 from . import native, native_bank
 from .book import commodity_name
+from .closing import check_open
 from .errors import OpError, invalid
 from .ops_accounts import BUSINESS, account_id
 from .ops_reconcile import exact, show
-from .ops_transactions import _apply_line, _read_lines, check_open, split_id
+from .ops_transactions import _apply_line, _read_lines, split_id
 from .registry import op
 from .values import parse_amount, parse_date, parse_text
+
+CLOSED_ADVICE = "Skip this row, or open the period again."
 
 NEAR = 4  # days, the desktop importer's limit for "probably the same"
 MAX_ROWS = 5000
@@ -232,7 +235,7 @@ def confirm(book, *, id, draft_id, rows, posted=None, bank_id=None, taken=(),
     _check_rows(rows)
     for row in [_read_row(account, row) for row in rows]:
         if row["action"] == "match":
-            check_open(book, row["day"], f"rows.{row['row']}")
+            check_open(book, row["day"], f"rows.{row['row']}", CLOSED_ADVICE)
             split = splits.get(row.get("match_id"))
             if split is None or exact(split.GetAmount()) != row["exact"]:
                 raise OpError("stale", "A transaction you chose to match has changed.",
@@ -243,7 +246,7 @@ def confirm(book, *, id, draft_id, rows, posted=None, bank_id=None, taken=(),
         elif earlier := book.find_transaction(_row_guid(draft_id, row["row"])):
             created.append((row, earlier, own_split(earlier)))
         else:
-            check_open(book, row["day"], f"rows.{row['row']}")
+            check_open(book, row["day"], f"rows.{row['row']}", CLOSED_ADVICE)
             new.append(row)
     if len({split_id(split) for _, split in matches}) != len(matches):
         raise invalid("Two rows are matched to the same transaction.", "rows")
