@@ -1,5 +1,5 @@
 import {
-  BookOpen, CalendarClock, ChartNoAxesColumn, CheckCheck, Coins, FileInput, FileText, History, Home, Receipt,
+  BookCopy, BookOpen, CalendarClock, ChartNoAxesColumn, CheckCheck, Coins, FileInput, FileText, History, Home, Receipt,
   Search, Settings, Store, Target, UserRound, Users, type LucideIcon,
 } from 'lucide-react'
 
@@ -21,8 +21,8 @@ export const NAV: NavItem[] = [
   { label: 'Overview', to: '/', icon: Home, group: 'Books', ready: true },
   { label: 'Accounts', to: '/accounts', icon: BookOpen, group: 'Books', ready: true },
   { label: 'Search', to: '/search', icon: Search, group: 'Books', ready: true },
-  { label: 'Reconcile', to: '/reconcile', icon: CheckCheck, group: 'Books', needs: 'editor', ready: false },
-  { label: 'Import', to: '/import', icon: FileInput, group: 'Books', needs: 'editor', ready: false },
+  { label: 'Reconcile', to: '/reconcile', icon: CheckCheck, group: 'Books', needs: 'editor', ready: true },
+  { label: 'Import', to: '/import', icon: FileInput, group: 'Books', needs: 'editor', ready: true },
   { label: 'Reports', to: '/reports', icon: ChartNoAxesColumn, group: 'Books', ready: false },
   { label: 'Customers', to: '/customers', icon: UserRound, group: 'Sales', ready: false },
   { label: 'Invoices', to: '/invoices', icon: FileText, group: 'Sales', ready: false },
@@ -33,6 +33,7 @@ export const NAV: NavItem[] = [
   { label: 'Prices', to: '/prices', icon: Coins, group: 'Planning', ready: false },
   { label: 'People', to: '/users', icon: Users, group: 'Admin', needs: 'admin', ready: true },
   { label: 'History', to: '/history', icon: History, group: 'Admin', needs: 'admin', ready: true },
+  { label: 'Whole book', to: '/book-file', icon: BookCopy, group: 'Admin', needs: 'admin', ready: true },
   { label: 'Settings', to: '/settings', icon: Settings, group: 'Admin', needs: 'admin', ready: false },
 ]
 

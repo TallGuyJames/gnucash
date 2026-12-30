@@ -68,7 +68,7 @@ export function renderApp(path: string, options: { role?: Role; me?: Partial<Me>
     const url = new URL(input, 'http://localhost')
     const call: Call = {
       method: init.method ?? 'GET', path: url.pathname.replace('/api/v1', ''), params: url.searchParams,
-      body: init.body ? JSON.parse(init.body as string) : {},
+      body: init.body instanceof Blob ? { file: init.body } : init.body ? JSON.parse(init.body as string) : {},
     }
     calls.push(call)
     const reply = replies[`${call.method} ${call.path}`]

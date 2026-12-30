@@ -6,8 +6,14 @@ const VERBS: Record<string, string> = {
   create: 'Added', update: 'Changed', delete: 'Deleted', void: 'Voided', unvoid: 'Restored', post: 'Posted', unpost: 'Unposted',
 }
 
+const WHOLE: Record<string, string> = {
+  'reconcile.finish': 'Reconciled account', 'reconcile.undo': 'Undid reconciliation', 'import.confirm': 'Imported statement',
+  'book.export': 'Exported the whole book', 'book.import': 'Imported a whole book',
+}
+
 /** "transactions.create" becomes "Added transaction". New kinds of record read well without a change here. */
 export function whatHappened(op: string): string {
+  if (WHOLE[op]) return WHOLE[op]
   const [things = '', action = ''] = op.split('.')
   const one = things === 'users' ? 'person' : things.replace(/ies$/, 'y').replace(/s$/, '').replace(/_/g, ' ')
   return VERBS[action] ? `${VERBS[action]} ${one}` : `${one[0]?.toUpperCase() ?? ''}${one.slice(1)}: ${action.replace(/_/g, ' ')}`

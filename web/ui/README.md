@@ -67,6 +67,11 @@ Copy `account-dialog.tsx` for a form with react-hook-form, zod, clashes and fiel
   the live query, so a background refresh cannot change it under an open form.
 - `useCan('editor')` hides what a role cannot do. The server is what enforces it.
 - `useUnsavedWarning(dirty)` guards long forms.
+- `useSaveQueue(send)` saves many small changes as they are made, one request at a time: ticks when
+  reconciling, choices when importing. What is not saved yet stays in `pending`, also after a failure.
+- A `body` that is a `File` or `Blob` goes out as it is. `download(path)` fetches a file, so that a
+  refusal can be shown.
+- Mark a bar that sticks to the bottom with `data-bottom-bar`, and toasts keep clear of its button.
 
 ## Look
 

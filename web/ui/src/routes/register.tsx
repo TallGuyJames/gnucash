@@ -15,6 +15,7 @@ import { ReconcileMark } from '@/components/transaction-view'
 import { Button, Tag } from '@/components/ui'
 import { forDisplay, isBusinessType, isSecurityType, typeInfo } from '@/lib/accounts'
 import { downloadUrl } from '@/lib/api'
+import { hasStatements } from '@/lib/bank'
 import { isIsoDate } from '@/lib/dates'
 import { useIsPhone } from '@/lib/hooks'
 import { absolute, sign } from '@/lib/money'
@@ -149,6 +150,13 @@ function Register({ account }: { account: Account }) {
               Download CSV
             </a>
           </Button>
+          {canEdit && hasStatements(account) && (
+            <Button asChild>
+              <Link to="/reconcile/$accountId" params={{ accountId: account.id }}>
+                Reconcile
+              </Link>
+            </Button>
+          )}
           {canEdit && <Button onClick={() => setEditing(true)}>Edit account</Button>}
           {isPhone && quick && adding === null && (
             <Button variant="primary" className="w-full" onClick={() => setAdding('quick')}>

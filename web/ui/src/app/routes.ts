@@ -1,6 +1,9 @@
 import { accountsRoute } from '@/routes/accounts'
+import { bookFileRoute } from '@/routes/book-file'
 import { historyRoute } from '@/routes/history'
+import { importListRoute, importRoute } from '@/routes/import'
 import { overviewRoute } from '@/routes/overview'
+import { reconcileListRoute, reconcileRoute } from '@/routes/reconcile'
 import { registerRoute } from '@/routes/register'
 import { searchRoute } from '@/routes/search'
 import { newTransactionRoute, transactionRoute } from '@/routes/transaction'
@@ -17,4 +20,9 @@ export const routeTree = rootRoute.addChildren([
   transactionRoute,
   usersRoute,
   historyRoute,
+  reconcileListRoute,
+  reconcileRoute,
+  importListRoute,
+  importRoute,
+  bookFileRoute,
 ])
