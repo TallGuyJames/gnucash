@@ -115,8 +115,13 @@ def test_import_ofx_twice_then_overlapping(bank, book):
     # Half old, half new, with a third coffee on the same day as the twins.
     extra = [*JANUARY[1:], ("2026-01-05", "-4.50", "F9", "CORNER CAFE"), ("2026-02-02", "-8.00", "F8", "CORNER CAFE")]
     [overlap] = bank.upload(ofx(extra))["items"]
-    assert actions(overlap) == ["skip"] * 3 + ["add", "add"]
+    # One coffee of the 5th is not in this file, so the new one could be it under another id.
+    assert actions(overlap) == ["skip"] * 3 + ["review", "add"]
+    assert overlap["statement"]["warnings"] == []
     assert [r["suggested_account_id"] for r in overlap["rows"][3:]] == [bank.ids["Food"]] * 2
+    bank.confirm(overlap, 409)
+    overlap = bank("PATCH", f"/imports/{overlap['id']}",
+                   {"version": overlap["version"], "rows": [{"row": 3, "action": "add"}]})
     bank.confirm(overlap)
     assert (saved(book), bank.balance()) == (6, "2416.40")
 
