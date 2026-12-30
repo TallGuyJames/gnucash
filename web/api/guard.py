@@ -71,6 +71,9 @@ class Guard:
         try:
             if is_api:
                 receive = await self._check(scope, receive)
+            elif scope["path"] != "/healthz":
+                # Any signed-in person may load the app, which then tells them they have no access.
+                await self.state.auth.email(scope)
             await self.app(scope, receive, send_with_headers)
         except Exception as exc:
             if started:

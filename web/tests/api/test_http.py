@@ -5,7 +5,7 @@ from web.api.app import create_app
 from web.api.auth import Admin
 from web.api.guard import HEADERS
 
-from .conftest import ACCOUNT, ORIGIN, headers, transaction, wait_until
+from .conftest import ACCOUNT, ORIGIN, headers, token, transaction, wait_until
 
 ACCOUNTS = "/api/v1/accounts"
 
@@ -135,15 +135,24 @@ def test_broken_json(client, body):
 
 def test_ui_files_and_fallback(client):
     for path in ("/", "/accounts", "/accounts/123/register"):
-        response = client.get(path)
+        response = client.get(path, headers=headers())
         assert (response.status_code, response.text) == (200, "<title>app</title>")
         assert response.headers["Cache-Control"] == "no-cache"
-    response = client.get("/assets/app-1a2b.js")
+    response = client.get("/assets/app-1a2b.js", headers=headers())
     assert response.text == "run()"
     assert "immutable" in response.headers["Cache-Control"]
     assert "javascript" in response.headers["Content-Type"]
-    assert client.get("/assets/old-9z9z.js").status_code == 404
-    assert client.post("/").status_code == 405
+    assert client.get("/assets/old-9z9z.js", headers=headers()).status_code == 404
+    assert client.post("/", headers=headers()).status_code == 405
+
+
+def test_ui_needs_a_sign_in(client):
+    """The port can be reached without passing Cloudflare."""
+    for path in ("/", "/accounts", "/assets/app-1a2b.js", "//api/v1/me", "/healthz/", "/missing.js"):
+        response = client.get(ORIGIN + path)
+        assert (response.status_code, response.json()["error"]["code"]) == (401, "unauthenticated"), path
+    stranger = {"Cf-Access-Jwt-Assertion": token("stranger@example.com")}
+    assert client.get("/", headers=stranger).text == "<title>app</title>"
 
 
 @pytest.mark.parametrize(
@@ -178,7 +187,7 @@ def test_no_path_traversal(app, client, path):
         "raw_path": path.encode(),
         "root_path": "",
         "query_string": b"",
-        "headers": [(b"host", b"books.example.com")],
+        "headers": [(b"host", b"books.example.com"), (b"cf-access-jwt-assertion", token().encode())],
         "server": ("127.0.0.1", 8000),
         "http_version": "1.1",
         "scheme": "http",
@@ -192,14 +201,14 @@ def test_no_path_traversal(app, client, path):
 
 def test_symlink_out_of_the_ui_folder(client, settings):
     (settings.ui / "link.txt").symlink_to(settings.ui.parent / "secret.txt")
-    assert client.get("/link.txt").status_code == 404
+    assert client.get("/link.txt", headers=headers()).status_code == 404
 
 
 def test_missing_ui_build(settings, cloudflare):
     from dataclasses import replace
 
     with TestClient(create_app(replace(settings, ui=settings.ui / "gone"), cloudflare), base_url=ORIGIN) as client:
-        assert client.get("/").status_code == 404
+        assert client.get("/", headers=headers()).status_code == 404
 
 
 def test_second_server_on_the_same_data_is_refused(client, settings, cloudflare, book):
