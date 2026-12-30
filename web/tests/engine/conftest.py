@@ -11,7 +11,7 @@ time.tzset()
 
 import pytest
 
-from web.engine import registry, worker
+from web.engine import native, registry, worker
 from web.engine.book import Book, convert_to_sqlite
 
 SAMPLE = Path(__file__).parents[3] / "doc/examples/reg_doc_example.gnucash"
@@ -32,6 +32,8 @@ class Direct:
             before = other.execute("PRAGMA data_version").fetchone()
             result = registry.call(self.book, op, args, user)
             assert other.execute("PRAGMA data_version").fetchone() == before, f"{op} is not a read"
+        # Left in memory, it would be saved together with the next person's change.
+        assert not native.unsaved(self.book.qof), f"{op} changed something without saving it"
         return result
 
 
