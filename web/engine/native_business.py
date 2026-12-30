@@ -66,8 +66,10 @@ _value_init = _declare("g_value_init", c_void_p, POINTER(_GValue), ctypes.c_size
 _value_set = _declare("g_value_set_string", None, POINTER(_GValue), c_char_p)
 _value_get = _declare("g_value_get_string", c_char_p, POINTER(_GValue))
 _value_unset = _declare("g_value_unset", None, POINTER(_GValue))
-_slot_get, _slot_set = (  # the last argument is the first of a C "..." list
-    _declare(name, None, c_void_p, POINTER(_GValue), ctypes.c_uint)
+# The last argument is the first of a C "..." list. Declared as in native_bank.py, because both
+# modules get the same function object and the last declaration counts for both.
+_slot_get, _slot_set = (
+    _declare(name, None, c_void_p, c_void_p, ctypes.c_uint)
     for name in ("qof_instance_get_kvp", "qof_instance_set_kvp"))
 _G_TYPE_STRING = 16 << 2
 
@@ -208,7 +210,7 @@ def get_slot(obj, name):
     """Text kept in one of an object's slots, where GnuCash keeps optional extras. GnuCash
     itself saves and carries along slots it does not know."""
     value = _GValue()
-    _slot_get(pointer(obj), value, 1, c_char_p(name.encode()))
+    _slot_get(pointer(obj), ctypes.byref(value), 1, c_char_p(name.encode()))
     if not value.type:
         return ""
     text = _value_get(value) or b""
@@ -223,7 +225,7 @@ def set_slot(obj, name, text):
         value = _GValue()
         _value_init(value, _G_TYPE_STRING)
         _value_set(value, text.encode())
-        _slot_set(pointer(obj), value, 1, key)
+        _slot_set(pointer(obj), ctypes.byref(value), 1, key)
         _value_unset(value)
     else:
         _slot_set(pointer(obj), None, 1, key)
