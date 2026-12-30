@@ -167,3 +167,41 @@ row is cleared only if it names this host and that process is proven gone: the P
 exist, or `.weblock` shows it was a worker of ours whose PID now belongs to another process.
 Anything else, including a row from another host, gives `unavailable`. XML lock files name
 nobody, so they are never cleared. The host name must stay the same between restarts.
+
+## Reconciling
+
+| Operation | Arguments | Result |
+|---|---|---|
+| `reconcile.info` | `id` (account) | `{id, last_date, reconciled_balance, version}` |
+| `reconcile.status` | `id, statement_date, ending_balance, marks?` | balances, `difference`, and the open splits up to that date |
+| `reconcile.suggest` | `id, statement_date, ending_balance` | `{split_ids}`, null unless exactly one set adds up |
+| `reconcile.finish` W | `id, statement_date, ending_balance, split_ids` | `{id, statement_date, count, ending_balance}` |
+| `reconcile.history` | `id` | list of `{statement_date, count, change, reconciled_balance}` |
+| `reconcile.undo` W | `id, statement_date, version` | as `info`, plus `undone_date, count` |
+
+A reconciliation is known by its statement date, which GnuCash stores on every split it
+covers. So history needs no table of its own and includes work done in the desktop program.
+Two reconciliations with the same date count as one. A statement cannot be older than the
+last one. Undo takes back only the latest and leaves its splits cleared (`c`). The desktop
+option to reconcile an account together with the accounts inside it is not used.
+
+In the API the draft is one per account, shared, and saved at every tick: leaving postpones
+it and opening it resumes it. Ticks are sent as changes, so two people's both count;
+finishing needs the current `version`.
+
+    GET, POST, PATCH, DELETE  /accounts/{id}/reconcile
+    POST /accounts/{id}/reconcile/marks      {split_ids, cleared}
+    POST /accounts/{id}/reconcile/suggest
+    POST /accounts/{id}/reconcile/entry      interest or a fee, added already ticked
+    POST /accounts/{id}/reconcile/finish     {version}
+    GET  /accounts/{id}/reconciliations      history, with `version` for undo
+    POST /accounts/{id}/reconciliations/undo {statement_date, version, confirm}  admins only
+    GET  /reconciliations/open
+
+Undo without `confirm: true` answers `conflict` with field `confirm` and the warning to show.
+
+## Importing
+
+`import.find_account`, `import.prepare` and `import.confirm` W are described in
+`ops_import.py`, and the whole feature in `web/importers/README.md`. `book.counts` gives
+`{accounts, transactions}`. `python -m web.engine.convert` moves whole books to and from XML.

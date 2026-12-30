@@ -371,11 +371,16 @@ def commodity_name(commodity):
             else commodity.get_unique_name())
 
 
-def convert_to_sqlite(source, target):
-    """Copy any book the engine can read into a new SQLite book. The source is untouched."""
+def convert_to_sqlite(source, target, snapshot=False):
+    """Copy any book the engine can read into a new SQLite book. The source is untouched.
+
+    A target ending in .xml is written as XML. `snapshot` says the source is a private copy
+    of a book in use, so the lock copied along with it means nothing.
+    """
     with _build(target) as unfinished, tempfile.TemporaryDirectory() as folder:
         copy = shutil.copy(source, os.path.join(folder, "book"))
-        old = Book(copy, SessionOpenMode.SESSION_NORMAL_OPEN)
+        old = Book(copy, SessionOpenMode.SESSION_BREAK_LOCK if snapshot
+                   else SessionOpenMode.SESSION_NORMAL_OPEN)
         new = Book(unfinished, SessionOpenMode.SESSION_NEW_STORE)
         old.session.swap_data(new.session)
         new._write_all()
