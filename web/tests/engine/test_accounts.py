@@ -149,3 +149,20 @@ def test_register(call):
     assert some == [r for r in rows if r["transaction"]["date"] in ("2026-03-02", "2026-03-03")]
     refused(call, "stale", "accounts.register", "cursor", account_id=checking, cursor="gone")
     refused(call, "invalid", "accounts.register", "limit", account_id=checking, limit=0)
+
+
+def test_type_is_fixed_once_an_account_holds_transactions(call):
+    accounts = ids(call)
+    call("transactions.create", **purchase(accounts))
+    account = call("accounts.get", id=accounts["Assets:Current Assets:Checking Account"])
+    refused(call, "conflict", "accounts.update", "type", id=account["id"],
+            version=account["version"], type="RECEIVABLE")
+    changed = call("accounts.update", id=account["id"], version=account["version"], type="CASH")
+    assert (changed["type"], changed["balance"]) == ("CASH", account["balance"])
+
+
+def test_delete_refused_while_the_account_has_a_lot(call):
+    made = make(call, "Lots", "ASSET")
+    lot = gnucash.GncLot(call.book.qof)
+    gnucash.gnucash_core_c.xaccAccountInsertLot(call.book.account(made["id"]).instance, lot.instance)
+    refused(call, "conflict", "accounts.delete", id=made["id"], version=made["version"])
