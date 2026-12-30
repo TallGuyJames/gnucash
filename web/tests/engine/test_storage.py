@@ -1,4 +1,5 @@
 """Saving, reopening, locks, crashes and simultaneous users."""
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -17,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from web.engine.book import Book, _process_start, convert_to_sqlite
-from web.engine.errors import BookLocked, OpError
+from web.engine.errors import BookLocked, EngineFault, OpError
 
 from .conftest import SAMPLE, Direct, everything, ids, purchase
 
@@ -132,6 +133,24 @@ def test_a_file_without_tables_is_refused(tmp_path, start):
         Book.open(path)
     ready = start(path).ready
     assert not ready["ready"] and "not a complete" in ready["error"]["message"]
+
+
+@pytest.mark.parametrize("table", ["splits", "transactions"])
+def test_a_book_with_a_damaged_table_is_refused(sample, table):
+    """The engine opens it as a book without transactions."""
+    with contextlib.closing(sqlite3.connect(sample)) as connection:
+        [size] = connection.execute("PRAGMA page_size").fetchone()
+        [page] = connection.execute("SELECT rootpage FROM sqlite_master WHERE name = ?",
+                                    (table,)).fetchone()
+    with open(sample, "r+b") as file:
+        file.seek((page - 1) * size)
+        file.write(b"\xff" * 100)
+    for readonly in (False, True):
+        with pytest.raises(EngineFault, match="could not be read"):
+            Book.open(sample, readonly=readonly)
+    with open(sample, "rb") as file:  # and nothing was written over it
+        file.seek((page - 1) * size)
+        assert file.read(100) == b"\xff" * 100
 
 
 def test_simultaneous_users(sample, start):

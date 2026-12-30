@@ -129,6 +129,33 @@ def _lock_holders(path):
         connection.close()
 
 
+_LOADED = {
+    b"Account": "accounts", b"Trans": "transactions",
+    b"Split": "splits JOIN transactions ON transactions.guid = splits.tx_guid",
+    b"Lot": "lots", b"gncInvoice": "invoices", b"gncEntry": "entries",
+    b"gncCustomer": "customers", b"gncVendor": "vendors",
+}
+
+
+def _is_loaded(path, qof_book):
+    """Is everything in the file in memory too?
+
+    When the engine cannot read a table, because the disk is damaged or memory ran out, it
+    logs that and carries on as if the table were empty.
+    """
+    connection = sqlite3.connect(f"{Path(path).as_uri()}?mode=ro", uri=True, timeout=10)
+    try:
+        tables = {name for name, in connection.execute("SELECT name FROM sqlite_master")}
+        return all(
+            connection.execute(f"SELECT count(*) FROM {rows}").fetchone()[0]
+            <= native.count(qof_book, kind)
+            for kind, rows in _LOADED.items() if rows.split()[0] in tables)
+    except sqlite3.DatabaseError:
+        return False
+    finally:
+        connection.close()
+
+
 def _let_readers_in(path):
     """Use SQLite's write-ahead log, a setting stored in the file.
 
@@ -196,6 +223,9 @@ class Book:
             if not native.loaded(self.qof):
                 self.close()
                 raise EngineFault("Could not prepare the book for writing")
+            if not _is_loaded(self.path, self.qof):
+                self.close()
+                raise EngineFault("Part of this book could not be read. The file may be damaged.")
 
     @classmethod
     def open(cls, path, readonly=False):

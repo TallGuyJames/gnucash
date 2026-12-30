@@ -347,7 +347,9 @@ def close_period(book, days):
     """What the desktop program's book options do for "Day Threshold for Read-Only"."""
     qof, ptr = native.pointer(book.qof), ctypes.c_void_p
     native._declare("qof_book_begin_edit", None, ptr)(qof)
-    native._declare("qof_instance_set", None, ptr, ctypes.c_char_p, ctypes.c_double, ptr)(
+    # Variable arguments, so other types than in ops_setup.py: that needs a library of its own.
+    native._declare("qof_instance_set", None, ptr, ctypes.c_char_p, ctypes.c_double, ptr,
+                    library=ctypes.CDLL("libgnc-engine.so"))(
         qof, b"autoreadonly-days", days, None)
     native._declare("qof_book_commit_edit", None, ptr)(qof)
 

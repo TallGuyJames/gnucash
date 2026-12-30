@@ -115,7 +115,7 @@ async def import_book(user: Admin, read: Read, db: Db, request: Request, confirm
     folder = Path(tempfile.mkdtemp(prefix=_prefix(settings), dir=settings.book.absolute().parent))
     try:
         await asyncio.to_thread(_write, folder / "upload", data)
-        counts = await convert_book("import", folder / "upload", folder / "new.gnucash")
+        counts = await convert_book("import", folder / "upload", folder / "new.gnucash", settings.import_memory)
         if counts["lost_dates"] and not confirm_lost_dates:
             raise ApiError("conflict", _lost_dates(counts["lost_dates"]), "confirm_lost_dates")
         kept = settings.data / "replaced" / datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
