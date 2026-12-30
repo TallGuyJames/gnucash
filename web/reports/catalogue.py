@@ -310,7 +310,8 @@ REPORTS = {
         (
             _date("Date"),
             _accounts(default="report", help="Leave empty for all stock and fund accounts."),
-            Option("basis", "Cost method", "choice", "General", "Basis calculation method", "average-basis",
+            # Oldest first, like the gains the app itself works out when shares are sold.
+            Option("basis", "Cost method", "choice", "General", "Basis calculation method", "fifo-basis",
                    choices=(("average-basis", "Average cost"), ("fifo-basis", "First in, first out"),
                             ("filo-basis", "Last in, first out"))),
             Option("prices", "Prices", "choice", "General", "Price Source", "pricedb-nearest", choices=PRICES),

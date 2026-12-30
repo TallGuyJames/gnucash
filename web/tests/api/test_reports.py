@@ -178,6 +178,23 @@ def test_real_report_of_a_live_book(call, accounts, tmp_path, monkeypatch):  # n
     assert list(tmp_path.glob("gncweb-*")) == []
 
 
+@needs_reports
+def test_portfolio_agrees_with_the_investments_screen(call, accounts):  # noqa: F811
+    call("POST", "/securities", {"symbol": "ACME", "exchange": "NYSE", "name": "Acme"}, expect=201)
+    shares = call("POST", "/accounts", {"name": "Shares", "type": "STOCK", "currency": "NYSE::ACME"}, expect=201)["id"]
+    gains = call("POST", "/accounts", {"name": "Gains", "type": "INCOME", "currency": "USD"}, expect=201)["id"]
+    trade = {"account_id": shares, "cash_account_id": accounts[0]}
+    call("POST", "/investments/buy", {**trade, "date": "2026-01-05", "shares": "10", "price": "50"}, expect=201)
+    call("POST", "/investments/buy", {**trade, "date": "2026-01-06", "shares": "10", "price": "60"}, expect=201)
+    sale = {**trade, "date": "2026-01-07", "shares": "5", "price": "70", "gain_account_id": gains}
+    assert call("POST", "/investments/sell", sale, expect=201)["realised_gain"] == "100.00"
+    held, = call("GET", "/investments/holdings")["items"]
+    assert held["cost"] == "850.00"  # 5 x 50 and 10 x 60, not the average
+    made = call("POST", "/reports/investment_portfolio/run", {"options": {"date": "2026-01-31"}})
+    html = call.app.state.reports.page("admin@example.com", made["id"]).decode()
+    assert "$850.00" in html and "$100.00" in html
+
+
 def test_the_api_never_loads_the_engine():
     code = "import sys, web.api.app; sys.exit('gnucash' in sys.modules or 'web.engine.book' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parents[3]).returncode == 0

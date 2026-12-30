@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 
 import { printedLabel, short, sideOf } from '@/lib/business'
 import type { BusinessDocument, DocumentLine } from '@/lib/business-types'
@@ -30,7 +30,7 @@ export function Totals({ document: d }: { document: BusinessDocument }) {
     <dl className="ledger ml-auto w-full max-w-xs">
       {row('Before tax', d.subtotal)}
       {d.taxes.map((t) => (
-        <div key={t.account_id}>{row(t.account_name.split(':').pop() || 'Tax', t.amount)}</div>
+        <Fragment key={t.account_id}>{row(t.account_name.split(':').pop() || 'Tax', t.amount)}</Fragment>
       ))}
       {row(<span className="font-semibold">Total {d.currency}</span>, d.total, 'grand-total font-semibold')}
       {d.date_posted && !isZero(d.balance) && d.balance !== d.total && row(d.credit_note ? 'Left to use' : 'Left to pay', d.balance, 'font-semibold')}
