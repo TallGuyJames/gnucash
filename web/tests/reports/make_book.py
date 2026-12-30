@@ -86,6 +86,7 @@ def post(day, text, debit, credit, amount, num="", quantity=None, reconciled=Non
     txn.SetDate(day.day, day.month, day.year)
     txn.SetDescription(text)
     txn.SetNum(num)
+    txn.SetNotes(f"Private note on {text}")
     for key, sign in ((debit, 1), (credit, -1)):
         value = money(amount) if sign > 0 else money(amount).neg()
         split = Split(book)

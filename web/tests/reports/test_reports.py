@@ -364,9 +364,17 @@ def test_transaction_report(run, facts):
 def test_account_summary(run, facts):
     html = run("account_summary")
     held = facts["balances"]["2025-06-30"]
-    for key, name in (("checking", "Checking"), ("sales", "Sales"), ("card", "Credit card"),
-                      ("draws", "Owner draws"), ("supplies", "Supplies")):
-        assert amounts(html, name)[:1] == [held[key]]
+    # What is owed, earned or put in by the owner is a credit, and shows as a positive amount.
+    for key, name, sign in (("checking", "Checking", 1), ("sales", "Sales", -1), ("card", "Credit card", -1),
+                            ("draws", "Owner draws", -1), ("supplies", "Supplies", 1)):
+        assert amounts(html, name)[:1] == [sign * held[key]]
+
+
+def test_notes_are_printed_only_when_asked_for(run, requests):
+    for report in requests:
+        assert "Private note" not in run(report), report
+    for report in ("general_journal", "transaction_report"):
+        assert "Private note on Office rent" in " ".join(cells(run(report, show_notes=True)))
 
 
 def test_reconcile_report(run, facts):
@@ -404,6 +412,9 @@ def test_budget(run, facts):
     rent = amounts(run("budget_report"), "Rent")
     assert rent[-3:] == [6 * 125000, change(facts, "rent"), 6 * 125000 - change(facts, "rent")]
     assert len(rent) == 7 * 3
+    # Planned and earned income are positive too.
+    sales = amounts(run("budget_report"), "Sales")
+    assert sales[-3:] == [6 * 220000, -change(facts, "sales"), 6 * 220000 + change(facts, "sales")]
 
 
 def test_investment_portfolio(run):

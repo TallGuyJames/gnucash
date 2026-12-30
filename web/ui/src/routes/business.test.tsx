@@ -135,11 +135,19 @@ it('saves before it posts, and lets the terms set the due date', async () => {
   await user.click(screen.getByRole('button', { name: 'Save and post' }))
   const box = await screen.findByRole('dialog')
   await waitFor(() => expect(within(box).getByLabelText('Due')).toHaveValue('2026-04-01'))
+  // On a phone it would lie over the button below.
+  expect(screen.queryByText('Draft saved')).toBeNull()
   await user.click(within(box).getByRole('button', { name: 'Post' }))
   await waitFor(() => expect(writes()).toHaveLength(2))
   expect(writes()[0]!.method).toBe('PATCH')
   expect(writes()[1]!.body).toMatchObject({ date: '2026-03-02' })
   expect(writes()[1]!.body).not.toHaveProperty('due_date')
+})
+
+it('lists every tax directly in the totals, as screen readers need', async () => {
+  editor('/invoices/i1', { 'GET /invoices/i1': POSTED })
+  const tax = await screen.findByText('Sales tax', { selector: 'dt' })
+  expect(tax.parentElement!.parentElement!.tagName).toBe('DL')
 })
 
 it('has no discount on a bill', async () => {

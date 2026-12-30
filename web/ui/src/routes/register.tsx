@@ -133,7 +133,7 @@ function Register({ account }: { account: Account }) {
             showCurrency={account.currency !== main}
           />{' '}
           <span className="text-base text-ink-soft">
-            of which <Money value={forDisplay(account.reconciled_balance, account.type)} currency={account.currency} className="text-inherit" /> reconciled
+            <Money value={forDisplay(account.reconciled_balance, account.type)} currency={account.currency} className="text-inherit" /> reconciled
           </span>
         </p>
       }
