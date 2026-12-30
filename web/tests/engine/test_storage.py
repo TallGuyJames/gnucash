@@ -99,6 +99,38 @@ def test_new_book(tmp_path, name):
         Book.create(path)
 
 
+def test_writes_reach_the_file(tmp_path, start):
+    """Count rows from outside, since the engine's memory can look right when a save failed."""
+    path = tmp_path / "new.gnucash"
+    client = start(path, create=True)
+    outside = sqlite3.connect(path)
+
+    def rows(table):
+        return outside.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+    empty = rows("accounts")
+    bank = client("accounts.create", name="Bank", type="BANK")
+    equity = client("accounts.create", name="Equity", type="EQUITY")
+    made = client("transactions.create", date="2026-01-01", splits=[
+        {"account_id": bank["id"], "value": "5.00"},
+        {"account_id": equity["id"], "value": "-5.00"}])
+    assert (rows("accounts") - empty, rows("transactions"), rows("splits")) == (2, 1, 2)
+    client("transactions.delete", id=made["id"], version=made["version"])
+    assert (rows("transactions"), rows("splits")) == (0, 0)
+    outside.close()
+
+
+def test_a_file_without_tables_is_refused(tmp_path, start):
+    path = tmp_path / "hollow.gnucash"
+    connection = sqlite3.connect(path)
+    connection.execute("CREATE TABLE gnclock (Hostname varchar(255), PID int)")
+    connection.commit()
+    connection.close()
+    with pytest.raises(ValueError):
+        Book.open(path)
+    ready = start(path).ready
+    assert not ready["ready"] and "not a complete" in ready["error"]["message"]
+
+
 def test_simultaneous_users(sample, start):
     client = start(sample)
     accounts = ids(client)
