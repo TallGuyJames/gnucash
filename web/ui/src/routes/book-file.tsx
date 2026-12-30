@@ -94,6 +94,7 @@ function Import() {
           <Field label="GnuCash file" className="max-w-xl" error={file && tooBig(file) ? `This file is larger than ${MAX_FILE} MB.` : undefined}>
             <Input
               type="file"
+              disabled={run.isPending}
               className="h-auto py-1.5 file:mr-3 file:rounded file:border-0 file:bg-rule file:px-3 file:py-1 file:font-medium file:text-ink pointer-coarse:h-auto"
               onChange={(e) => (run.reset(), setFile(e.target.files?.[0] ?? null))}
             />
@@ -101,9 +102,14 @@ function Import() {
           {losesDates(run.error) ? (
             <Notice
               actions={
-                <Button size="sm" onClick={() => file && run.mutate({ chosen: file, loseDates: true })}>
-                  Import without these dates
-                </Button>
+                <>
+                  <Button size="sm" onClick={() => file && run.mutate({ chosen: file, loseDates: true })}>
+                    Import without these dates
+                  </Button>
+                  <Button size="sm" onClick={() => run.reset()}>
+                    Cancel
+                  </Button>
+                </>
               }
             >
               {messageOf(run.error)}
@@ -113,7 +119,7 @@ function Import() {
               {unsure(run.error) && !run.error.explained ? 'The answer did not arrive, so the book may or may not be imported. Check before you try again.' : messageOf(run.error)}
             </Notice>
           )}
-          <Button type="submit" variant="primary" disabled={!file || tooBig(file)}>
+          <Button type="submit" variant="primary" busy={run.isPending} disabled={!file || tooBig(file)}>
             Import the book
           </Button>
         </form>
