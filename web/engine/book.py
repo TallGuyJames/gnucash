@@ -99,6 +99,10 @@ def _lock_holders(path):
     """Read the engine's lock table. Reading only: the engine does all the writing."""
     connection = sqlite3.connect(f"{Path(path).as_uri()}?mode=ro", uri=True, timeout=10)
     try:
+        # The engine opens a file without its tables, then loses every change without a word.
+        if not connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE name = 'books'").fetchone():
+            raise ValueError("This file is not a complete GnuCash book.")
         if not connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE name = 'gnclock'").fetchone():
             return []
