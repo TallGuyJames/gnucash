@@ -102,7 +102,9 @@ def test_others_in_the_queue_survive_a_crash(scenario):
         found = await asyncio.gather(*(client.post(URL, json=transaction(mood)) for mood in moods))
         assert [response.status_code for response in found] == [201, 503, 201, 201]
 
-    scenario(test)
+    # The last two wait while a new worker starts. A waiting request gives up after `timeout`,
+    # without having been sent, and on a busy machine a start can take longer than the usual 3.
+    scenario(test, timeout=30)
 
 
 def test_hung_worker_is_replaced(scenario, book):

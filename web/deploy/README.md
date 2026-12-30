@@ -6,9 +6,10 @@ One server owns one book. Cloudflare Access must sit in front of it: the server 
 ## Install
 
 1. Install the packages: `python3-fastapi python3-uvicorn python3-jwt python3-cryptography
-   python3-httpx python3-multipart sqlite3`. Install the engine with
+   python3-httpx python3-multipart sqlite3 weasyprint fonts-liberation`. Install the engine with
    `install_engine.sh`, from a build of this repository, which includes the reports. Reports
-   also need `guile-3.0` and `util-linux`.
+   also need `guile-3.0` and `util-linux`. WeasyPrint makes the invoice PDFs. The tests also need
+   `poppler-utils`.
 2. Create the user: `useradd --system --home-dir /var/lib/gncweb --shell /usr/sbin/nologin gncweb`.
 3. Put this repository's `web` folder, with the built UI in `web/ui/dist`, at `/opt/gncweb/web`.
    It should belong to root.

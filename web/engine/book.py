@@ -143,15 +143,17 @@ def _let_readers_in(path):
 
 
 @contextlib.contextmanager
-def _build(path):
+def build(path):
     """Make a book out of the way, and put it in place only when it is whole."""
     path = os.path.abspath(path)
-    if os.path.exists(path):
+    if os.path.lexists(path):
         raise FileExistsError(path)
     folder, name = os.path.split(path)
     with tempfile.TemporaryDirectory(dir=folder, prefix=f".{name}-") as aside:
         unfinished = os.path.join(aside, name)
         yield unfinished
+        if os.path.exists(f"{unfinished}-wal"):
+            raise EngineFault("The new book was not closed")
         if is_sqlite(unfinished):
             _lock_holders(unfinished)  # raises if anything is missing
         os.link(unfinished, path)  # unlike a rename, never replaces a file made meanwhile
@@ -190,18 +192,30 @@ class Book:
         if self._guard:
             self._guard.record()
         native.disable_transaction_log()  # loading turned it back on
+        if self.sqlite and not creating:
+            native.loaded(self.qof)
 
     @classmethod
     def open(cls, path, readonly=False):
         if not os.path.isfile(path):
             raise FileNotFoundError(path)
-        return cls(path, SessionOpenMode.SESSION_READ_ONLY if readonly
-                   else SessionOpenMode.SESSION_NORMAL_OPEN)
+        if readonly:
+            return cls(path, SessionOpenMode.SESSION_READ_ONLY)
+        book = cls(path, SessionOpenMode.SESSION_NORMAL_OPEN)
+        try:
+            # Budgets made by older versions have some signs reversed. The desktop program
+            # fixes that, once, when it opens a book.
+            with book.atomic():
+                native.fix_budget_signs(book.qof)
+        except BaseException:
+            book.close()
+            raise
+        return book
 
     @classmethod
     def create(cls, path):
         """New empty book. SQLite unless the name ends in .xml. Never overwrites."""
-        with _build(path) as unfinished:
+        with build(path) as unfinished:
             book = cls(unfinished, SessionOpenMode.SESSION_NEW_STORE)
             book._write_all()
             book.close()
@@ -388,11 +402,12 @@ def convert_to_sqlite(source, target, snapshot=False):
     A target ending in .xml is written as XML. `snapshot` says the source is a private copy
     of a book in use, so the lock copied along with it means nothing.
     """
-    with _build(target) as unfinished, tempfile.TemporaryDirectory() as folder:
+    with build(target) as unfinished, tempfile.TemporaryDirectory() as folder:
         copy = shutil.copy(source, os.path.join(folder, "book"))
         old = Book(copy, SessionOpenMode.SESSION_BREAK_LOCK if snapshot
                    else SessionOpenMode.SESSION_NORMAL_OPEN)
         new = Book(unfinished, SessionOpenMode.SESSION_NEW_STORE)
+        native.fix_budget_signs(old.qof)
         old.session.swap_data(new.session)
         new._write_all()
         new.close()
