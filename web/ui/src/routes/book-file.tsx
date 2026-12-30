@@ -99,7 +99,7 @@ function Import() {
           </Field>
           {run.error && (
             <Notice tone="danger" actions={unsure(run.error) && <Button size="sm" onClick={() => void client.invalidateQueries()}>Check the book</Button>}>
-              {unsure(run.error) ? 'The answer did not arrive, so the book may or may not be imported. Check before you try again.' : messageOf(run.error)}
+              {unsure(run.error) && !run.error.explained ? 'The answer did not arrive, so the book may or may not be imported. Check before you try again.' : messageOf(run.error)}
             </Notice>
           )}
           <Button type="submit" variant="primary" disabled={!file || tooBig(file)}>
@@ -121,4 +121,4 @@ function Import() {
   )
 }
 
-const unsure = (error: unknown) => error instanceof ApiError && error.unconfirmed
+const unsure = (error: unknown): error is ApiError => error instanceof ApiError && error.unconfirmed

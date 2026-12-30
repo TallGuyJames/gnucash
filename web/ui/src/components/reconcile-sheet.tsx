@@ -159,7 +159,7 @@ export function ReconcileSheet({ account, view, reload }: { account: Account; vi
 
       <div className="space-y-3 empty:hidden [&:not(:empty)]:mb-3">
         {suggest.data?.split_ids === null && (
-          <Notice tone="info">There is no single set of transactions that adds up to this statement, so nothing was ticked. Tick them by hand.</Notice>
+          <Notice tone="info">No single set of transactions was found that adds up to this statement, so nothing was ticked. Tick them by hand.</Notice>
         )}
         {suggest.error && <Notice tone="danger">{messageOf(suggest.error)}</Notice>}
         {marks.error !== null && (

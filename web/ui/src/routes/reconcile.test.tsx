@@ -90,7 +90,7 @@ describe('ticking', () => {
     const { replies } = server()
     const app = renderApp(`/reconcile/${CHECKING.id}`, { replies: { ...replies, [`POST /accounts/${CHECKING.id}/reconcile/suggest`]: { split_ids: null } } })
     await app.user.click(await screen.findByRole('button', { name: 'Match for me' }))
-    expect(await screen.findByText(/no single set of transactions/)).toBeInTheDocument()
+    expect(await screen.findByText(/No single set of transactions was found/)).toBeInTheDocument()
     expect(app.writes()).toHaveLength(1)
   })
 

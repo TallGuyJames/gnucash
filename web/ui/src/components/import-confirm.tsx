@@ -16,6 +16,8 @@ import type { Account } from '@/lib/types'
 /** Measured: about 400 transactions a second for a full file, and a moment for a small one. */
 const expected = (rows: number) => Math.max(1, Math.ceil(rows / 400))
 
+export type Confirm = ReturnType<typeof useConfirmImport>
+
 /** Adds the rows. The server does it once, however often it is asked, so asking again is always safe. */
 export function useConfirmImport(draft: ImportDraft) {
   const { store } = useStoreImport(draft.id)
@@ -36,8 +38,14 @@ export function useConfirmImport(draft: ImportDraft) {
     enableBeforeUnload: write.isPending,
     disabled: !write.isPending,
   })
-  return { run, busy: write.isPending, error: write.error }
+  return { run, busy: write.isPending, error: write.error, reset: write.reset }
 }
+
+/** After a lost answer the server looks in the book and says what happened. Its words go on screen as they are. */
+export const confirmProblem = (error: Error): string =>
+  error instanceof ApiError && error.unconfirmed && !error.explained
+    ? 'The answer did not arrive, so it is not known yet whether the rows were added. Press the button again. Nothing is added twice.'
+    : messageOf(error)
 
 export function Working({ rows }: { rows: number }) {
   const [seconds, setSeconds] = useState(0)
@@ -66,9 +74,8 @@ export function Working({ rows }: { rows: number }) {
 }
 
 /** Last look: exactly what will be added, and nothing is until the button is pressed. */
-export function ImportConfirm({ draft, account, onClose }: { draft: ImportDraft; account: Account; onClose: () => void }) {
+export function ImportConfirm({ draft, account, confirm, onClose }: { draft: ImportDraft; account: Account; confirm: Confirm; onClose: () => void }) {
   const { byId } = useAccounts()
-  const confirm = useConfirmImport(draft)
   const heads = moneyColumns(account.type)
   const s = summarize(draft.rows)
   const { ending_balance, ending_date } = draft.statement
@@ -121,19 +128,16 @@ export function ImportConfirm({ draft, account, onClose }: { draft: ImportDraft;
             </tfoot>
           </table>
         )}
+        {draft.statement.warnings.map((warning) => (
+          <Notice key={warning}>{warning}</Notice>
+        ))}
         {ending_balance && (
           <p className="text-ink-soft">
             The bank gives a balance of <Money value={asOnStatement(ending_balance, account)} currency={account.currency} className="text-ink" />
             {ending_date && <> on <DateText date={ending_date} /></>}. Reconcile afterwards to check it.
           </p>
         )}
-        {confirm.error && (
-          <Notice tone="danger">
-            {confirm.error instanceof ApiError && confirm.error.unconfirmed
-              ? 'The answer did not arrive, so it is not known yet whether they were added. Press the button again. Nothing is added twice.'
-              : messageOf(confirm.error)}
-          </Notice>
-        )}
+        {confirm.error && <Notice tone="danger">{confirmProblem(confirm.error)}</Notice>}
         {confirm.busy && <Working rows={s.add + s.match} />}
       </div>
       <div className="flex flex-row-reverse justify-start gap-2 px-5 pb-4 pt-3">

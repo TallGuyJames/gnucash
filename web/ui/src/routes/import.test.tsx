@@ -112,11 +112,47 @@ describe('confirm', () => {
     const app = renderApp(`/import/${ID}`, { replies: { ...replies, [path]: lost } })
     await app.user.click(await screen.findByRole('button', { name: 'Check and import' }))
     await app.user.click(await screen.findByRole('button', { name: 'Add 2 transactions' }))
-    expect(await screen.findByText(/not known yet whether it finished/)).toBeInTheDocument()
+    expect(await screen.findByText(/not known yet whether the rows were added/)).toBeInTheDocument()
     app.replies[path] = replies[path]
     await app.user.click(screen.getByRole('button', { name: 'Finish this import' }))
     expect(await screen.findByRole('heading', { name: '2 transactions added' })).toBeInTheDocument()
   })
+})
+
+it('shows the server’s own words after a lost answer, whether or not rows were added', async () => {
+  const { replies, state } = server(draftOf([row(0, { account_id: RENT.id })]))
+  const path = `POST /imports/${ID}/confirm`
+  const app = renderApp(`/import/${ID}`, { replies: { ...replies, [path]: new Refuse(503, 'unavailable', 'The import did not finish, and nothing was added. Try again.') } })
+  await app.user.click(await screen.findByRole('button', { name: 'Check and import' }))
+  await app.user.click(await screen.findByRole('button', { name: 'Add 1 transaction' }))
+  const dialog = await screen.findByRole('dialog')
+  expect(await within(dialog).findByText('The import did not finish, and nothing was added. Try again.')).toBeInTheDocument()
+
+  app.replies[path] = () => ((state.draft = { ...state.draft, status: 'confirming' }), new Refuse(503, 'unavailable', 'The rows were added, but the answer was lost.'))
+  await app.user.click(within(dialog).getByRole('button', { name: 'Add 1 transaction' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.getByText('The rows were added, but the answer was lost.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Finish this import' })).toBeInTheDocument()
+})
+
+it('settles a statement full of doubtful rows at once, skipping first', async () => {
+  const { replies, state } = server(draftOf([0, 1, 2].map((n) => row(n, { action: 'review', match: near })).concat(row(3, { account_id: RENT.id }))))
+  const app = renderApp(`/import/${ID}`, { replies })
+  const skip = await screen.findByRole('button', { name: 'Skip them all' })
+  expect(skip.compareDocumentPosition(screen.getByRole('button', { name: 'Add them all' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  await app.user.click(skip)
+  await waitFor(() => expect(state.draft.rows.map((r) => r.action)).toEqual(['skip', 'skip', 'skip', 'add']))
+  expect(app.writes()).toHaveLength(1)
+  expect(screen.queryByRole('button', { name: 'Skip them all' })).not.toBeInTheDocument()
+})
+
+it('shows warnings above the rows and again before confirm', async () => {
+  const start = draftOf([row(0, { account_id: RENT.id })])
+  const { replies } = server({ ...start, statement: { ...start.statement, warnings: ['Some rows are listed twice.'] } })
+  const app = renderApp(`/import/${ID}`, { replies })
+  expect(await screen.findByText('Some rows are listed twice.')).toBeInTheDocument()
+  await app.user.click(await screen.findByRole('button', { name: 'Check and import' }))
+  expect(within(await screen.findByRole('dialog')).getByText('Some rows are listed twice.')).toBeInTheDocument()
 })
 
 it('maps columns against the real file, and will not go on until the date format is chosen', async () => {
@@ -133,7 +169,7 @@ it('maps columns against the real file, and will not go on until the date format
   const app = renderApp(`/import/${ID}?step=columns`, { replies: { ...replies, [`PUT /imports/${ID}/options`]: put } })
   const go = await screen.findByRole('button', { name: 'Continue to the transactions' })
   expect(go).toBeDisabled()
-  expect(screen.getByText(/dates can be read two ways. Choose the date format/)).toBeInTheDocument()
+  expect(screen.getByText(/dates can be read more than one way. Choose the date format/)).toBeInTheDocument()
   await app.user.selectOptions(screen.getByRole('combobox', { name: 'Column 4, Ref' }), 'memo')
   await app.user.selectOptions(screen.getByRole('combobox', { name: 'Date format' }), 'dmy')
   expect(await screen.findByRole('cell', { name: 'April 3, 2026' })).toBeInTheDocument()

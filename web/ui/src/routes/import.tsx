@@ -9,7 +9,7 @@ import { DataTable } from '@/components/data-table'
 import { DateText } from '@/components/date-text'
 import { ConfirmDialog } from '@/components/dialog'
 import { ImportColumns } from '@/components/import-columns'
-import { useConfirmImport, Working } from '@/components/import-confirm'
+import { confirmProblem, useConfirmImport, Working, type Confirm } from '@/components/import-confirm'
 import { ImportReview } from '@/components/import-review'
 import { Money } from '@/components/money'
 import { Page, Sheet, ShowMore } from '@/components/page'
@@ -167,6 +167,8 @@ function OneImport({ draft }: { draft: ImportDraft }) {
   const client = useQueryClient()
   const { byId } = useAccounts()
   const { store } = useStoreImport(draft.id)
+  // Held here, so that what the server said about a lost answer survives the change of screen.
+  const confirm = useConfirmImport(draft)
   const [leaving, setLeaving] = useState(false)
   const [moving, setMoving] = useState(false)
   const account = draft.account_id ? byId.get(draft.account_id) : undefined
@@ -246,12 +248,12 @@ function OneImport({ draft }: { draft: ImportDraft }) {
       ) : !canEdit ? (
         <Notice tone="info">This import is not finished. Someone who can edit has to check it.</Notice>
       ) : draft.status === 'confirming' ? (
-        <Unanswered draft={draft} />
+        <Unanswered draft={draft} confirm={confirm} />
       ) : columns ? (
         <ImportColumns draft={draft} account={account} onDone={() => void navigate({ to: '.', search: {} })} />
       ) : account ? (
         // Another account means other matches, so begin again.
-        <ImportReview key={account.id} draft={draft} account={account} />
+        <ImportReview key={account.id} draft={draft} account={account} confirm={confirm} />
       ) : (
         <p className="px-4 text-ink-soft md:px-0">{count(draft.rows.length, 'row')} in this file. Choose the account to see them.</p>
       )}
@@ -270,16 +272,16 @@ function OneImport({ draft }: { draft: ImportDraft }) {
 }
 
 /** The last confirm was cut off. Asking again tells us, and finishes it if need be. */
-function Unanswered({ draft }: { draft: ImportDraft }) {
-  const confirm = useConfirmImport(draft)
+function Unanswered({ draft, confirm }: { draft: ImportDraft; confirm: Confirm }) {
   const rows = draft.rows.filter((r) => r.action === 'add' || r.action === 'match').length
   return (
     <div className="space-y-4">
       <Notice actions={<Button size="sm" busy={confirm.busy} onClick={confirm.run}>Finish this import</Button>}>
-        This import was started, but it is not known yet whether it finished. Someone may be running it right now. Finishing it is safe: nothing is added twice.
+        {confirm.error
+          ? confirmProblem(confirm.error)
+          : 'This import was started, but it is not known yet whether it finished. Someone may be running it right now. Finishing it is safe: nothing is added twice.'}
       </Notice>
       {confirm.busy && <div className="px-4 md:px-0"><Working rows={rows} /></div>}
-      {confirm.error && <Notice tone="danger">{messageOf(confirm.error)}</Notice>}
     </div>
   )
 }

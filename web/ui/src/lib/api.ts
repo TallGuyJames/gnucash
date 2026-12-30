@@ -17,6 +17,11 @@ export class ApiError extends Error {
   get unconfirmed() {
     return this.code === 'network' || (this.status >= 502 && this.status <= 504)
   }
+
+  /** Our own server said something about it, so show its words. Otherwise only the page can explain. */
+  get explained() {
+    return this.code !== 'network' && this.code !== 'unexpected'
+  }
 }
 
 export const isStale = (error: unknown): boolean => error instanceof ApiError && error.code === 'stale'

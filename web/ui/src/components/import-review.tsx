@@ -17,7 +17,7 @@ import { showTime } from '@/lib/dates'
 import { useSaveQueue } from '@/lib/save-queue'
 import type { Account } from '@/lib/types'
 import { MatchNote } from './import-columns'
-import { ImportConfirm } from './import-confirm'
+import { ImportConfirm, type Confirm } from './import-confirm'
 
 const SHOWN = 100
 const FILTERS: [Filter, string][] = [
@@ -29,7 +29,7 @@ const FILTERS: [Filter, string][] = [
 ]
 
 /** Every row of the statement and what happens to it. Choices are saved as they are made. */
-export function ImportReview({ draft, account }: { draft: ImportDraft; account: Account }) {
+export function ImportReview({ draft, account, confirm }: { draft: ImportDraft; account: Account; confirm: Confirm }) {
   const { current, store } = useStoreImport(draft.id)
   const heads = moneyColumns(account.type)
   // The rows a filter showed when it was chosen, so that a row does not vanish while it is being changed.
@@ -48,6 +48,7 @@ export function ImportReview({ draft, account }: { draft: ImportDraft; account: 
   const pending = queue.pending
   const rows: ImportRow[] = pending.size ? draft.rows.map((r) => (pending.has(r.row) ? { ...r, ...pending.get(r.row) } : r)) : draft.rows
   const open = rows.filter(needsChoice).length
+  const unsure = rows.filter((r) => r.action === 'review')
   const missing = rows.filter((r) => r.action === 'add' && !r.account_id)
   const listed = filter.rows ? rows.filter((r) => filter.rows!.has(r.row)) : rows
 
@@ -74,7 +75,7 @@ export function ImportReview({ draft, account }: { draft: ImportDraft; account: 
       >
         {r.action === 'review' && <option value="review">Choose</option>}
         <option value="add">{r.match ? 'Add anyway' : 'Add'}</option>
-        {/* A different amount can never be the same transaction. */}
+        {/* The bank's id says so, but the amount or date does not. Matching would hide the difference. */}
         {r.match && r.match.kind !== 'changed' && <option value="match">Same one</option>}
         <option value="skip">Skip</option>
       </Select>
@@ -119,6 +120,13 @@ export function ImportReview({ draft, account }: { draft: ImportDraft; account: 
               Your last changes are not saved. {messageOf(queue.error)}
             </Notice>
           ))}
+        {unsure.length > 1 && (
+          <div className="flex flex-wrap items-center gap-2 px-4 md:px-0">
+            <span>{count(unsure.length, 'row')} may already be in the book. Do the same with all of them:</span>
+            <Button onClick={() => queue.put(unsure.map((r) => [r.row, { action: 'skip' }]))}>Skip them all</Button>
+            <Button onClick={() => queue.put(unsure.map((r) => [r.row, { action: 'add' }]))}>Add them all</Button>
+          </div>
+        )}
         {missing.length > 1 && (
           <div className="flex flex-wrap items-center gap-2 px-4 md:px-0">
             <span>{count(missing.length, 'row')} to add have no account. Use one for all of them:</span>
@@ -193,12 +201,12 @@ export function ImportReview({ draft, account }: { draft: ImportDraft; account: 
         {open ? (
           <Button onClick={() => show('choice')}>Show {open === 1 ? 'it' : 'them'}</Button>
         ) : (
-          <Button variant="primary" disabled={!queue.idle} onClick={() => setAsking(true)}>
+          <Button variant="primary" disabled={!queue.idle} onClick={() => (confirm.reset(), setAsking(true))}>
             Check and import
           </Button>
         )}
       </div>
-      {asking && <ImportConfirm draft={draft} account={account} onClose={() => setAsking(false)} />}
+      {asking && <ImportConfirm draft={draft} account={account} confirm={confirm} onClose={() => setAsking(false)} />}
     </div>
   )
 }

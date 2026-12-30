@@ -20,12 +20,12 @@ const ROLE_NAMES: Record<ColumnRole, string> = {
 const DATES: [DateOrder, string][] = [
   ['mdy', 'Month, day, year: 12/31/2026'],
   ['dmy', 'Day, month, year: 31/12/2026'],
-  ['ymd', 'Year, month, day: 2026-12-31'],
+  ['ymd', 'Year, month, day: 2026-12-31 or 26/12/31'],
 ]
 const NEEDS: Record<Need, string> = {
   date: 'Choose which column has the date.',
   amount: 'Choose which column has the amount, or one for money in and one for money out.',
-  date_format: 'These dates can be read two ways. Choose the date format.',
+  date_format: 'These dates can be read more than one way. Choose the date format.',
   decimal: 'These amounts can be read two ways. Choose how they are written.',
 }
 
@@ -101,7 +101,7 @@ export function ImportColumns({ draft, account, onDone }: { draft: ImportDraft; 
       )}
 
       <Sheet className="grid gap-4 px-4 py-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Date format" error={needs.includes('date_format') && !dateFormat ? 'Choose one. These dates can be read two ways.' : undefined}>
+        <Field label="Date format" error={needs.includes('date_format') && !dateFormat ? 'Choose one. These dates can be read more than one way.' : undefined}>
           <Select value={dateFormat ?? ''} onChange={(e) => set({ date_format: (e.target.value || null) as DateOrder | null })}>
             <option value="">{needs.includes('date_format') ? 'Choose' : 'Worked out from the file'}</option>
             {DATES.map(([value, label]) => (
@@ -139,7 +139,7 @@ export function ImportColumns({ draft, account, onDone }: { draft: ImportDraft; 
             </Field>
             <Checkbox
               className="sm:col-span-2 lg:col-span-4"
-              label={`Swap ${heads.debit.toLowerCase()} and ${heads.credit.toLowerCase()}`}
+              label={`Switch the signs: swap ${heads.debit.toLowerCase()} and ${heads.credit.toLowerCase()}`}
               hint="Some card statements show purchases without a minus sign. Tick this if the amounts below are in the wrong column."
               checked={mapping.negate ?? false}
               onChange={(e) => set({ mapping: { ...mapping, negate: e.target.checked } })}
@@ -212,7 +212,9 @@ export function ImportColumns({ draft, account, onDone }: { draft: ImportDraft; 
 
 /** The match for one row, in words. */
 export function MatchNote({ match }: { match: NonNullable<ImportDraft['rows'][number]['match']> }) {
-  const what = { imported: 'Already imported', changed: 'Imported before with a different amount', same: 'Already in the book', near: 'Same amount, a few days apart' }[match.kind]
+  const what = {
+    imported: 'Already imported', changed: 'Imported before with another amount or date', same: 'Already in the book', near: 'Same amount, on or near the same day',
+  }[match.kind]
   return (
     <span className="block text-sm text-ink-soft">
       {what}: <DateText date={match.date} /> {match.description || 'No description'}
