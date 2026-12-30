@@ -44,4 +44,7 @@ def call(book, name, args, user=None):
     if not write:
         return function(book, **args)
     with book.atomic():
-        return function(book, **args)
+        result = function(book, **args)
+        if name.endswith(".delete"):
+            book.remember_deleted(args["id"])
+        return result

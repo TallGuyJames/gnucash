@@ -183,6 +183,7 @@ def create(book, *, date, splits, description="", num="", notes="", currency=Non
     if guid and (existing := book.find_transaction(guid)):
         return serialize(existing)
     date = parse_date(date)
+    check_open(book, date)
     currency = _pick_currency(book, currency, splits)
     lines = _read_lines(book, splits, currency, {})
     texts = [parse_text(v, f) for v, f in
@@ -204,6 +205,14 @@ def create(book, *, date, splits, description="", num="", notes="", currency=Non
     return serialize(transaction)
 
 
+def check_open(book, date):
+    """The engine protects what is already in a closed period, but lets more be added."""
+    days = c.qof_book_get_num_days_autoreadonly(book.qof.instance)
+    first = datetime.date.today() - datetime.timedelta(days)
+    if days > 0 and date < first:
+        raise conflict(f"The book is closed for dates before {first}.", "date")
+
+
 def _check_editable(transaction):
     if transaction.GetVoidStatus():
         raise conflict("This transaction is void. Restore it first.")
@@ -212,6 +221,10 @@ def _check_editable(transaction):
         raise conflict("This belongs to an invoice, bill or payment. Change it there.")
     if transaction.GetReadOnly():
         raise conflict(f"This transaction cannot be changed: {transaction.GetReadOnly()}")
+    _check_not_closed(transaction)
+
+
+def _check_not_closed(transaction):
     if transaction.IsReadonlyByPostedDate():
         raise conflict("This transaction is older than the book allows to be changed.")
 
@@ -237,6 +250,7 @@ def update(book, *, id, version, date=UNSET, description=UNSET, num=UNSET, notes
     _check_editable(transaction)
     if date is not UNSET:
         date = parse_date(date)
+        check_open(book, date)
     texts = [v if v is UNSET else parse_text(v, f) for v, f in
              ((description, "description"), (num, "num"), (notes, "notes"))]
     lines, removed, touched = [], [], False
@@ -303,6 +317,7 @@ def unvoid(book, *, id, version):
     check_version(version, serialize(transaction)["version"])
     if not transaction.GetVoidStatus():
         raise conflict("This transaction is not void.")
+    _check_not_closed(transaction)
     transaction.Unvoid()
     return serialize(transaction)
 

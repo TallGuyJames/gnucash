@@ -16,9 +16,11 @@ import gnucash
 from gnucash import GnuCashBackendException, SessionOpenMode, gnucash_core_c as c
 
 from . import native
-from .errors import BookLocked, EngineFault, OpError, invalid, not_found
+from .errors import BookLocked, EngineFault, OpError, conflict, invalid, not_found
 
 c.gnc_set_account_separator(":")  # the desktop program's default; the library's is "."
+_DELETED = "gncweb-deleted"  # where the book keeps the ids of deleted objects, newest last
+_KEEP_DELETED = 5000
 _GUID = re.compile(r"[0-9a-f]{32}")
 
 
@@ -357,13 +359,22 @@ class Book:
 
         The id is derived from the request, so a repeat finds the first object in the book
         itself. That holds even if the worker died after saving and before answering.
+        If that object has been deleted since, a repeat is refused instead of making it again.
         """
         if request_id is None:
             return None
         if not isinstance(request_id, str) or not 1 <= len(request_id) <= 200:
             raise invalid("The request id must be 1 to 200 characters.", "request_id")
         key = json.dumps([operation, self.user, request_id])
-        return hashlib.sha256(key.encode()).hexdigest()[:32]
+        guid = hashlib.sha256(key.encode()).hexdigest()[:32]
+        if guid in native.get_book_text(self.qof, _DELETED).split():
+            raise conflict("This was already saved, and has been deleted since.", "request_id")
+        return guid
+
+    def remember_deleted(self, guid):
+        """Called after every operation named *.delete, for request_guid."""
+        known = native.get_book_text(self.qof, _DELETED).split()
+        native.set_book_text(self.qof, _DELETED, " ".join([*known, guid][-_KEEP_DELETED:]))
 
 
 def commodity_name(commodity):
