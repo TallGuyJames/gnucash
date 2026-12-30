@@ -41,6 +41,8 @@ const fieldsOf = (value: unknown): Fields => (value && typeof value === 'object'
 export function subject(entry: AuditEntry): string {
   const o = { ...fieldsOf(entry.before), ...fieldsOf(entry.after) }
   if (typeof o.owner_name === 'string') return [o.number, o.owner_name].filter(Boolean).join(', ')
+  // "NYSE::ACME" is a stock on an exchange. A currency has no such prefix.
+  if (typeof o.commodity === 'string') return o.commodity.replace(/^.*::/, '')
   for (const key of ['full_name', 'description', 'name', 'email', 'num']) if (typeof o[key] === 'string' && o[key]) return o[key]
   return ''
 }

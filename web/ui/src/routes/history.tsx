@@ -118,7 +118,8 @@ function HistoryLog() {
               phone={(e) => (
                 <>
                   <p>
-                    {what(e)}: {subject(e)}
+                    {what(e)}
+                    {subject(e) && `: ${subject(e)}`}
                   </p>
                   <p className="break-words text-sm text-ink-soft">
                     {showTime(e.at)}, {e.email}

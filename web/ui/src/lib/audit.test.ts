@@ -21,6 +21,10 @@ it('lists only what differs', () => {
   expect(subject(entry({ before: PAPER, after }))).toBe('Paper')
 })
 
+it('names the stock a price is for', () => {
+  expect(subject(entry({ op: 'prices.add', after: { id: 'p1', commodity: 'NYSE::ACME', currency: 'USD', price: '17.25' } }))).toBe('ACME')
+})
+
 it('reads a deletion in full', () => {
   const found = changes(entry({ before: PAPER, after: null }))
   expect(found.find((c) => c.label === 'Lines')?.before).toContain('Expenses:Office supplies: debit 100.00')

@@ -65,7 +65,7 @@ export const investmentsRoute = createRoute({
               </div>
             ) : (
               <Sheet>
-                <Empty title="No investments yet" action={canEdit && <Button onClick={() => setAsking({ what: 'account' })}>New investment account</Button>}>
+                <Empty title="No investments yet">
                   Add an account for each stock or fund you own. Then record what you buy and sell, and this page shows the value and the gain.
                 </Empty>
               </Sheet>
