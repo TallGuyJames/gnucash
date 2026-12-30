@@ -18,11 +18,12 @@ from html.parser import HTMLParser
 
 _SPECIAL = "<>&\"'"
 _WIDE = "\uff1c\uff1e\uff06\uff02\uff07"
-_PARKED = "\ue0f0\ue0f1\ue0f2\ue0f3\ue0f4"
-CHANGED = _SPECIAL + _WIDE  # what `encode` touches
+_COLON = "\uff1a"
+_PARKED = "\ue0f0\ue0f1\ue0f2\ue0f3\ue0f4\ue0f5"
+CHANGED = _SPECIAL + _WIDE + _COLON  # what `encode` touches
 _ENCODE = str.maketrans(CHANGED, _WIDE + _PARKED)
 _DECODE = str.maketrans(
-    dict(zip(_PARKED, _WIDE)) | {wide: escape(char) for wide, char in zip(_WIDE, _SPECIAL)}
+    dict(zip(_PARKED, _WIDE + _COLON)) | {_COLON: ":"} | {wide: escape(char) for wide, char in zip(_WIDE, _SPECIAL)}
 )
 
 TAGS = frozenset(
@@ -60,6 +61,11 @@ td, th { padding: 3px 8px; }
 
 def encode(text):
     return text.translate(_ENCODE)
+
+
+def encode_name(text):
+    """For an account's name, where a ":" must not look like the one between two accounts."""
+    return encode(text).replace(":", _COLON)
 
 
 class _Cleaner(HTMLParser):
