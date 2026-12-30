@@ -73,6 +73,8 @@ is "running" "$(running) $(count)" "$first 0"
 is "settings with spaces arrive whole" "$(ask me | python3 -c 'import json, sys; print(json.load(sys.stdin)["instance_name"])')" "Example Company"
 is "files are private" "$(stat -c '%a %U' $state $state/book.gnucash /etc/$name/gncweb.env | tr '\n' ' ')" \
     "700 $name 600 $name 640 root "
+is "too much memory ends one process, and never slows everybody" "$(systemctl show $name -p MemoryHigh -p MemoryMax -p OOMPolicy | sort | tr '\n' ' ')" \
+    "MemoryHigh=infinity MemoryMax=1572864000 OOMPolicy=continue "
 add Checking
 must "$archive"
 is "running it again keeps the book" "$(count)" 1
