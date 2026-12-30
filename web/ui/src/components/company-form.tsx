@@ -52,12 +52,11 @@ export function CompanyForm({
 
   const changed = Object.fromEntries(Object.entries(form.company).filter(([k, v]) => v !== base.company[k as keyof Company])) as Partial<Company>
   const dirty = Object.keys(changed).length > 0 || form.fiscal_year_start !== base.fiscal_year_start
-  const [leaving, setLeaving] = useState<'saved' | 'skipped' | null>(null)
+  const [leaving, setLeaving] = useState(false)
   useUnsavedWarning(dirty && !leaving)
   // One render later, so that the leave-page guard has already let go.
   useEffect(() => {
-    if (leaving === 'saved') onSaved?.()
-    if (leaving === 'skipped') onSkip?.()
+    if (leaving) onSaved?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, on leaving
   }, [leaving])
 
@@ -77,12 +76,14 @@ export function CompanyForm({
         setBase(saved)
         setForm(formOf(saved))
         toast('Company details saved')
-        if (onSaved) setLeaving('saved')
+        if (onSaved) setLeaving(true)
       },
       onError: (error) => isStale(error) && setStale(true),
     },
   )
-  const setCompany = (key: keyof Company, value: string) => setForm((f) => ({ ...f, company: { ...f.company, [key]: value } }))
+  // Not while a save is on its way: its answer would replace what was typed meanwhile.
+  const edit = (change: (f: Form) => Form) => !save.isPending && setForm(change)
+  const setCompany = (key: keyof Company, value: string) => edit((f) => ({ ...f, company: { ...f.company, [key]: value } }))
   const error = save.error && !isStale(save.error) ? save.error : null
   const wrong = error instanceof ApiError ? error.field?.replace('company.', '') : undefined
   const placed = FIELDS.some((f) => f.key === wrong) || wrong === 'address' || wrong === 'fiscal_year_start'
@@ -120,7 +121,7 @@ export function CompanyForm({
             onChange={(e) => {
               const last = MONTHS.find((m) => m.value === e.target.value)?.days ?? 31
               const kept = parseInt(day, 10) > last ? `${last}` : day
-              setForm((f) => ({ ...f, fiscal_year_start: `${e.target.value}-${kept}` }))
+              edit((f) => ({ ...f, fiscal_year_start: `${e.target.value}-${kept}` }))
             }}
           >
             {MONTHS.map((m) => (
@@ -129,7 +130,7 @@ export function CompanyForm({
               </option>
             ))}
           </Select>
-          <Select aria-label="Day" className="w-20" value={day} onChange={(e) => setForm((f) => ({ ...f, fiscal_year_start: `${month}-${e.target.value}` }))}>
+          <Select aria-label="Day" className="w-20" value={day} onChange={(e) => edit((f) => ({ ...f, fiscal_year_start: `${month}-${e.target.value}` }))}>
             {Array.from({ length: days }, (_, i) => `${i + 1}`.padStart(2, '0')).map((d) => (
               <option key={d} value={d}>
                 {parseInt(d, 10)}
@@ -175,8 +176,7 @@ export function CompanyForm({
           {submitLabel}
         </Button>
         {onSkip && (
-          <Button
-            onClick={() => setLeaving('skipped')}>
+          <Button onClick={onSkip} disabled={save.isPending}>
             Skip for now
           </Button>
         )}

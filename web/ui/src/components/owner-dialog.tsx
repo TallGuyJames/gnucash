@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { api, ApiError, isStale, messageOf, useRequestId } from '@/lib/api'
 import { fetchOwner, useTaxTables, type Side } from '@/lib/business'
 import type { Address, Owner } from '@/lib/business-types'
+import { mayCloseEditor, useUnsavedWarning } from '@/lib/hooks'
 import { useCurrencies, useMe, useWrite } from '@/lib/queries'
 import { isZero, parseInput } from '@/lib/money'
 import { TermsSelect } from './business-links'
@@ -63,6 +64,16 @@ export function OwnerDialog({ side, owner, onClose, onSaved }: { side: Side; own
   const [problem, setProblem] = useState<{ field: string; message: string } | null>(null)
   const [stale, setStale] = useState(false)
   const requestId = useRequestId()
+  const [opened] = useState({ form, text })
+  const [done, setDone] = useState<Owner | null>(null)
+  useUnsavedWarning(!done && !same({ form, text }, opened))
+  // After the leave-page guard has let go.
+  useEffect(() => {
+    if (!done) return
+    onSaved?.(done)
+    onClose()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when it is saved
+  }, [done])
   const taxes = useTaxTables().data ?? []
   const currencies = useCurrencies().data ?? []
   const main = useMe().data?.currency
@@ -102,8 +113,7 @@ export function OwnerDialog({ side, owner, onClose, onSaved }: { side: Side; own
       onSuccess: (saved) => {
         requestId.done()
         toast(base ? `${saved.name} saved` : `${saved.name} added`)
-        onSaved?.(saved)
-        onClose()
+        setDone(saved)
       },
       onError: (error) => {
         if (isStale(error)) setStale(true)
@@ -139,7 +149,7 @@ export function OwnerDialog({ side, owner, onClose, onSaved }: { side: Side; own
     <FormDialog
       open
       wide
-      onClose={onClose}
+      onClose={() => mayCloseEditor() && onClose()}
       title={base ? `Edit ${base.name}` : `New ${side.name}`}
       submitLabel={base ? 'Save changes' : `Add ${side.name}`}
       busy={save.isPending}

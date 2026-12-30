@@ -36,6 +36,15 @@ function Settings() {
             The name and colour in the menu ({me?.instance_name}) are set on the server, not here. The main currency is {me?.currency ?? 'not known yet'}.
           </p>
         </section>
+        <section>
+          <h2 className="px-4 pb-2 font-semibold md:px-0">First-time setup</h2>
+          <Sheet className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <p>Starter accounts and opening balances. Go back to what you skipped.</p>
+            <Button asChild>
+              <Link to="/setup">Open setup</Link>
+            </Button>
+          </Sheet>
+        </section>
         <TermsAndTaxes />
         <section>
           <h2 className="px-4 pb-2 font-semibold md:px-0">People</h2>

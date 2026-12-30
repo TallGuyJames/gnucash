@@ -1,5 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { expect, it, vi } from 'vitest'
 
 import type { BusinessDocument, DocumentLine, DocumentSummary, OpenItems, Owner, Payment } from '@/lib/business-types'
 import { ACCOUNTS, CHECKING, LOST, Refuse, renderApp, SALES, SUPPLIES } from '@/test/app'
@@ -218,4 +218,76 @@ it('keeps the filter in the address, so a list of overdue invoices can be bookma
   await user.selectOptions(await screen.findByLabelText('Status'), 'overdue')
   await waitFor(() => expect(router.state.location.search).toEqual({ status: 'overdue' }))
   await waitFor(() => expect(calls.some((c) => c.path === '/invoices' && c.params.get('status') === 'overdue')).toBe(true))
+})
+
+it('asks before a half-written customer is closed', async () => {
+  const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const { user } = editor('/customers')
+  await user.click(await screen.findByRole('button', { name: 'New customer' }))
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(ask).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'New customer' }))
+  await user.type(screen.getByLabelText('Name'), 'River')
+  await user.keyboard('{Escape}')
+  expect(ask).toHaveBeenCalledTimes(1)
+  expect(screen.getByLabelText('Name')).toHaveValue('River')
+})
+
+it('does not take typing in a draft that the save on its way would lose', async () => {
+  let answer = () => {}
+  const { user } = editor('/invoices/i1', { 'PATCH /invoices/i1': () => new Promise((done) => (answer = () => done({ ...DRAFT, reference: 'PO 7', version: 'd9' }))) })
+  await user.type(await screen.findByLabelText('Their reference'), 'PO 7')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  await user.type(screen.getByLabelText('Their reference'), '99')
+  expect(screen.getByLabelText('Their reference')).toHaveValue('PO 7')
+  await act(async () => answer())
+  await user.type(screen.getByLabelText('Their reference'), '9')
+  expect(screen.getByLabelText('Their reference')).toHaveValue('PO 79')
+})
+
+it('refuses a year half typed on an invoice, on posting and on a payment', async () => {
+  const half = { target: { value: '0026-03-02' } }
+  const wrong = 'Enter all four digits of the year.'
+  const invoice = editor('/invoices/i1')
+  await screen.findByLabelText('Description, line 2')
+  await invoice.user.click(screen.getByRole('button', { name: 'Post' }))
+  const box = await screen.findByRole('dialog')
+  fireEvent.change(within(box).getByLabelText('Date'), half)
+  await invoice.user.click(within(box).getByRole('button', { name: 'Post' }))
+  expect(await within(box).findByText(wrong)).toBeVisible()
+  await invoice.user.click(within(box).getByRole('button', { name: 'Cancel' }))
+  fireEvent.change(screen.getByLabelText('Date'), half)
+  await invoice.user.click(screen.getByRole('button', { name: 'Save draft' }))
+  expect(await screen.findByText(wrong)).toBeVisible()
+  expect(invoice.writes()).toHaveLength(0)
+  invoice.unmount()
+
+  const paying = payment()
+  await paying.user.type(await screen.findByLabelText('Amount (USD)'), '10')
+  fireEvent.change(screen.getByLabelText('Date'), half)
+  await paying.user.click(screen.getByRole('button', { name: 'Save payment' }))
+  expect(await screen.findByText(wrong)).toBeVisible()
+  expect(paying.writes()).toHaveLength(0)
+})
+
+it('says so when the invoice somebody came to pay has nothing left', async () => {
+  editor('/payments/new?side=customer&owner=c1&document=i1')
+  expect(await screen.findByText(/Nothing is left to pay on the invoice you came from/)).toBeVisible()
+  expect(screen.getByLabelText('Amount (USD)')).toHaveValue('')
+})
+
+it('does not turn a payment into credit unseen when somebody else paid the invoice meanwhile', async () => {
+  const { user, replies, client, writes } = editor('/payments/new?side=customer&owner=c1&document=i2', { 'POST /payments': PAID })
+  await screen.findByLabelText('Pay 000002')
+  replies['GET /customers/c1/open_items'] = { ...OPEN, documents: [OPEN.documents[1]] }
+  await act(() => client.invalidateQueries())
+  await waitFor(() => expect(screen.queryByLabelText('Pay 000002')).toBeNull())
+  expect(screen.getByText(/will stay as credit/)).toHaveTextContent('100.00')
+  await user.click(screen.getByRole('button', { name: 'Save payment' }))
+  expect(await screen.findByText(/no longer open. Check this amount/)).toBeVisible()
+  expect(writes()).toHaveLength(0)
+  // Still possible, now that it has been seen.
+  await user.click(screen.getByRole('button', { name: 'Save payment' }))
+  await waitFor(() => expect(writes()[0]?.body).toMatchObject({ amount: '100.00', documents: [] }))
 })

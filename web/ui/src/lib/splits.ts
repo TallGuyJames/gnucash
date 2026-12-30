@@ -1,5 +1,5 @@
 import { absolute, add, currencyPlaces, isZero, negate, parseInput, sign, withPlaces, type Decimal } from './money'
-import { isIsoDate } from './dates'
+import { dateProblem } from './dates'
 import { unitName } from './accounts'
 import type { Account, Reconcile, Transaction } from './types'
 
@@ -103,8 +103,8 @@ export function finish(draft: Draft, accounts: ReadonlyMap<string, Account>): { 
   const places = currencyPlaces(draft.currency)
   const used = draft.lines.filter((l) => !isBlank(l))
 
-  if (!isIsoDate(draft.date)) problems.date = 'Enter a date.'
-  else if (draft.date < '1900') problems.date = 'Enter all four digits of the year.'
+  const badDate = dateProblem(draft.date)
+  if (badDate) problems.date = badDate
 
   for (const line of used) {
     const wrong: Problems['lines'][string] = {}

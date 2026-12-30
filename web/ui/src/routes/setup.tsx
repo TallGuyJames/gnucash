@@ -1,20 +1,20 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { createRoute, useNavigate } from '@tanstack/react-router'
+import { createRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 import { z } from 'zod'
 
 import { rootRoute } from '@/app/root'
 import { CompanyForm } from '@/components/company-form'
 import { DateInput } from '@/components/date-input'
-import { MoneyInput } from '@/components/money'
+import { Money, MoneyInput } from '@/components/money'
 import { Page, Sheet } from '@/components/page'
 import { Empty, Notice, QueryState } from '@/components/states'
 import { toast } from '@/components/toast'
 import { Button, Checkbox, Field, Select } from '@/components/ui'
-import { isBusinessType, isCreditType, isSecurityType, typeInfo, unitName } from '@/lib/accounts'
+import { forDisplay, isBusinessType, isCreditType, isSecurityType, typeInfo, unitName } from '@/lib/accounts'
 import { api, ApiError, messageOf, useRequestId } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { isIsoDate, today } from '@/lib/dates'
+import { dateProblem, today } from '@/lib/dates'
 import { useUnsavedWarning } from '@/lib/hooks'
 import { currencyPlaces, isZero, negate, parseInput, withPlaces, type Decimal } from '@/lib/money'
 import { fiscalYearStart } from '@/lib/periods'
@@ -51,7 +51,9 @@ function Setup() {
       <ol aria-label="Steps" className="flex flex-wrap gap-x-6 gap-y-1 px-4 pb-4 md:px-0">
         {STEPS.map((s, i) => (
           <li key={s.id} aria-current={s.id === step ? 'step' : undefined} className={cn(s.id === step ? 'font-semibold' : 'text-ink-soft')}>
-            {i + 1}. {s.label}
+            <Link to="/setup" search={{ step: s.id }} className="underline-offset-2 hover:underline pointer-coarse:py-2">
+              {i + 1}. {s.label}
+            </Link>
             {i < at && <span className="sr-only"> (passed)</span>}
           </li>
         ))}
@@ -202,7 +204,7 @@ function ChartPreview({ chart }: { chart: Chart }) {
 
 const PROFIT = new Set(['INCOME', 'EXPENSE'])
 /** The other side of every opening balance. The engine fills it. */
-const isOpeningAccount = (a: Account) => a.type === 'EQUITY' && /^opening balances?$/i.test(a.name)
+const isOpeningAccount = (a: Account) => a.type === 'EQUITY' && /^opening balances?\b/i.test(a.name)
 const takesBalance = (a: Account) =>
   !a.placeholder && !a.hidden && a.type !== 'TRADING' && a.type !== 'ROOT' && !isBusinessType(a.type) && !isSecurityType(a.type) && !isOpeningAccount(a)
 
@@ -242,14 +244,15 @@ function OpeningBalances({ fiscalStart, onDone }: { fiscalStart: string; onDone:
     for (const account of shown) {
       const text = typed[account.id]?.trim()
       if (!text) continue
-      const read = parseInput(text)
+      const read = parseInput(text, account.currency)
       const places = currencyPlaces(account.currency)
       const amount = read === null ? null : withPlaces(read, places)
-      if (read === null) problems[account.id] = 'Enter an amount such as 1,250.00.'
+      if (read === null) problems[account.id] = `Enter an amount in ${unitName(account.currency)}, such as 1,250.00.`
       else if (amount === null) problems[account.id] = `${account.currency} amounts have ${places} decimal places.`
       else if (!isZero(amount)) balances.push({ account_id: account.id, amount: isCreditType(account.type) ? negate(amount) : amount })
     }
-    if (!isIsoDate(date)) problems.date = 'Enter a date.'
+    const badDate = dateProblem(date)
+    if (badDate) problems.date = badDate
     else if (!Object.keys(problems).length && !balances.length) problems.form = 'Enter at least one balance, or finish without them.'
     setWrong(problems)
     if (!Object.keys(problems).length) save.mutate({ date, balances })
@@ -305,18 +308,28 @@ function OpeningBalances({ fiscalStart, onDone }: { fiscalStart: string; onDone:
                 {shown.map((a) => (
                   <li key={a.id} className="border-b border-rule px-4 py-1.5 last:border-0 even:bg-band">
                     <div className="flex items-center gap-3">
-                      <label htmlFor={`balance-${a.id}`} className="min-w-0 flex-1">
-                        <span className="break-words">{a.full_name}</span>
-                        {isCreditType(a.type) && a.type !== 'EQUITY' && a.type !== 'INCOME' && <span className="ml-2 text-sm text-ink-soft">you owe</span>}
-                      </label>
+                      <div className="min-w-0 flex-1">
+                        <label htmlFor={`balance-${a.id}`}>
+                          <span className="break-words">{a.full_name}</span>
+                          {isCreditType(a.type) && a.type !== 'EQUITY' && a.type !== 'INCOME' && <span className="ml-2 text-sm text-ink-soft">you owe</span>}
+                        </label>
+                        {!isZero(a.balance) && (
+                          <p id={`holds-${a.id}`} className="text-sm text-ink-soft">
+                            Holds <Money value={forDisplay(a.balance, a.type)} currency={a.currency} /> now
+                          </p>
+                        )}
+                      </div>
                       {a.currency !== main && <span className="text-ink-soft">{unitName(a.currency)}</span>}
                       <MoneyInput
                         id={`balance-${a.id}`}
                         className="w-36"
                         currency={a.currency}
                         aria-invalid={wrong[a.id] ? true : undefined}
+                        aria-describedby={isZero(a.balance) ? undefined : `holds-${a.id}`}
                         value={typed[a.id] ?? ''}
                         onChange={(text) => {
+                          // What is on its way to the server must stay what the screen shows.
+                          if (save.isPending) return
                           setTyped((t) => ({ ...t, [a.id]: text }))
                           setWrong((w) => ({ ...w, [a.id]: '', form: '' }))
                         }}
@@ -338,7 +351,9 @@ function OpeningBalances({ fiscalStart, onDone }: { fiscalStart: string; onDone:
               <Button type="submit" variant="primary" busy={save.isPending}>
                 Save opening balances
               </Button>
-              <Button onClick={onDone}>Finish without them</Button>
+              <Button onClick={onDone} disabled={save.isPending}>
+                Finish without them
+              </Button>
             </div>
           </form>
         )

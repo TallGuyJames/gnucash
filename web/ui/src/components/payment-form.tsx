@@ -4,7 +4,7 @@ import { canPost, unitName } from '@/lib/accounts'
 import { api, ApiError, messageOf, useRequestId } from '@/lib/api'
 import { spread, sum, type Side } from '@/lib/business'
 import type { OpenItems, Payment } from '@/lib/business-types'
-import { isIsoDate, today } from '@/lib/dates'
+import { dateProblem, today } from '@/lib/dates'
 import { useUnsavedWarning } from '@/lib/hooks'
 import { compare, parseInput, sign, subtract } from '@/lib/money'
 import { useAccounts, useWrite } from '@/lib/queries'
@@ -45,6 +45,7 @@ export function PaymentForm({
     [open, refund],
   )
   const first = rows.find((r) => r.id === start)
+  const [settled] = useState(start !== undefined && !first)
   const [date, setDate] = useState(today)
   const [account, setAccount] = useState<string | null>(null)
   const [amount, setAmount] = useState(first?.balance ?? '')
@@ -87,7 +88,9 @@ export function PaymentForm({
   }
 
   const total = read(amount)
-  const used = sum(Object.values(shares).map(read))
+  // The list refreshes by itself, so a document chosen here can be paid by somebody else meanwhile.
+  const gone = Object.keys(shares).filter((id) => shares[id]?.trim() && !rows.some((r) => r.id === id))
+  const used = sum(rows.map((r) => read(shares[r.id] ?? '')))
   const left = total === null ? null : subtract(total, used)
 
   const save = useWrite(
@@ -108,8 +111,14 @@ export function PaymentForm({
   )
 
   const submit = () => {
+    if (gone.length) {
+      setShares(Object.fromEntries(Object.entries(shares).filter(([id]) => !gone.includes(id))))
+      setProblems({ amount: `A ${refund ? 'credit note' : side.document} chosen here is no longer open. Check this amount, then save again.` })
+      return
+    }
     const wrong: Record<string, string> = {}
-    if (!isIsoDate(date)) wrong.date = 'Enter a date.'
+    const badDate = dateProblem(date)
+    if (badDate) wrong.date = badDate
     if (total === null || sign(total) <= 0) wrong.amount = 'Enter an amount above zero.'
     if (!accountId) wrong.account_id = 'Choose the account the money moved through.'
     if (foreign && !(parseInput(moved, other) && sign(parseInput(moved, other)!) > 0)) wrong.transfer_amount = `Enter the amount in ${unitName(other)}.`
@@ -153,6 +162,11 @@ export function PaymentForm({
         submit()
       }}
     >
+      {settled && !done && (
+        <Notice>
+          Nothing is left to pay on the {refund ? 'credit note' : side.document} you came from. What you enter here goes to the others, or stays as credit.
+        </Notice>
+      )}
       <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-[9rem_9.5rem_minmax(12rem,2fr)_8rem_minmax(9rem,1.5fr)]">
         <Field label={`Amount (${owner.currency})`} error={problems.amount}>
           <MoneyInput autoFocus currency={owner.currency} value={amount} onChange={changeAmount} />

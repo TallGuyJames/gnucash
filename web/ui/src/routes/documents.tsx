@@ -1,5 +1,5 @@
 import { createRoute, Link, useNavigate } from '@tanstack/react-router'
-import { Download, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 
@@ -11,6 +11,7 @@ import { CreditDialog, PostDialog, usableCredits } from '@/components/document-a
 import { DocumentEditor } from '@/components/document-editor'
 import { DocumentTable } from '@/components/document-table'
 import { DocumentView } from '@/components/document-view'
+import { DownloadButton, fileName } from '@/components/download-button'
 import { Page, Sheet, ShowMore } from '@/components/page'
 import { RowMenu } from '@/components/row-menu'
 import { Empty, ErrorState, Loading, Notice, QueryState } from '@/components/states'
@@ -278,12 +279,9 @@ function DocumentPage({ side, document: d, post }: { side: Side; document: Busin
               View PDF
             </a>
           </Button>
-          <Button asChild>
-            <a href={downloadUrl(pdf, {})} download={`${documentName(d).toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`}>
-              <Download aria-hidden />
-              Download
-            </a>
-          </Button>
+          <DownloadButton path={pdf} name={`${fileName(documentName(d))}.pdf`}>
+            Download
+          </DownloadButton>
           {credits.length > 0 && <Button onClick={() => setAsking('credit')}>Use credit</Button>}
           {canPay && (
             <Button asChild variant="primary">

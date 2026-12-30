@@ -1,5 +1,5 @@
-import { screen, waitFor } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { expect, it, vi } from 'vitest'
 
 import { account, CHECKING, LOST, OWED, Refuse, renderApp } from '@/test/app'
 
@@ -100,4 +100,43 @@ it('keeps only my own changes when somebody else saved the settings first', asyn
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   await waitFor(() => expect(writes()).toHaveLength(2))
   expect(writes()[1]!.body).toEqual({ version: 's2', company: { phone: '555 0100' } })
+})
+
+it('refuses a balance in another currency, and a year half typed', async () => {
+  const { user, writes } = balances()
+  await user.type(await screen.findByLabelText('Assets:Checking'), '\u20ac12')
+  await user.click(screen.getByRole('button', { name: 'Save opening balances' }))
+  expect(await screen.findByText(/Enter an amount in USD/)).toBeVisible()
+  await user.clear(screen.getByLabelText('Assets:Checking'))
+  await user.type(screen.getByLabelText('Assets:Checking'), '12')
+  fireEvent.change(screen.getByLabelText('Balances as of'), { target: { value: '0026-07-01' } })
+  await user.click(screen.getByRole('button', { name: 'Save opening balances' }))
+  expect(await screen.findByText('Enter all four digits of the year.')).toBeVisible()
+  expect(writes()).toHaveLength(0)
+})
+
+it('shows what an account already holds, so that a balance is not entered again', async () => {
+  balances()
+  expect(await screen.findByText(/Holds/)).toHaveTextContent('Holds 900.00 now')
+})
+
+it('asks before company details that were typed are skipped', async () => {
+  const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const { user, router } = renderApp('/setup?step=company', { role: 'admin', replies: base })
+  await user.type(await screen.findByLabelText('Company name'), 'Example')
+  await user.click(screen.getByRole('button', { name: 'Skip for now' }))
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(1))
+  expect(screen.getByLabelText('Company name')).toHaveValue('Example')
+  ask.mockReturnValue(true)
+  await user.click(screen.getByRole('button', { name: 'Skip for now' }))
+  await waitFor(() => expect(router.state.location.search).toEqual({ step: 'balances' }))
+})
+
+it('leads an admin back to a setup that was left halfway', async () => {
+  const started = { ...base, 'GET /accounts': { items: [CHECKING], next_cursor: null }, 'GET /book': { ...base['GET /book'], account_count: 1 }, 'GET /search': NONE }
+  const { unmount } = renderApp('/', { role: 'admin', replies: started })
+  expect(await screen.findByRole('link', { name: 'Enter opening balances' })).toHaveAttribute('href', '/setup?step=balances')
+  unmount()
+  renderApp('/settings', { role: 'admin', replies: started })
+  expect(await screen.findByRole('link', { name: 'Open setup' })).toHaveAttribute('href', '/setup')
 })

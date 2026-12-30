@@ -87,5 +87,5 @@ export function renderApp(path: string, options: { role?: Role; me?: Partial<Me>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   )
-  return { ...view, router, calls, replies, writes: () => calls.filter((c) => c.method !== 'GET'), user: userEvent.setup() }
+  return { ...view, client, router, calls, replies, writes: () => calls.filter((c) => c.method !== 'GET'), user: userEvent.setup() }
 }
