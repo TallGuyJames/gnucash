@@ -8,6 +8,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import zlib
 from dataclasses import replace
 from pathlib import Path
 
@@ -433,7 +434,7 @@ def test_whole_book_refusals(api, real):
     entity = b'<!DOCTYPE gnc-v2 [<!ENTITY a SYSTEM "file:///etc/passwd">]>'
     bad = [b"", b"hello", head + entity + rest, plain.replace(b"</gnc:book>", entity + b"</gnc:book>"),
            plain[:len(plain) // 2], gzip.compress(plain)[:500], plain.decode().encode("utf-16"),
-           b'<?xml version="1.0"?>\n<html/>', gzip.compress(head + rest[:200] + b" " * (450 * 1024 * 1024)),
+           b'<?xml version="1.0"?>\n<html/>', bomb(head + rest[:200]),
            sqlite_bytes(real.book)]
     for data in bad:
         error = api.upload(data, expect=422, role="admin", path="/book/import")["error"]
@@ -441,6 +442,13 @@ def test_whole_book_refusals(api, real):
     assert api("GET", "/accounts")["items"] == []
     assert not (real.data / "replaced").exists()
     api("POST", "/accounts", {"name": "Still works", "type": "BANK"}, 201)
+
+
+def bomb(start):
+    """450 MB of blanks, packed small. Packed piece by piece: held whole, it took 900 MB."""
+    packer = zlib.compressobj(wbits=31)
+    blank = b" " * (1024 * 1024)
+    return b"".join([packer.compress(start), *(packer.compress(blank) for _ in range(450)), packer.flush()])
 
 
 def sqlite_bytes(path):
