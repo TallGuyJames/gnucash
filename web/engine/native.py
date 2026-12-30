@@ -22,8 +22,9 @@ _sx_users = _declare("gnc_sx_get_sxes_referencing_account", _ptr, _ptr, _ptr)
 _referrers = _declare("qof_instance_get_referring_object_list", _ptr, _ptr)
 disable_transaction_log = _declare("xaccLogDisable", None)
 _mark_dirty = _declare("qof_book_mark_session_dirty", None, _ptr)
-_begin, _commit, _rollback = (_declare(name, ctypes.c_bool, _ptr, library=_extra) for name in
-                              ("gncweb_begin", "gncweb_commit", "gncweb_rollback"))
+_begin, _commit, _rollback, _changed = (
+    _declare(name, ctypes.c_bool, _ptr, library=_extra)
+    for name in ("gncweb_begin", "gncweb_commit", "gncweb_rollback", "gncweb_changed"))
 
 # The engine rolls back an object it could not save, and says so only through this callback.
 _failures = []
@@ -49,6 +50,11 @@ def commit(qof_book):
 
 def rollback(qof_book):
     return _rollback(pointer(qof_book))
+
+
+def changed(qof_book):
+    """Has the open operation written anything to the database?"""
+    return _changed(pointer(qof_book))
 
 
 def pointer(obj):
