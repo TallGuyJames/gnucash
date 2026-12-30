@@ -403,3 +403,20 @@ def test_requests_waiting_for_a_slow_failure_share_it():
         assert slow.fetches == 1
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("kind", ["mount", "websocket", "plain"])
+def test_other_kinds_of_route_stop_the_server(kind):
+    app = FastAPI()
+
+    async def endpoint(_):
+        raise AssertionError
+
+    if kind == "mount":
+        app.mount("/api/v1/extra", FastAPI())
+    elif kind == "websocket":
+        app.add_api_websocket_route("/api/v1/extra", endpoint)
+    else:
+        app.add_route("/api/v1/extra", endpoint)
+    with pytest.raises(RuntimeError, match="not an ordinary route"):
+        check_roles(app)

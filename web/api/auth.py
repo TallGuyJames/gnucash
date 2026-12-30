@@ -176,7 +176,12 @@ def route_role(route: APIRoute) -> str | None:
 
 def check_roles(app: FastAPI) -> None:
     for route in app.routes:
-        if not isinstance(route, APIRoute) or route.path in PUBLIC:
+        if not isinstance(route, APIRoute):
+            # A mounted app, a WebSocket or a plain route has no role that could be checked.
+            if route.path.startswith("/api"):
+                raise RuntimeError(f"{route.path} is not an ordinary route, so its role cannot be checked")
+            continue
+        if route.path in PUBLIC:
             continue
         role = route_role(route)
         if role is None:
