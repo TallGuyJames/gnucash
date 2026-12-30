@@ -92,7 +92,7 @@ exec 9>.lock
 flock -n 9 || { echo "Another backup is running" >&2; exit 1; }
 
 work=$(mktemp -d /var/tmp/gncweb-backup.XXXXXX)
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work" .partial' EXIT  # Half a copy would keep a full disk full.
 if [[ -n $service ]]; then chown "$service" "$work"; fi
 "${as_owner[@]}" "$(readlink -f "$0")" --snapshot "$work"
 

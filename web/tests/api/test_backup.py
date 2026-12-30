@@ -127,3 +127,14 @@ def test_second_folder(env, db, tmp_path):
     old, new = sorted(path.name for path in second.iterdir() if path.name[0] != ".")
     assert (old, new) == ("20200102T000000Z", saved(env)[-1].name)
     assert subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=second / new).returncode == 0
+
+
+def test_failed_backup_leaves_no_half_copy(env, db, tmp_path):
+    """On a full disk it would take the room that the server needs."""
+    (tmp_path / "bin").mkdir()
+    copy = tmp_path / "bin" / "cp"
+    copy.write_text('#!/bin/sh\necho half >"$5/book.gnucash"\nexit 1\n')
+    copy.chmod(0o755)
+    result = backup({**env, "PATH": f"{copy.parent}:{env['PATH']}"})
+    assert result.returncode == 1
+    assert [path.name for path in Path(env["GNCWEB_BACKUPS"]).iterdir()] == [".lock"]
