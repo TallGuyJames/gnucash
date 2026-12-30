@@ -110,13 +110,37 @@ is "no changes while a release is tried, only reading" \
 add Cash
 is "changes work again after going back" "$(count)" 3
 
+# A power cut: the installer and the server die at once, at the worst moments.
+cut() { # FILE UNTIL-COMMAND
+    setsid "$installer" --name $name "$1" >"$work/log" 2>&1 &
+    local group=$! end=$((SECONDS + 200))
+    until eval "$2"; do [[ $SECONDS -lt $end ]] || bad "never got to: $2"; sleep 0.05; done
+    kill -9 -- -$group
+    systemctl kill --signal=KILL $name.service 2>/dev/null || true
+    wait $group 2>/dev/null || true
+    sleep 1
+    systemctl stop $name.service
+    systemctl reset-failed $name.service 2>/dev/null || true
+    systemctl start $name.service  # As at boot.
+}
+cut "$work/90.3.tar.gz" '[[ $(running) == 90.3 ]]'
+must_not "$work/90.3.tar.gz"
+is "power cut while a broken release is tried: still goes back" "$(running) $(count)" "90.1 3"
+cut "$work/90.3.tar.gz" '[[ -n $(find $state -maxdepth 2 -name "app.db.restored") ]]'
+must_not "$work/90.3.tar.gz"
+is "power cut while going back" "$(running) $(count)" "90.1 3"
+cut "$work/90.4.tar.gz" 'systemctl is-active --quiet $name && [[ $(running) == 90.4 ]]'
+must_not "$work/90.4.tar.gz"
+add Drawer
+is "power cut, then changes are allowed again" "$(running) $(count) $(ls /opt/$name | grep -c upgrade || true)" "90.1 4 0"
+
 echo GNCWEB_BACKUPS_KEEP=0 >>/etc/$name/gncweb.env
 must_not "$archive"
-is "no backup, no upgrade" "$(running) $(count)" "90.1 3"
+is "no backup, no upgrade" "$(running) $(count)" "90.1 4"
 sed -i '$d' /etc/$name/gncweb.env
 must "$archive"
 add Vault
-is "going to another release still works" "$(running) $(count)" "$first 4"
+is "going to another release still works" "$(running) $(count)" "$first 5"
 is "settings are untouched" "$(sha256sum /etc/$name/gncweb.env)" "$settings"
 
 id=$(ask reports/balance_sheet/run -d '{}' | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
@@ -167,13 +191,13 @@ printf '%s\n' GNCWEB_CF_TEAM=rehearsal "GNCWEB_CF_AUD=$(printf 'a%.0s' {1..64})"
 accounts() { (cd /opt/$name/current && runuser -u $name -- env GNCWEB_DATA=$state/data GNCWEB_PORT=$port \
     python3 -m web.api.control check) | python3 -c 'import json, sys; print(json.load(sys.stdin)["accounts"])'; }
 must "$archive"
-is "Cloudflare sign-in: installs" "$(running) $(accounts)" "$first 6"
+is "Cloudflare sign-in: installs" "$(running) $(accounts)" "$first 7"
 is "Cloudflare sign-in: closed without a token" \
     "$(for path in / /api/v1/me /healthz; do curl -s -o /dev/null -w '%{http_code} ' "$url$path"; done)" "401 401 200 "
 must "$work/90.1.tar.gz"
-is "Cloudflare sign-in: upgrades" "$(running) $(accounts)" "90.1 6"
+is "Cloudflare sign-in: upgrades" "$(running) $(accounts)" "90.1 7"
 must_not "$work/90.2.tar.gz"
-is "Cloudflare sign-in: goes back" "$(running) $(accounts) $(find $state/data -name on-trial | wc -l)" "90.1 6 0"
+is "Cloudflare sign-in: goes back" "$(running) $(accounts) $(find $state/data -name on-trial | wc -l)" "90.1 7 0"
 
 # Everything is lost except a backup and the settings. These are the steps in web/deploy/README.md.
 newest=$(find $backups -mindepth 1 -maxdepth 1 -name '2*' | sort | tail -1)
@@ -188,6 +212,8 @@ cp "$work/saved.env" /etc/$name/gncweb.env
 chown root:$name /etc/$name/gncweb.env && chmod 640 /etc/$name/gncweb.env
 mkdir -p $backups
 cp -r "$work/saved" "$backups/$id"
+must_not "$archive"
+is "no empty book in place of a lost one" "$(grep -c 'there are backups' "$work/log") $(ls $state | grep -c book || true)" "1 0"
 systemctl stop $name
 (cd "$backups/$id" && sha256sum --quiet -c SHA256SUMS)
 cd $state
@@ -199,7 +225,7 @@ command install -o $name -g $name -m 600 "$backups/$id/app.db" data/app.db
 cd /
 must "$archive"
 is "restored on an empty machine" "$(running) $(accounts) $(sqlite3 $state/data/app.db 'SELECT group_concat(email) FROM (SELECT email FROM users ORDER BY email)')" \
-    "$first 6 dev@example.com"
+    "$first 7 dev@example.com"
 systemctl start $name-backup.service
 pass "backups work after a restore"
 

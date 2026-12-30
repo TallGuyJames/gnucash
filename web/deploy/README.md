@@ -26,7 +26,8 @@ Do not rename the machine while the server runs: the lock in the book names the 
 | `/opt/gncweb/releases/` | the three newest releases; `current` points at the one in use |
 | `/opt/gnucash` | a link to the engine in the current release |
 | `/etc/gncweb/gncweb.env` | settings |
-| `/var/lib/gncweb/` | the book, `app.db` and backups |
+| `/var/lib/gncweb/` | the book and `app.db` |
+| `/var/backups/gncweb/` | backups |
 
 `journalctl -u gncweb` is the log. This asks the running server whether the book is open:
 
@@ -43,7 +44,8 @@ back to the old release, with the book and `app.db` from that backup. The files 
 had changed are kept in `before-rollback-…` folders beside them.
 
 Until the new release has passed that check, people can look but not change anything, so going back
-never loses an entry. If the installer itself is killed half way, that stays so: run it again.
+never loses an entry. If the installer itself is killed half way,
+for example by a power cut, that stays so: run it again. It carries on, and can still go back.
 
 To go back later, install the older file the same way. An older release refuses an `app.db` that
 a newer one has changed; then the installer goes back by itself, and you need to restore a
@@ -91,7 +93,7 @@ On a new machine, do this first:
 2. Put your saved `gncweb.env` in `/etc/gncweb/`, and
    `chown root:gncweb /etc/gncweb/gncweb.env && chmod 640 /etc/gncweb/gncweb.env`.
 3. Copy the backup, a folder named like `20260131T023000Z`, into `/var/backups/gncweb/`. Make that
-   folder if it is missing. Do not run the installer again yet: it would make an empty book.
+   folder if it is missing. The installer refuses to go on until the book is in place.
 
 Then, on any machine:
 

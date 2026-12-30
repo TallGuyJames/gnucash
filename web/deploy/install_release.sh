@@ -161,9 +161,12 @@ healthy() { # The web server, the engine with the book open, and the UI all answ
     return 1
 }
 
+# While an upgrade is under way this names the old release and its backup, so that the next run
+# can still go back after a power cut.
+pending=$base/upgrade-in-progress
 undo=0 switched=0 backup=
 roll_back() {
-    local status=$? aside
+    local status=$? aside restored=1
     trap - EXIT
     [[ $undo == 1 ]] || exit "$status"
     set +e
@@ -174,19 +177,30 @@ roll_back() {
         # shellcheck disable=SC2016  # Expanded by the inner shell, which has the settings.
         [[ -z $backup ]] || as_service bash -euc '
             keep() { mkdir -p "$1/$aside"; for f in "$2" "$2-wal" "$2-shm"; do [[ ! -e $f ]] || mv "$f" "$1/$aside/"; done; }
-            aside=$2
+            aside=$2 book=$GNCWEB_BOOK.restored app=$GNCWEB_DATA/app.db.restored
+            trap "rm -f \"\$book\" \"\$app\"" EXIT
+            # Copied in full before anything is moved, so that a full disk changes nothing.
+            cp "$1/book.gnucash" "$book"
+            cp "$1/app.db" "$app"
+            sync "$book" "$app"
             keep "$(dirname "$GNCWEB_BOOK")" "$GNCWEB_BOOK"
             keep "$GNCWEB_DATA" "$GNCWEB_DATA/app.db"
-            cp "$1/book.gnucash" "$GNCWEB_BOOK"
-            cp "$1/app.db" "$GNCWEB_DATA/app.db"
+            mv "$book" "$GNCWEB_BOOK"
+            mv "$app" "$GNCWEB_DATA/app.db"
             echo "Restored $1. The newer files are in $aside, beside the restored ones."
-        ' restore "$backup" "$aside" || echo "RESTORE FAILED. The backup is $backup" >&2
+        ' restore "$backup" "$aside" || restored=0
         switch "$previous"
     fi
-    trial "rm -f"
+    if [[ $restored == 1 ]]; then
+        rm -f "$pending"
+        trial "rm -f"
+    fi
     systemctl reset-failed "$name.service" 2>/dev/null
     systemctl start "$name.service" "${timers[@]}"
-    if healthy; then
+    if [[ $restored == 0 ]]; then
+        echo "Error: $version was not installed, and the backup could not be put back: $backup" >&2
+        echo "Nobody can change anything until that is done. Make room on the disk, then run this again." >&2
+    elif healthy; then
         echo "Error: $version was not installed. $(basename "$previous") is running again." >&2
     else
         echo "Error: $version was not installed, and the old release does not start either." >&2
@@ -196,7 +210,17 @@ roll_back() {
 trap roll_back EXIT
 
 # shellcheck disable=SC2016
-if ! as_service bash -c '[[ -f $GNCWEB_DATA/app.db ]]'; then
+if [[ -f $pending ]] && trial "test -e"; then
+    # Nothing could be changed since that backup was made, so it is still exact.
+    { read -r previous && read -r backup; } <"$pending"
+    [[ -d $previous && -d $backup ]] || fail "$pending names $previous and $backup, but they are not both there."
+    say "An upgrade from $(basename "$previous") was interrupted. Carrying on"
+    undo=1 switched=1
+    systemctl stop "${timers[@]}" "$name.service"
+elif ! as_service bash -c '[[ -f $GNCWEB_DATA/app.db ]]'; then
+    # An empty book must never take the place of a lost one.
+    with_settings root bash -c '[[ -e $GNCWEB_BOOK ]] || ! compgen -G "$GNCWEB_BACKUPS/2*" >/dev/null' ||
+        fail "The book is missing, but there are backups. Restore one first: see web/deploy/README.md."
     # Never started before. Only now may a missing book mean that a new one is wanted.
     as_service bash -c '[[ -e $GNCWEB_BOOK ]] || {
         . web/env.sh
@@ -212,6 +236,9 @@ elif [[ $previous != "$release" ]]; then
     [[ -n $backup ]] || fail "The backup did not work, so nothing was changed."
     say "Backed up to $backup"
     trial touch
+    printf '%s\n' "$previous" "$backup" >"$pending.new"
+    sync "$pending.new"
+    mv "$pending.new" "$pending"
     switched=1
 fi
 switch "$release"
@@ -219,6 +246,8 @@ systemctl reset-failed "$name.service" 2>/dev/null || true
 systemctl restart "$name.service"
 healthy || fail "The server is not healthy."
 undo=0  # Before changes are allowed, so that none can be lost.
+rm -f "$pending"
+sync "$base"
 trial "rm -f"
 systemctl enable --quiet "$name.service" "${timers[@]}"
 systemctl start "${timers[@]}"
