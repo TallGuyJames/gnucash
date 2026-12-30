@@ -2,15 +2,18 @@
 import ctypes
 import os
 import resource
+import shutil
 import sqlite3
+import subprocess
+import sys
 
 import pytest
 
 from web.engine import native, registry
-from web.engine.book import Book
+from web.engine.book import Book, _build, convert_to_sqlite
 from web.engine.errors import EngineFault, invalid
 
-from .conftest import Direct, everything, ids, purchase
+from .conftest import SAMPLE, Direct, everything, ids, purchase
 
 
 def rows(path, table):
@@ -180,3 +183,81 @@ def test_the_worker_leaves_no_files_beside_the_book(sample, start):
     client.stop()
     assert sorted(p.name for p in sample.parent.iterdir()) == [
         sample.name, sample.name + ".weblock"]
+
+
+@pytest.mark.parametrize("missing", ["versions", "accounts", "transactions", "splits", "slots",
+                                     "commodities", "prices"])
+def test_a_book_that_lost_a_table_is_refused(sample, start, missing):
+    """Without its splits, for example, the engine would show every balance as zero."""
+    sql(sample, f"DROP TABLE {missing}")
+    with pytest.raises(ValueError, match="not a complete"):
+        Book.open(sample, readonly=True)
+    ready = start(sample).ready
+    assert not ready["ready"] and "not a complete" in ready["error"]["message"]
+
+
+@pytest.mark.parametrize("damage", ["DELETE FROM books",
+                                    "DELETE FROM accounts WHERE account_type = 'ROOT'"])
+def test_a_book_whose_first_save_was_cut_short_is_refused(sample, damage):
+    sql(sample, damage)
+    with pytest.raises(ValueError, match="not a complete"):
+        Book.open(sample)
+
+
+def test_an_empty_file_is_refused(tmp_path, start):
+    (tmp_path / "empty").touch()
+    assert not start(tmp_path / "empty", create=True).ready["ready"]
+    assert (tmp_path / "empty").read_bytes() == b""
+
+
+@pytest.mark.parametrize("make", ["Book.create(sys.argv[2])",
+                                  "convert_to_sqlite(sys.argv[1], sys.argv[2])"])
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_dying_while_making_a_book_leaves_none(tmp_path, start, make, when):
+    program = f"""
+import os, sys
+from web.engine.book import Book, convert_to_sqlite
+save = Book._write_all
+def dying(book):
+    if {when == "after"}:
+        save(book)
+    os._exit(9)
+Book._write_all = dying
+{make}
+"""
+    path = tmp_path / "new.gnucash"
+    done = subprocess.run([sys.executable, "-c", program, str(SAMPLE), str(path)])
+    assert done.returncode == 9 and not path.exists()
+    client = start(path, create=True)  # so the next start is not blocked
+    client("accounts.create", name="Bank", type="BANK")
+    assert len(rows(path, "accounts")) == 3  # with the engine's two root accounts
+
+
+def test_making_a_book_never_replaces_one(sample):
+    before = sample.read_bytes()
+    with pytest.raises(FileExistsError):
+        with _build(str(sample) + "2") as unfinished:
+            for path in (unfinished, f"{sample}2"):  # another process makes one meanwhile
+                shutil.copy(sample, path)
+    with pytest.raises(FileExistsError):
+        convert_to_sqlite(SAMPLE, sample)
+    assert sample.read_bytes() == before
+
+
+@pytest.mark.parametrize("forget", ["commit", "begin and commit"])
+def test_a_change_that_was_never_saved_is_a_fault(sample, temporary_op, forget):
+    """The answer would show the change, and a restart would lose it."""
+    @temporary_op("test.forget", write=True)
+    def change(book, id):
+        transaction = book.transaction(id)
+        if forget == "commit":
+            transaction.BeginEdit()
+            transaction.SetDescription("Lost")
+        else:
+            native._declare("qof_instance_set_dirty", None, ctypes.c_void_p)(
+                native.pointer(transaction))
+    with Book.open(sample) as book:
+        call = Direct(book)
+        made = call("transactions.create", **purchase(ids(call)))
+        with pytest.raises(EngineFault, match="did not save"):
+            call("test.forget", id=made["id"])
