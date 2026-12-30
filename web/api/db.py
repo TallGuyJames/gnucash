@@ -136,6 +136,24 @@ class Database:
 
     # Audit
 
+    def logo(self) -> dict | None:
+        row = self.con.execute("SELECT png, width, height FROM logo").fetchone()
+        return dict(row) if row else None
+
+    def set_logo(self, by: str, logo: dict | None) -> dict:
+        """Replace the logo, or remove it. The audit log gets its size, not the picture."""
+
+        def about(found):
+            return found and {"width": found["width"], "height": found["height"], "bytes": len(found["png"])}
+
+        with self.transaction():
+            before = about(self.logo())
+            self.con.execute("DELETE FROM logo")
+            if logo:
+                self.con.execute("INSERT INTO logo VALUES (1, ?, ?, ?)", (logo["png"], logo["width"], logo["height"]))
+            self._audit(by, "settings.logo", "logo", before, about(logo))
+        return about(logo) or {}
+
     def _audit(self, email, op, object_id, before, after, outcome="ok") -> int:
         return self.con.execute(
             "INSERT INTO audit (at, email, op, object_id, before, after, outcome) VALUES (?, ?, ?, ?, ?, ?, ?)",
