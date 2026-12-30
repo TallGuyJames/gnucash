@@ -8,8 +8,8 @@ const api = process.env.GNCWEB_API ?? 'http://127.0.0.1:8000'
 // The same policy the server is expected to send, so `npm run preview` shows any
 // violation in the console before it reaches a real browser.
 const csp =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
-  "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; " +
+  "connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 
 export default defineConfig({
   plugins: [react()],

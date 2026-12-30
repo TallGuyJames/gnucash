@@ -23,7 +23,7 @@ export const accountsRoute = createRoute({ getParentRoute: () => rootRoute, path
 
 type Dialog = { kind: 'new'; parent?: Account } | { kind: 'edit' | 'delete'; account: Account }
 
-const INDENT = ['pl-0', 'pl-5', 'pl-10', 'pl-[3.75rem]', 'pl-20', 'pl-[6.25rem]', 'pl-[7.5rem]']
+const INDENT = ['pl-6', 'pl-12', 'pl-[4.5rem]', 'pl-24', 'pl-[7.5rem]', 'pl-36', 'pl-[10.5rem]']
 
 function Accounts() {
   const accounts = useAccounts()
@@ -51,21 +51,18 @@ function Accounts() {
     })
 
   const name = ({ account: a, depth, hasChildren }: TreeRow) => (
-    <span className={cn('flex items-start gap-1', INDENT[Math.min(depth, INDENT.length - 1)])}>
-      {hasChildren ? (
+    <span className={cn('relative block', INDENT[Math.min(depth, INDENT.length - 1)])}>
+      {hasChildren && (
         <button
           type="button"
           onClick={() => toggle(a.id)}
           aria-expanded={!collapsed.has(a.id)}
           aria-label={`Accounts inside ${a.name}`}
-          className="-m-0.5 rounded p-0.5 text-ink-soft hover:bg-rule pointer-coarse:-m-2 pointer-coarse:p-2"
+          className="absolute -ml-6 rounded p-0.5 text-ink-soft hover:bg-rule pointer-coarse:-ml-8 pointer-coarse:-mt-2 pointer-coarse:p-2.5"
         >
           {collapsed.has(a.id) ? <ChevronRight className="size-4" /> : <ChevronDown className="size-4" />}
         </button>
-      ) : (
-        <span className="w-4 shrink-0" />
       )}
-      <span className="min-w-0">
         <Link
           to="/accounts/$accountId"
           params={{ accountId: a.id }}
@@ -78,7 +75,6 @@ function Accounts() {
             <Tag>Hidden</Tag>
           </span>
         )}
-      </span>
     </span>
   )
 

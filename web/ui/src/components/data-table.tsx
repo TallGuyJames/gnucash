@@ -89,7 +89,7 @@ export function DataTable<T>({ label, columns, rows, rowKey, phone, entry, expan
                 }
               >
                 {columns.map((c) => (
-                  <td key={c.key} className={cn('px-2 py-1.5 align-baseline first:pl-4 last:pr-4', c.align === 'right' && 'text-right', c.className)}>
+                  <td key={c.key} className={cn('px-2 py-1.5 align-top first:pl-4 last:pr-4', c.align === 'right' && 'text-right', c.className)}>
                     {c.cell(row)}
                   </td>
                 ))}

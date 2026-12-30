@@ -46,7 +46,7 @@ function SignedIn({ me }: { me: Me }) {
       <div className="sticky top-0 z-30 flex items-center gap-1 border-t-4 border-accent bg-spine px-1 text-spine-ink md:hidden">
         <Dialog.Root open={open} onOpenChange={setOpen}>
           <Dialog.Trigger asChild>
-            <Button variant="quiet" size="icon" aria-label="Open menu" className="size-11 text-inherit hover:bg-spine-ink/10">
+            <Button variant="quiet" size="icon" aria-label="Open menu" className="size-11 text-inherit hover:bg-spine-hover">
               <MenuIcon />
             </Button>
           </Dialog.Trigger>
@@ -118,8 +118,8 @@ function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void 
       to={item.to as '/'}
       onClick={onNavigate}
       activeOptions={{ exact: item.to === '/', includeSearch: false }}
-      className="flex h-8 items-center gap-2.5 rounded px-2 outline-offset-[-2px] hover:bg-spine-ink/10 focus-visible:outline-spine-ink pointer-coarse:h-11"
-      activeProps={{ className: 'bg-spine-ink/20 font-semibold', 'aria-current': 'page' }}
+      className="flex h-8 items-center gap-2.5 rounded px-2 outline-offset-[-2px] hover:bg-spine-hover focus-visible:outline-spine-ink pointer-coarse:h-11"
+      activeProps={{ className: 'bg-spine-active font-semibold', 'aria-current': 'page' }}
     >
       <item.icon className="size-4 shrink-0" aria-hidden />
       {item.label}
@@ -136,7 +136,7 @@ function PersonMenu({ me }: { me: Me }) {
   ]
   return (
     <Menu.Root modal={false}>
-      <Menu.Trigger className="flex items-center gap-2 border-t border-spine-ink/20 px-4 py-3 text-left outline-offset-[-2px] hover:bg-spine-ink/10 focus-visible:outline-spine-ink">
+      <Menu.Trigger className="flex items-center gap-2 border-t border-spine-active px-4 py-3 text-left outline-offset-[-2px] hover:bg-spine-hover focus-visible:outline-spine-ink">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm">{me.email}</span>
           <span className="block text-sm">{ROLE_LABEL[me.role]}</span>

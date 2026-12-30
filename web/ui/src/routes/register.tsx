@@ -5,6 +5,7 @@ import { rootRoute } from '@/app/root'
 import { AccountDialog } from '@/components/account-dialog'
 import { DataTable } from '@/components/data-table'
 import { DateInput } from '@/components/date-input'
+import { DateText } from '@/components/date-text'
 import { EntryForm, EntryRow } from '@/components/entry-row'
 import { Money } from '@/components/money'
 import { Page, Sheet, ShowMore } from '@/components/page'
@@ -13,7 +14,7 @@ import { TransactionEditor } from '@/components/transaction-editor'
 import { ReconcileMark } from '@/components/transaction-view'
 import { Button, Tag } from '@/components/ui'
 import { forDisplay, isBusinessType, isSecurityType, typeInfo } from '@/lib/accounts'
-import { isIsoDate, showDate } from '@/lib/dates'
+import { isIsoDate } from '@/lib/dates'
 import { useIsPhone } from '@/lib/hooks'
 import { absolute, sign } from '@/lib/money'
 import { useAccounts, useMe, useRegister } from '@/lib/queries'
@@ -91,7 +92,7 @@ function Register({ account }: { account: Account }) {
     held?.split === r.split_id ? <TransactionEditor key={r.split_id} transaction={r.transaction} onSaved={close} onDeleted={close} onCancel={close} /> : null
 
   const columns = [
-    { key: 'date', header: 'Date', className: 'whitespace-nowrap', cell: (r: RegisterRow) => <span className="figures">{showDate(r.transaction.date)}</span> },
+    { key: 'date', header: 'Date', className: 'whitespace-nowrap', cell: (r: RegisterRow) => <DateText date={r.transaction.date} /> },
     { key: 'num', header: 'No.', cell: (r: RegisterRow) => <span className="figures">{r.transaction.num}</span> },
     { key: 'description', header: 'Description', className: 'w-[34%]', cell: description },
     { key: 'transfer', header: 'Other account', className: 'w-[26%]', cell: (r: RegisterRow) => r.transfer_label },
@@ -134,25 +135,25 @@ function Register({ account }: { account: Account }) {
       }
       actions={
         <>
-          <DateInput aria-label="From date" title="From date" className="w-[8.75rem]" value={from} onChange={setFrom} />
-          <span className="text-ink-soft">to</span>
-          <DateInput aria-label="To date" title="To date" className="w-[8.75rem]" value={to} onChange={setTo} />
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <DateInput aria-label="From date" title="From date" className="sm:w-[8.75rem]" value={from} onChange={setFrom} />
+            <span className="text-ink-soft">to</span>
+            <DateInput aria-label="To date" title="To date" className="sm:w-[8.75rem]" value={to} onChange={setTo} />
+          </div>
           <Button asChild>
             <Link to="/search" search={{ account_id: account.id }}>
-              Search in account
+              Search this account
             </Link>
           </Button>
           {canEdit && <Button onClick={() => setEditing(true)}>Edit account</Button>}
+          {isPhone && quick && adding === null && (
+            <Button variant="primary" className="w-full" onClick={() => setAdding('quick')}>
+              Add transaction
+            </Button>
+          )}
         </>
       }
     >
-      {isPhone && quick && adding === null && (
-        <div className="px-4 pb-3">
-          <Button variant="primary" onClick={() => setAdding('quick')}>
-            Add transaction
-          </Button>
-        </div>
-      )}
       {adding === 'quick' && isPhone && (
         <Sheet className="mb-4">
           <EntryForm account={account} recent={query.items} onSplit={setAdding} />
@@ -192,8 +193,8 @@ function Register({ account }: { account: Account }) {
                     <span className="text-right">
                       <Money value={forDisplay(r.amount, account.type)} currency={account.currency} className="font-medium" /> {mark(r)}
                     </span>
-                    <span className="min-w-0 truncate text-sm text-ink-soft">
-                      <span className="figures">{showDate(r.transaction.date)}</span> {r.transfer_label}
+                    <span className="flex min-w-0 gap-2.5 text-sm text-ink-soft">
+                      <DateText date={r.transaction.date} /> <span className="truncate">{r.transfer_label}</span>
                     </span>
                     <span className="text-right text-sm text-ink-soft">{balance(r)}</span>
                   </div>

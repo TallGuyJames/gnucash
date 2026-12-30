@@ -13,6 +13,8 @@ export function whatHappened(op: string): string {
   return VERBS[action] ? `${VERBS[action]} ${one}` : `${one[0]?.toUpperCase() ?? ''}${one.slice(1)}: ${action.replace(/_/g, ' ')}`
 }
 
+const LABELS: Record<string, string> = { splits: 'Lines', num: 'Number', at: 'Time', op: 'Action' }
+
 type Fields = Record<string, unknown>
 const fieldsOf = (value: unknown): Fields => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Fields) : {})
 
@@ -33,7 +35,7 @@ const line = (s: Split): string => {
 
 function show(key: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return ''
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  if (typeof value === 'boolean') return value ? 'Yes' : ''
   if (key === 'splits' && Array.isArray(value)) return (value as Split[]).map(line).join('\n')
   return typeof value === 'object' ? JSON.stringify(value, null, 1) : `${value as string | number}`
 }
@@ -47,7 +49,7 @@ export function changes(entry: AuditEntry): Change[] {
   const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !SKIP.has(k))
   return keys
     .map((key) => ({
-      label: key === 'splits' ? 'Lines' : `${key[0]?.toUpperCase() ?? ''}${key.slice(1).replace(/_/g, ' ')}`,
+      label: LABELS[key] ?? `${key[0]?.toUpperCase() ?? ''}${key.slice(1).replace(/_/g, ' ')}`,
       before: show(key, before[key]),
       after: show(key, after[key]),
     }))

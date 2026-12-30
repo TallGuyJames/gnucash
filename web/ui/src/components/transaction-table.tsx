@@ -1,11 +1,11 @@
 import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
-import { showDate } from '@/lib/dates'
 import { add, sign } from '@/lib/money'
 import { useMe } from '@/lib/queries'
 import type { Split, Transaction } from '@/lib/types'
 import { DataTable } from './data-table'
+import { DateText } from './date-text'
 import { Money } from './money'
 import { Tag } from './ui'
 
@@ -64,7 +64,7 @@ export function TransactionTable({
       onRowClick={onOpen}
       expanded={expanded}
       columns={[
-        { key: 'date', header: 'Date', className: 'whitespace-nowrap', cell: (t) => <span className="figures">{showDate(t.date)}</span> },
+        { key: 'date', header: 'Date', className: 'whitespace-nowrap', cell: (t) => <DateText date={t.date} /> },
         { key: 'description', header: 'Description', className: 'w-[36%]', cell: description },
         { key: 'from', header: 'From', className: 'w-[24%]', cell: (t) => side(t, -1) },
         { key: 'to', header: 'To', className: 'w-[24%]', cell: (t) => side(t, 1) },
@@ -74,8 +74,8 @@ export function TransactionTable({
         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3">
           <span className="min-w-0">{description(t)}</span>
           <span className="text-right font-medium">{amount(t)}</span>
-          <span className="col-span-2 truncate text-sm text-ink-soft">
-            <span className="figures">{showDate(t.date)}</span> {side(t, 1)}
+          <span className="col-span-2 flex gap-2.5 text-sm text-ink-soft">
+            <DateText date={t.date} /> <span className="truncate">{side(t, 1)}</span>
           </span>
         </div>
       )}

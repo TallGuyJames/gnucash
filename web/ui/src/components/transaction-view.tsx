@@ -1,13 +1,13 @@
 import { Check } from 'lucide-react'
 
-import { showDate } from '@/lib/dates'
 import { debitCredit } from '@/lib/splits'
 import { useAccounts } from '@/lib/queries'
 import type { Reconcile, Transaction } from '@/lib/types'
+import { DateText } from './date-text'
 import { Money } from './money'
 import { Tag } from './ui'
 
-const STATE: Partial<Record<Reconcile, string>> = { c: 'Cleared', y: 'Reconciled', f: 'Frozen', v: 'Void' }
+const STATE: Partial<Record<Reconcile, string>> = { c: 'Cleared', y: 'Reconciled', f: 'Frozen' }
 
 export function ReconcileMark({ state }: { state: Reconcile }) {
   const label = STATE[state]
@@ -27,7 +27,7 @@ export function TransactionView({ transaction: t }: { transaction: Transaction }
   return (
     <div className="space-y-2">
       <p className="flex flex-wrap items-baseline gap-x-4">
-        <span className="figures">{showDate(t.date)}</span>
+        <DateText date={t.date} />
         {t.num && <span className="figures">{t.num}</span>}
         <span className="font-medium">{t.description || 'No description'}</span>
         {t.void && <Tag tone="caution">Void: {t.void_reason || 'no reason given'}</Tag>}

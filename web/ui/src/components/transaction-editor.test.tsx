@@ -117,7 +117,7 @@ describe('someone else saved first', () => {
 
   async function clash() {
     const app = renderApp(register, {
-      replies: { [`PUT ${URL}`]: ({ body }: { body: { version: string } }) => (body.version === 'v2' ? PAPER : stale), [`GET ${URL}`]: theirs },
+      replies: { [`PATCH ${URL}`]: ({ body }: { body: { version: string } }) => (body.version === 'v2' ? PAPER : stale), [`GET ${URL}`]: theirs },
     })
     await openPaper(app)
     await put(app, 'Description', 'Paper, my words')
@@ -168,7 +168,7 @@ describe('reconciled, void and delete', () => {
   it('warns at once, asks when the engine objects, and only then confirms', async () => {
     const refusal = new Refuse(409, 'conflict', 'This changes a reconciled split.', 'confirm_reconciled')
     const app = renderApp(register, {
-      replies: { ...list(reconciled), [`PUT ${URL}`]: ({ body }: { body: Record<string, unknown> }) => (body.confirm_reconciled ? reconciled : refusal) },
+      replies: { ...list(reconciled), [`PATCH ${URL}`]: ({ body }: { body: Record<string, unknown> }) => (body.confirm_reconciled ? reconciled : refusal) },
     })
     await openPaper(app)
     expect(screen.getByText(/has been reconciled against a statement/)).toBeInTheDocument()

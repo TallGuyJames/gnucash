@@ -47,6 +47,9 @@ const withSpare = (lines: Line[]): Line[] => (lines.length && isBlank(lines[line
 
 const needsConfirming = (error: unknown) => error instanceof ApiError && error.field === 'confirm_reconciled'
 
+// The headings say this on a wide screen, so there it would only be noise.
+const HINT = 'md:placeholder:text-transparent'
+
 const NO_PROBLEMS: Problems = { lines: {} }
 const comparable = (d: Draft) => JSON.stringify({ ...d, lines: d.lines.filter((l) => !isBlank(l)).map(({ key: _key, ...l }) => l) })
 
@@ -141,10 +144,13 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
     ({ confirmed }: { confirmed: boolean }) => {
       const { body } = finish(draft, byId)
       if (!body) throw new Error('Check the marked fields.')
-      const flags = confirmed ? { confirm_reconciled: true } : {}
-      return base
-        ? api<Transaction>('PUT', `/transactions/${base.id}`, { body: { ...body, ...flags, version: base.version } })
-        : api<Transaction>('POST', '/transactions', { body: { ...body, request_id: requestId.idFor(body) } })
+      if (base) {
+        // The currency of an existing transaction is fixed, so it is not sent.
+        const { currency: _currency, ...fields } = body
+        const change = { ...fields, version: base.version, ...(confirmed ? { confirm_reconciled: true } : {}) }
+        return api<Transaction>('PATCH', `/transactions/${base.id}`, { body: change })
+      }
+      return api<Transaction>('POST', '/transactions', { body: { ...body, request_id: requestId.idFor(body) } })
     },
     {
       onSuccess: () => {
@@ -256,7 +262,7 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
               const n = i + 1
               return (
                 <div key={line.key} className="border-t border-rule pt-3 md:border-0 md:pt-0">
-                  <div className={cn('grid grid-cols-2 items-center gap-2', cols)}>
+                  <div className={cn('grid grid-cols-[1fr_1fr_auto] items-center gap-2', cols)}>
                     <AccountPicker
                       className="col-span-2 md:col-span-1"
                       aria-label={`Account, line ${n}`}
@@ -265,13 +271,14 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
                       onChange={(account_id) => setLine(line.key, { account_id })}
                     />
                     <Input
-                      className="col-span-2 md:col-span-1"
+                      className={cn('col-span-3 md:col-span-1', HINT)}
                       aria-label={`Memo, line ${n}`}
                       placeholder="Memo"
                       value={line.memo}
                       onChange={(e) => setLine(line.key, { memo: e.target.value })}
                     />
                     <MoneyInput
+                      className={HINT}
                       aria-label={`Debit, line ${n}`}
                       placeholder="Debit"
                       aria-invalid={wrong?.value ? true : undefined}
@@ -280,6 +287,7 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
                       onChange={(debit) => setLine(line.key, debit ? { debit, credit: '' } : { debit })}
                     />
                     <MoneyInput
+                      className={cn('col-span-2 md:col-span-1', HINT)}
                       aria-label={`Credit, line ${n}`}
                       placeholder="Credit"
                       aria-invalid={wrong?.value ? true : undefined}
@@ -290,6 +298,7 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
                     {foreign &&
                       (isForeign ? (
                         <MoneyInput
+                          className="col-span-3 md:col-span-1"
                           aria-label={`Amount in ${unitName(account.currency)}, line ${n}`}
                           placeholder={unitName(account.currency)}
                           aria-invalid={wrong?.amount ? true : undefined}
@@ -304,7 +313,7 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
                       <Button
                         variant="quiet"
                         size="icon"
-                        className="justify-self-end"
+                        className="col-start-3 row-start-1 justify-self-end md:col-start-auto md:row-start-auto"
                         aria-label={`Remove line ${n}`}
                         onClick={() => setDraft((d) => ({ ...d, lines: withSpare(d.lines.filter((l) => l.key !== line.key)) }))}
                       >

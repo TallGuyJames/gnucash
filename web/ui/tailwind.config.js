@@ -29,7 +29,7 @@ export default {
         caution: { DEFAULT: c('caution'), soft: c('caution-soft') },
         danger: { DEFAULT: c('danger'), ink: c('danger-ink') },
         accent: { DEFAULT: 'var(--accent)', ink: 'var(--accent-ink)' },
-        spine: { DEFAULT: 'var(--spine)', ink: 'var(--spine-ink)' },
+        spine: { DEFAULT: 'var(--spine)', ink: 'var(--spine-ink)', hover: 'var(--spine-hover)', active: 'var(--spine-active)' },
       },
       borderRadius: { DEFAULT: '3px', lg: '6px' },
     },

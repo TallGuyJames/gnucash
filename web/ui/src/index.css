@@ -30,6 +30,8 @@
     --accent-ink: #ffffff;
     --spine: var(--accent);
     --spine-ink: var(--accent-ink);
+    --spine-hover: color-mix(in srgb, var(--spine-ink) 10%, transparent);
+    --spine-active: color-mix(in srgb, var(--spine-ink) 20%, transparent);
   }
 
   :root[data-theme='dark'] {
@@ -77,7 +79,8 @@
     outline-offset: 1px;
   }
 
-  ::placeholder {
+  input::placeholder,
+  textarea::placeholder {
     color: rgb(var(--ink-soft));
     opacity: 1;
   }

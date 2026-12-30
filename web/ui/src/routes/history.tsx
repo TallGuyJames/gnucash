@@ -125,6 +125,8 @@ function HistoryLog() {
 
 function Detail({ entry, onClose }: { entry: AuditEntry; onClose: () => void }) {
   const rows = changes(entry)
+  // A new record has no before, and a deleted one no after.
+  const both = entry.before !== null && entry.after !== null
   return (
     <div className="space-y-2 px-4 py-3">
       {entry.outcome === 'unknown' && (
@@ -138,16 +140,22 @@ function Detail({ entry, onClose }: { entry: AuditEntry; onClose: () => void }) 
           <thead>
             <tr className="text-left text-sm">
               <th className="w-28 py-1 pr-3 font-medium">Field</th>
-              <th className="py-1 pr-3 font-medium">Before</th>
-              <th className="py-1 font-medium">After</th>
+              {both ? (
+                <>
+                  <th className="py-1 pr-3 font-medium">Before</th>
+                  <th className="py-1 font-medium">After</th>
+                </>
+              ) : (
+                <th className="py-1 font-medium">Value</th>
+              )}
             </tr>
           </thead>
           <tbody>
             {rows.map((c) => (
               <tr key={c.label} className="border-t border-rule align-top">
                 <td className="py-1 pr-3 text-ink-soft">{c.label}</td>
-                <td className="figures break-words py-1 pr-3 [white-space:pre-line]">{c.before}</td>
-                <td className="figures break-words py-1 [white-space:pre-line]">{c.after}</td>
+                {both && <td className="figures break-words py-1 pr-3 [white-space:pre-line]">{c.before}</td>}
+                <td className="figures break-words py-1 [white-space:pre-line]">{both ? c.after : c.after || c.before}</td>
               </tr>
             ))}
           </tbody>
