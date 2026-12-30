@@ -90,8 +90,8 @@ Shapes are in `web/ARCHITECTURE.md`; additions are listed below.
 | `setup.charts` | | list of `{id, title, short_description, description, accounts: [{full_name, type}]}` |
 | `setup.apply_chart` W | `chart, currency?` | list of Account |
 | `setup.opening_balances` W | `date, balances: [{account_id, amount}], request_id?` | list of Transaction |
-| `book.settings` | | `{company: {name, address, contact, phone, fax, email, website, tax_id}, fiscal_year_start, closed_through, default_printed_note, version}` |
-| `book.update_settings` W | `version, company?, fiscal_year_start?, closed_through?, default_printed_note?` | as `book.settings` |
+| `book.settings` | | `{company: {name, address, contact, phone, fax, email, website, tax_id}, fiscal_year_start, default_printed_note, closed_through, version}` |
+| `book.update_settings` W | `version, company?, fiscal_year_start?, default_printed_note?, closed_through?` | as `book.settings` |
 
 Customers and vendors take the same operations, and so do invoices and bills:
 
