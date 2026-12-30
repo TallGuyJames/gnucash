@@ -119,7 +119,8 @@ export function PaymentForm({
     const wrong: Record<string, string> = {}
     const badDate = dateProblem(date)
     if (badDate) wrong.date = badDate
-    if (total === null || sign(total) <= 0) wrong.amount = 'Enter an amount above zero.'
+    if (total === null && amount.trim()) wrong.amount = `Enter the amount like 1,250.00, in ${owner.currency}.`
+    else if (total === null || sign(total) <= 0) wrong.amount = 'Enter an amount above zero.'
     if (!accountId) wrong.account_id = 'Choose the account the money moved through.'
     if (foreign && !(parseInput(moved, other) && sign(parseInput(moved, other)!) > 0)) wrong.transfer_amount = `Enter the amount in ${unitName(other)}.`
     const documents: { id: string; amount: string }[] = []
@@ -131,7 +132,7 @@ export function PaymentForm({
       else if (compare(share, r.balance) > 0) wrong[r.id] = 'This is more than what is left.'
       else if (sign(share) > 0) documents.push({ id: r.id, amount: share })
     }
-    if (left && sign(left) < 0) wrong.amount = 'The rows below add up to more than this.'
+    if (!wrong.amount && left && sign(left) < 0) wrong.amount = 'The rows below add up to more than this.'
     if (refund && documents.length && left && sign(left) !== 0) wrong.amount = 'This must equal the credit notes chosen below.'
     setProblems(wrong)
     if (Object.keys(wrong).length) return

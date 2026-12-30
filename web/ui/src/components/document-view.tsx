@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { printedLabel, short, sideOf } from '@/lib/business'
-import type { BusinessDocument } from '@/lib/business-types'
+import type { BusinessDocument, DocumentLine } from '@/lib/business-types'
 import { format, isZero } from '@/lib/money'
 import { DocumentLink, OwnerLink, PaymentLink } from './business-links'
 import { DateText } from './date-text'
@@ -41,6 +41,7 @@ export function Totals({ document: d }: { document: BusinessDocument }) {
 /** A document that cannot be edited: posted, seen by a viewer, or somebody else's version. */
 export function DocumentView({ document: d }: { document: BusinessDocument }) {
   const side = sideOf(d.kind)
+  const discount = (l: DocumentLine) => (l.discount_type === 'percent' ? `${short(l.discount!)}%` : <Money value={l.discount} currency={d.currency} />)
   const discounts = d.lines.some((l) => l.discount && !isZero(l.discount))
   return (
     <div className="space-y-5 px-4 py-4">
@@ -84,6 +85,8 @@ export function DocumentView({ document: d }: { document: BusinessDocument }) {
                 <span className="figures block text-sm text-ink-soft sm:hidden">
                   {format(short(l.quantity), 'JPY')} at <Money value={l.price} currency={d.currency} />
                 </span>
+                {/* Its column is hidden here, and without it the amount looks wrong. */}
+                {l.discount && !isZero(l.discount) && <span className="figures block text-sm text-ink-soft md:hidden">Discount {discount(l)}</span>}
               </td>
               <td className="hidden py-1.5 pr-3 md:table-cell">{l.account_name}</td>
               <td className="hidden py-1.5 figures pr-3 text-right sm:table-cell">
@@ -94,11 +97,7 @@ export function DocumentView({ document: d }: { document: BusinessDocument }) {
               </td>
               {discounts && (
                 <td className="hidden py-1.5 pr-3 text-right md:table-cell">
-                  {l.discount && !isZero(l.discount) && (
-                    <>
-                      {l.discount_type === 'percent' ? `${short(l.discount)}%` : <Money value={l.discount} currency={d.currency} />}
-                    </>
-                  )}
+                  {l.discount && !isZero(l.discount) && discount(l)}
                 </td>
               )}
               <td className="hidden py-1.5 pr-3 md:table-cell">

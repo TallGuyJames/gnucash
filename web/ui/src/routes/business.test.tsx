@@ -323,10 +323,64 @@ it('does not turn a payment into credit unseen when somebody else paid the invoi
   await waitFor(() => expect(writes()[0]?.body).toMatchObject({ amount: '100.00', documents: [] }))
 })
 
+it('closes the question when the answer was lost but the invoice was posted', async () => {
+  const { user, replies } = editor('/invoices/i1')
+  replies['POST /invoices/i1/post'] = () => {
+    replies['GET /invoices/i1'] = POSTED
+    return LOST
+  }
+  await screen.findByLabelText('Description, line 2')
+  await user.click(screen.getByRole('button', { name: 'Post' }))
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Post' }))
+  expect(await screen.findByRole('link', { name: 'Receive payment' })).toBeVisible()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('names the discount under a line, for screens too narrow for its column', async () => {
+  editor('/invoices/i1', { 'GET /invoices/i1': POSTED })
+  expect((await screen.findByText('Menus')).closest('td')).toHaveTextContent('10 at 12.50Discount 10%')
+})
+
 it('keeps what the customer reads apart from what is only for us', async () => {
   const { user, writes } = editor('/invoices/i1', { 'PATCH /invoices/i1': { ...DRAFT, printed_note: 'Pay within 30 days', notes: 'Slow payer' } })
   await user.type(await screen.findByLabelText('Printed on the invoice'), 'Pay within 30 days')
   await user.type(screen.getByLabelText('Internal, never printed'), 'Slow payer')
   await user.click(screen.getByRole('button', { name: 'Save draft' }))
   await waitFor(() => expect(writes()[0]?.body).toMatchObject({ printed_note: 'Pay within 30 days', notes: 'Slow payer' }))
+})
+
+it('says how to type an amount it cannot read, instead of asking for one', async () => {
+  const { user, writes, unmount } = editor('/invoices/new?owner=c1')
+  await user.click(await screen.findByLabelText('Description, line 1'))
+  await user.keyboard('Menus{Tab}sales{Tab}{Tab}12,50{Tab}')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  expect(await screen.findByText('Enter the price like 1,250.00, in USD.')).toBeVisible()
+  expect(writes()).toHaveLength(0)
+  unmount()
+  const paying = payment()
+  await paying.user.type(await screen.findByLabelText('Amount (USD)'), '\u20ac50')
+  await paying.user.click(screen.getByRole('button', { name: 'Save payment' }))
+  expect(await screen.findByText('Enter the amount like 1,250.00, in USD.')).toBeVisible()
+  expect(paying.writes()).toHaveLength(0)
+})
+
+it('refuses a price typed as a quantity, and a discount larger than its line', async () => {
+  const { user, writes } = editor('/invoices/new?owner=c1')
+  await user.click(await screen.findByLabelText('Description, line 1'))
+  await user.keyboard('Menus{Tab}sales{Tab}$3{Tab}10{Tab}99{Tab}')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  expect(await screen.findByText('Enter the quantity as a number, such as 2.5.')).toBeVisible()
+  await user.clear(screen.getByLabelText('Quantity, line 1'))
+  await user.type(screen.getByLabelText('Quantity, line 1'), '3')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  expect(await screen.findByText('The discount is more than the line itself.')).toBeVisible()
+  expect(writes()).toHaveLength(0)
+})
+
+it('says a negative payment must be above zero', async () => {
+  const { user, writes } = payment()
+  await user.type(await screen.findByLabelText('Amount (USD)'), '-20')
+  await user.click(screen.getByRole('button', { name: 'Save payment' }))
+  expect(await screen.findByText('Enter an amount above zero.')).toBeVisible()
+  expect(writes()).toHaveLength(0)
 })

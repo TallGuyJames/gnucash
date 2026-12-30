@@ -1,7 +1,7 @@
 import {
   QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient, type UseMutationOptions,
 } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 
 import { api, ApiError } from './api'
 import type {
@@ -98,20 +98,32 @@ export const useReports = () => useQuery({ queryKey: ['reports'], queryFn: () =>
 /**
  * Any write. One posting can move balances, registers, totals and the log, so every
  * query except the signed-in person is refreshed. A lost answer refreshes too: the
- * write may have landed.
+ * write may have landed. The same write again while it is still on its way is ignored:
+ * the second click of a double click would clash with the first.
  */
 export function useWrite<TResult, TInput>(
   run: (input: TInput) => Promise<TResult>,
   options: Omit<UseMutationOptions<TResult, Error, TInput>, 'mutationFn' | 'onSettled'> = {},
 ) {
   const client = useQueryClient()
-  return useMutation({
+  const sending = useRef(new Set<string>())
+  const write = useMutation({
     ...options,
     mutationFn: run,
-    onSettled: (_result, error) => {
+    onSettled: (_result, error, input) => {
+      sending.current.delete(JSON.stringify(input))
       if (!error || (error instanceof ApiError && error.unconfirmed)) {
         void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'me' })
       }
     },
   })
+  const { mutate } = write
+  const once = useCallback((input: TInput) => {
+    // The button is only disabled at the next render, which can be too late.
+    const key = JSON.stringify(input)
+    if (sending.current.has(key)) return
+    sending.current.add(key)
+    mutate(input)
+  }, [mutate])
+  return { ...write, mutate: once }
 }
