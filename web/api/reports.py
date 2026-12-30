@@ -14,6 +14,7 @@ from urllib.parse import quote
 from web.reports import ReportError, run_report
 
 from .errors import ApiError
+from .pdf import to_pdf
 from .turns import Turns
 
 log = logging.getLogger("gncweb.reports")
@@ -40,9 +41,16 @@ class Reports:
 
     async def run(self, email: str, report: str, options: dict) -> str:
         """Run a report. Returns the id under which `page` finds it."""
+        return self._keep(email, (await self.html(report, options)).encode())
+
+    async def html(self, report: str, options: dict) -> str:
         async with self.turns.turn():
-            html = await self._run(report, options)
-        return self._keep(email, html.encode())
+            return await self._run(report, options)
+
+    async def pdf(self, html: str) -> bytes:
+        """Making a PDF needs much memory too, so it waits for its turn like a report."""
+        async with self.turns.turn():
+            return await to_pdf(html)
 
     async def _run(self, report, options) -> str:
         with tempfile.TemporaryDirectory(prefix="gncweb-snapshot-") as folder:

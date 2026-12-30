@@ -176,7 +176,7 @@ class Database:
         ).fetchone()
         return {"digest": row["digest"], "result": load(row["result"])} if row else None
 
-    def begin_write(self, email, op, object_id, before, request_id, digest, request) -> int:
+    def begin_write(self, email, op, object_id, before, request_id, digest, request=None) -> int:
         """`request` stays in the audit row for as long as nobody knows whether it was saved."""
         with self.transaction():
             if request_id:

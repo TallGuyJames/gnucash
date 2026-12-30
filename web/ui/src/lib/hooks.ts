@@ -12,7 +12,8 @@ export function useMediaQuery(query: string): boolean {
   )
 }
 
-export const useIsPhone = () => useMediaQuery('(max-width: 767px)')
+/** Phones and tablets: too narrow for tables. The same width as `md:` in tailwind.config.js. */
+export const useIsPhone = () => useMediaQuery('(max-width: 1119px)')
 
 export function useDebounced<T>(value: T, ms = 250): T {
   const [settled, setSettled] = useState(value)
@@ -23,10 +24,25 @@ export function useDebounced<T>(value: T, ms = 250): T {
   return settled
 }
 
-/** Ask before typed work is lost, both inside the app and when the tab closes. */
-export function useUnsavedWarning(dirty: boolean) {
+const askToLeave = () => window.confirm('Leave without saving? What you typed here will be lost.')
+const unsaved = new Set<object>()
+
+/** Call before opening another record where an editor is already open. Asks only if something was typed. */
+export const mayCloseEditor = (): boolean => unsaved.size === 0 || askToLeave()
+
+/**
+ * Ask before typed work is lost, both inside the app and when the tab closes.
+ * `staysOpen`: other records can open on the same screen without closing this form.
+ */
+export function useUnsavedWarning(dirty: boolean, { staysOpen = false } = {}) {
+  useEffect(() => {
+    if (!dirty || staysOpen) return
+    const form = {}
+    unsaved.add(form)
+    return () => void unsaved.delete(form)
+  }, [dirty, staysOpen])
   useBlocker({
-    shouldBlockFn: () => dirty && !window.confirm('Leave without saving? What you typed here will be lost.'),
+    shouldBlockFn: () => dirty && !askToLeave(),
     enableBeforeUnload: dirty,
     disabled: !dirty,
   })

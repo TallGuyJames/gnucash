@@ -219,4 +219,18 @@ const char* gncweb_unsaved (QofBook* book)
     }, &search);
     return search.found;
 }
+
+/* Loading leaves every line of an invoice open for editing. A later change to it would then
+ * close only its own edit, never save, and report nothing. */
+void gncweb_loaded (QofBook* book)
+{
+    qof_object_foreach_type ([] (QofObject* type, gpointer book)
+    {
+        auto all = qof_book_get_collection (static_cast<QofBook*> (book), type->e_type);
+        qof_collection_foreach (all, [] (QofInstance* inst, gpointer)
+        {
+            qof_instance_reset_editlevel (inst);
+        }, nullptr);
+    }, book);
+}
 }

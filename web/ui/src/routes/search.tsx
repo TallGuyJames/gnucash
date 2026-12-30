@@ -13,6 +13,7 @@ import { TransactionTable } from '@/components/transaction-table'
 import { Button, Field, Input } from '@/components/ui'
 import { downloadUrl } from '@/lib/api'
 import { isIsoDate } from '@/lib/dates'
+import { mayCloseEditor } from '@/lib/hooks'
 import { parseInput } from '@/lib/money'
 import { useSearch } from '@/lib/queries'
 import type { Account, Transaction } from '@/lib/types'
@@ -62,7 +63,7 @@ function Search({ search }: { search: Filters }) {
       <form
         role="search"
         aria-label="Search the book"
-        className="grid grid-cols-2 items-end gap-3 px-4 pb-4 md:grid-cols-[minmax(12rem,2fr)_minmax(12rem,2fr)_9.5rem_9.5rem_7rem_7rem_auto] md:px-0"
+        className="grid grid-cols-2 items-end gap-3 px-4 pb-4 md:grid-cols-4 md:px-0 xl:grid-cols-[minmax(9rem,2fr)_minmax(9rem,2fr)_9.5rem_9.5rem_7rem_7rem_auto]"
         onSubmit={(e) => {
           e.preventDefault()
           const next = filters.parse(Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v?.trim() || undefined])))
@@ -105,7 +106,7 @@ function Search({ search }: { search: Filters }) {
               <TransactionTable
                 label="Search results, newest first"
                 rows={rows}
-                onOpen={(t) => setHeld((h) => (h?.id === t.id ? h : { id: t.id, rows }))}
+                onOpen={(t) => held?.id !== t.id && (!held || mayCloseEditor()) && setHeld({ id: t.id, rows })}
                 expanded={(t) => (held?.id === t.id ? <TransactionEditor transaction={t} onSaved={close} onDeleted={close} onCancel={close} /> : null)}
               />
               {!held && <ShowMore query={results} />}
