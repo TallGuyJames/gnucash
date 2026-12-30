@@ -86,3 +86,14 @@ replaced by a stub in `vite.config.ts`. Show a report with
 
 `renderApp(path, { role, replies })` in `src/test/app.tsx` runs the whole app against a pretend
 server and records every call.
+
+## Reports, setup and settings
+
+- The report form is built from `GET /reports`, so a new report or option needs no change here. A new option *type* needs a
+  case in `components/report-options.tsx`. Customer, vendor, invoice and budget choices come from `/customers`, `/vendors`,
+  `/invoices` and `/bills`, and `/budgets`. While a route answers 404 the form says there are none yet.
+- The options of the report on screen are in the address (`?with=`), so Back works and a report can be bookmarked.
+- The finished page is shown in an iframe with `sandbox="allow-same-origin allow-modals"`. Never add `allow-scripts`:
+  the two together undo the sandbox. A page the server no longer keeps is noticed because its answer is not HTML.
+- `/setup` opens by itself for an admin when the book has no accounts. Its company step and the settings screen share
+  `components/company-form.tsx`.

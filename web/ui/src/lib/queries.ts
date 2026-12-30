@@ -4,7 +4,9 @@ import {
 import { useMemo } from 'react'
 
 import { api, ApiError } from './api'
-import type { Account, AuditEntry, Dashboard, Me, Page, RegisterRow, Transaction, User } from './types'
+import type {
+  Account, AuditEntry, Book, BookSettings, Chart, Currency, Dashboard, Me, Page, RegisterRow, Report, Transaction, User,
+} from './types'
 
 export const createQueryClient = () =>
   new QueryClient({
@@ -84,6 +86,14 @@ export const useDashboard = () =>
 export const useUsers = () => useQuery({ queryKey: ['users'], queryFn: () => fetchAll<User>('/users') })
 export const useAudit = (filters: Range & { email?: string; op?: string; object_id?: string }) =>
   usePaged<AuditEntry>(['audit'], '/audit', { ...filters, limit: '100' })
+
+export const useBook = () => useQuery({ queryKey: ['book'], queryFn: () => api<Book>('GET', '/book') })
+export const useCurrencies = () =>
+  useQuery({ queryKey: ['currencies'], queryFn: () => fetchAll<Currency>('/currencies'), staleTime: Infinity })
+export const fetchSettings = () => api<BookSettings>('GET', '/settings')
+export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: fetchSettings })
+export const useCharts = () => useQuery({ queryKey: ['charts'], queryFn: () => fetchAll<Chart>('/setup/charts'), staleTime: Infinity })
+export const useReports = () => useQuery({ queryKey: ['reports'], queryFn: () => fetchAll<Report>('/reports'), staleTime: 300_000 })
 
 /**
  * Any write. One posting can move balances, registers, totals and the log, so every

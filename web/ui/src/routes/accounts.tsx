@@ -28,6 +28,7 @@ const INDENT = ['pl-6', 'pl-12', 'pl-[4.5rem]', 'pl-24', 'pl-[7.5rem]', 'pl-36',
 function Accounts() {
   const accounts = useAccounts()
   const canEdit = useCan('editor')
+  const isAdmin = useCan('admin')
   const main = useMe().data?.currency ?? undefined
   const [showHidden, setShowHidden] = useState(false)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
@@ -129,7 +130,16 @@ function Accounts() {
         <QueryState query={accounts}>
           {(list) =>
             list.length === 0 ? (
-              <Empty title="This book has no accounts yet">
+              <Empty
+                title="This book has no accounts yet"
+                action={
+                  isAdmin && (
+                    <Button asChild variant="primary">
+                      <Link to="/setup">Set up this book</Link>
+                    </Button>
+                  )
+                }
+              >
                 Start with the accounts you use most: your bank account, sales, and a few kinds of expense.
               </Empty>
             ) : (
