@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 
 import { Modal } from '@/components/dialog'
 import { DateText } from '@/components/date-text'
-import { Money } from '@/components/money'
+import { Money, NamedMoney } from '@/components/money'
 import { Notice } from '@/components/states'
 import { Button } from '@/components/ui'
 import { api, ApiError, messageOf } from '@/lib/api'
@@ -169,7 +169,7 @@ export function ImportConfirm({ draft, account, confirm, onClose }: { draft: Imp
         ))}
         {ending_balance && (
           <p className="text-ink-soft">
-            The bank gives a balance of <Money value={asOnStatement(ending_balance, account)} currency={account.currency} className="text-ink" />
+            The bank gives a balance of <NamedMoney value={asOnStatement(ending_balance, account)} currency={account.currency} className="text-ink" />
             {ending_date && <> on <DateText date={ending_date} /></>}. Reconcile afterwards to check it.
           </p>
         )}

@@ -6,7 +6,7 @@ import { rootRoute } from '@/app/root'
 import { DataTable } from '@/components/data-table'
 import { DateText } from '@/components/date-text'
 import { ConfirmDialog } from '@/components/dialog'
-import { Money } from '@/components/money'
+import { NamedMoney } from '@/components/money'
 import { Page, Sheet } from '@/components/page'
 import { ReconcileSheet } from '@/components/reconcile-sheet'
 import { StatementFields, useStatementForm } from '@/components/statement-form'
@@ -43,7 +43,7 @@ export const reconcileListRoute = createRoute({
         </span>
       ) : null
     }
-    const reconciled = (a: Account) => <Money value={asOnStatement(a.reconciled_balance, a)} currency={a.currency} />
+    const reconciled = (a: Account) => <NamedMoney value={asOnStatement(a.reconciled_balance, a)} currency={a.currency} />
     return (
       <Page title="Reconcile">
         <p className="max-w-prose px-4 pb-3 text-ink-soft md:px-0">
@@ -65,7 +65,7 @@ export const reconcileListRoute = createRoute({
                     { key: 'type', header: 'Type', cell: (a) => typeInfo(a.type).label },
                     { key: 'state', header: 'In progress', className: 'w-[32%]', cell: state },
                     { key: 'reconciled', header: 'Reconciled', align: 'right', cell: reconciled },
-                    { key: 'balance', header: 'Balance', align: 'right', cell: (a) => <Money value={asOnStatement(a.balance, a)} currency={a.currency} /> },
+                    { key: 'balance', header: 'Balance', align: 'right', cell: (a) => <NamedMoney value={asOnStatement(a.balance, a)} currency={a.currency} /> },
                   ]}
                   phone={(a) => (
                     <div className="space-y-0.5">
@@ -168,7 +168,7 @@ function StartForm({ account, last, balance, retry }: { account: Account; last: 
       <p>
         {last ? (
           <>
-            Last reconciled to <DateText date={last} /> at <Money value={asOnStatement(balance, account)} currency={account.currency} className="font-medium" />. The next statement should start from that balance.
+            Last reconciled to <DateText date={last} /> at <NamedMoney value={asOnStatement(balance, account)} currency={account.currency} className="font-medium" />. The next statement should start from that balance.
           </>
         ) : (
           'This account has not been reconciled before. Start with the oldest statement you want to check.'
@@ -213,7 +213,7 @@ function History({ account }: { account: Account }) {
     ) : null
   const date = (item: PastReconcile) => (item.statement_date ? <DateText date={item.statement_date} /> : 'No statement date')
   const who = (item: PastReconcile) => (item.by && item.at ? `${item.by}, ${showTime(item.at)}` : '')
-  const balance = (item: PastReconcile) => <Money value={asOnStatement(item.reconciled_balance, account)} currency={account.currency} />
+  const balance = (item: PastReconcile) => <NamedMoney value={asOnStatement(item.reconciled_balance, account)} currency={account.currency} />
 
   return (
     <section className="pt-8">
@@ -230,7 +230,7 @@ function History({ account }: { account: Account }) {
                 columns={[
                   { key: 'date', header: 'Statement date', cell: date },
                   { key: 'count', header: 'Transactions', align: 'right', cell: (i) => <span className="figures">{i.count.toLocaleString()}</span> },
-                  { key: 'change', header: 'Change', align: 'right', cell: (i) => <Money value={asOnStatement(i.change, account)} currency={account.currency} /> },
+                  { key: 'change', header: 'Change', align: 'right', cell: (i) => <NamedMoney value={asOnStatement(i.change, account)} currency={account.currency} /> },
                   { key: 'balance', header: 'Balance', align: 'right', cell: balance },
                   { key: 'who', header: 'Finished by', className: 'w-[40%] pl-8', cell: who },
                   { key: 'undo', header: <span className="sr-only">Undo</span>, align: 'right', cell: (i) => undo(i, version) },

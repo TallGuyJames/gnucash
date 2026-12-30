@@ -11,7 +11,7 @@ import { ConfirmDialog } from '@/components/dialog'
 import { ImportColumns } from '@/components/import-columns'
 import { ConfirmProblem, useConfirmImport, Working, type Confirm } from '@/components/import-confirm'
 import { ImportReview } from '@/components/import-review'
-import { Money } from '@/components/money'
+import { NamedMoney } from '@/components/money'
 import { Page, Sheet, ShowMore } from '@/components/page'
 import { Loading, Notice, QueryState } from '@/components/states'
 import { toast } from '@/components/toast'
@@ -302,7 +302,7 @@ function Done({ draft }: { draft: ImportDraft }) {
       </p>
       {account && ending_balance && (
         <p>
-          The bank gives a balance of <Money value={asOnStatement(ending_balance, account)} currency={account.currency} />
+          The bank gives a balance of <NamedMoney value={asOnStatement(ending_balance, account)} currency={account.currency} />
           {ending_date && <> on <DateText date={ending_date} /></>}.
         </p>
       )}

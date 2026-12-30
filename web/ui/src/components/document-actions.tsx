@@ -11,7 +11,7 @@ import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
 import { DateInput } from './date-input'
 import { DateText } from './date-text'
 import { FormDialog } from './dialog'
-import { Money } from './money'
+import { Money, NamedMoney } from './money'
 import { toast } from './toast'
 import { Checkbox, Field, Select } from './ui'
 
@@ -138,7 +138,7 @@ export function CreditDialog({ document: d, credits, onClose }: { document: Busi
                 </>
               }
             />
-            <Money value={c.available} currency={d.currency} />
+            <NamedMoney value={c.available} currency={d.currency} />
           </li>
         ))}
       </ul>
