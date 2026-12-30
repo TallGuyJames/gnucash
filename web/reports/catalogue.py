@@ -135,6 +135,10 @@ def _aging(who):
     )
 
 
+# GnuCash leaves out inactive customers and vendors, even when money is still owed.
+_AGING_FIXED = (("General", "Show all owners including inactive", "bool", True),)
+
+
 def _owner(kind):
     label = kind.capitalize()
     return (
@@ -247,11 +251,11 @@ REPORTS = {
     ),
     "receivable_aging": Report(
         "Receivable aging", "What customers owe, by how late it is.", "Customers and vendors",
-        "9cf76bed17f14401b8e3e22d0079cb98", _aging("customers"),
+        "9cf76bed17f14401b8e3e22d0079cb98", _aging("customers"), _AGING_FIXED,
     ),
     "payable_aging": Report(
         "Payable aging", "What you owe vendors, by how late it is.", "Customers and vendors",
-        "e57770f2dbca46619d6dac4ac5469b50", _aging("vendors"),
+        "e57770f2dbca46619d6dac4ac5469b50", _aging("vendors"), _AGING_FIXED,
     ),
     "customer_report": Report(
         "Customer statement", "Invoices, payments and balance for one customer.", "Customers and vendors",

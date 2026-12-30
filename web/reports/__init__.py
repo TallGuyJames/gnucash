@@ -21,7 +21,7 @@ from contextlib import closing
 from pathlib import Path
 
 from .catalogue import ReportError, build_request, catalogue
-from .sanitize import clean, encode
+from .sanitize import CHANGED, clean, encode
 
 __all__ = ["ReportError", "catalogue", "run_report"]
 
@@ -53,7 +53,7 @@ def _prepare(book_path, folder, request):
                     if kind.lower().startswith(("text", "varchar")) and (table, column) not in _KEEP:
                         db.execute(
                             f'UPDATE "{table}" SET "{column}" = html_safe("{column}") '
-                            f"""WHERE "{column}" GLOB '*[<>&"'']*'"""
+                            f'WHERE "{column}" GLOB ?', (f"*[{CHANGED}]*",)
                         )
             currency = db.execute(
                 "SELECT c.mnemonic FROM accounts a JOIN commodities c ON c.guid = a.commodity_guid "

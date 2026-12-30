@@ -30,18 +30,26 @@ PERIOD = {"start": "2025-01-01", "end": "2025-06-30"}
 DAY = {"date": "2025-06-30"}
 
 
-@pytest.fixture(scope="session")
-def book(tmp_path_factory):
-    folder = tmp_path_factory.mktemp("book")
+def make(script, folder):
     path, facts = folder / "book.gnucash", folder / "facts.json"
     env = reports._environment(folder)
     env["PYTHONPATH"] = str(next(Path(os.environ["GNCWEB_GNUCASH"]).glob("lib/python3*/site-packages")))
     subprocess.run(
-        [sys.executable, Path(__file__).with_name("make_book.py"), path, facts],
+        [sys.executable, Path(__file__).with_name(script), path, facts],
         env=env, check=True, capture_output=True, timeout=60,
     )
     path.chmod(0o444)
     return path, json.loads(facts.read_text())
+
+
+@pytest.fixture(scope="session")
+def book(tmp_path_factory):
+    return make("make_book.py", tmp_path_factory.mktemp("book"))
+
+
+@pytest.fixture(scope="session")
+def awkward(tmp_path_factory):
+    return make("make_awkward_book.py", tmp_path_factory.mktemp("awkward"))
 
 
 @pytest.fixture(scope="session")
@@ -169,6 +177,12 @@ def test_cleaner_drops_what_a_report_should_never_contain():
     body = page[page.index("<body>"):]
     assert body == "<body><p>a &amp; b &lt;i&gt;</p>link&lt;b&gt;&#x27;&quot;&amp;</body></html>\n"
     assert "url(" not in page and "color:red" in page and "T&lt;i&gt;" in page
+
+
+def test_encoding_is_undone_exactly():
+    text = "<a> & \"b\" 'c' &amp; ＜全角＞ ＆ ＂ ＇"
+    page = clean(f"<p>{encode(text)}</p>", "T")
+    assert unescape(re.search("<p>(.*)</p>", page)[1]) == text
 
 
 def test_option_text_is_never_code(run):
@@ -345,6 +359,91 @@ def test_investment_portfolio(run):
     html = run("investment_portfolio")
     # Basis, value, money in, money out, realized, unrealized, total gain.
     assert amounts(html, "Total")[:7] == [50000, 60000, 50000, 0, 0, 10000, 10000]
+
+
+# Awkward data: tax, credit note, part payments, two currencies, a void, a closed June year
+
+
+YEAR = {"start": "2024-07-01", "end": "2025-06-30"}
+
+
+@pytest.fixture
+def run_awkward(awkward):
+    return lambda report, options: asyncio.run(run_report(awkward[0], report, options))
+
+
+def dollars(held, *keys, rate=120):
+    """Cents, with the euro accounts at the year-end price of 1.20 unless told otherwise."""
+    return sum(held[key] * rate // 100 if key in ("euro", "travel") else held[key] for key in keys)
+
+
+def test_awkward_balance_sheet(run_awkward, awkward):
+    html = run_awkward("balance_sheet", DAY)
+    held = awkward[1]["balances"]["2025-06-30"]
+    owned = dollars(held, "checking", "euro", "receivable")
+    owed = -dollars(held, "payable", "tax")
+    assert amounts(html, "Total For Asset") == [owned]
+    assert amounts(html, "Total For Liability") == [owed]
+    assert amounts(html, "Total For Equity") == [owned - owed]
+    assert amounts(html, "Total For Liability and Equity") == [owned]
+
+
+def test_awkward_profit_ignores_closing_and_void(run_awkward, awkward):
+    html = run_awkward("income_statement", YEAR)
+    held = awkward[1]["before_closing"]["2025-06-30"]
+    income, spent = -held["sales"], dollars(held, "rent", "supplies", "travel")
+    assert income and spent
+    assert amounts(html, "Total For Income") == [income]
+    assert amounts(html, "Total For Expense") == [spent]
+    assert amounts(html, "Total For Net Income") == [income - spent]
+
+
+def test_awkward_trial_balance(run_awkward, awkward):
+    texts = cells(run_awkward("trial_balance", DAY | {"start": "2024-07-01"}))
+    held = awkward[1]["balances"]["2025-06-30"]
+    # This report values euros at their average cost, 1.05.
+    values = [dollars(held, key, rate=105) for key in held]
+    debits, credits = sum(v for v in values if v > 0), -sum(v for v in values if v < 0)
+    assert debits == credits
+    assert [cents(text) for text in texts[-2:]] == [debits, credits]
+
+
+def test_awkward_cash_flow(run_awkward, awkward):
+    start, end = (awkward[1]["balances"][day] for day in ("2024-06-30", "2025-06-30"))
+    # The euro ticket is valued at the price nearest its own date, 1.04.
+    moved = end["checking"] - start["checking"] + (end["euro"] - start["euro"]) * 104 // 100
+    assert amounts(run_awkward("cash_flow", YEAR), "Difference") == [moved]
+
+
+def test_awkward_aging(run_awkward, awkward):
+    held = awkward[1]["balances"]["2025-06-30"]
+    html = run_awkward("receivable_aging", DAY)
+    # Prepaid, current, 0-30, 31-60, 61-90, 91+ days late, total. Paid later still counts as owed.
+    assert amounts(html, "Early \"payer\"") == [-2500, 0, 0, 0, 0, 0, -2500]
+    assert amounts(html, "Oakley") == [0, 0, 5000, 0, 0, 0, 5000]
+    assert amounts(html, "Smith Brothers") == [0, 7000, 0, 0, 0, 0, 7000]
+    assert amounts(html, "O'Brien") == [0, 0, 0, 0, 0, 10000, 10000]
+    assert amounts(html, "Total")[-1] == held["receivable"]
+    bills = run_awkward("payable_aging", DAY)
+    assert amounts(bills, "Paper <Supply> \"Co\"") == [0, 0, 0, 0, 9900, 0, 9900]
+    assert amounts(bills, "Total") == [0, 3000, 0, 0, 9900, 0, -held["payable"]]
+
+
+def test_aging_includes_an_inactive_customer_who_still_owes(run_awkward):
+    assert amounts(run_awkward("receivable_aging", DAY), "Gone away") == [0, 0, 0, 0, 0, 4000, 4000]
+
+
+def test_punctuation_does_not_change_the_order(run_awkward):
+    names = ["Early \"payer\"", "Gone away", "O'Brien", "Oakley", "Smith & Sons", "Smith Brothers"]
+    texts = cells(run_awkward("receivable_aging", DAY))
+    assert [text for text in texts if text in names] == names
+
+
+def test_awkward_names_are_shown_as_typed(run_awkward, awkward):
+    names = awkward[1]["names"]
+    texts = cells(run_awkward("trial_balance", DAY)) + cells(run_awkward("income_statement", YEAR))
+    for key in ("euro", "tax", "retained", "sales", "rent", "supplies", "travel"):
+        assert names[key] in texts, key
 
 
 # Requests
