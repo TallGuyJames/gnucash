@@ -4,7 +4,8 @@ import datetime
 from . import native, planning
 from .book import commodity_name
 from .errors import EngineFault, OpError, conflict, invalid, not_found
-from .ops_transactions import (_pick_currency, _read_lines, serialize as show_transaction,
+from .ops_transactions import (_pick_currency, _read_lines, check_open, closed_through,
+                               serialize as show_transaction,
                                sort_accounts)
 from .registry import op
 from .values import (UNSET, check_version, content_version, format_amount, parse_bool,
@@ -492,6 +493,8 @@ def process(book, *, items, today=None):
         day = parse_date(item["date"], f"{field}.date")
         if day > today + datetime.timedelta(days=DAYS_AHEAD):
             raise invalid("That date is too far ahead.", f"{field}.date")
+        if item["action"] == "post":
+            check_open(book, day, f"{field}.date")
         days = chosen.setdefault(item["scheduled_id"], {})
         if planning.day_number(day) in days:
             raise invalid("The same date is listed twice.", field)
@@ -546,9 +549,14 @@ def run_automatic(book, *, today=None):
         shown = _serialize(book, planning.read_scheduled(book, sx))
         if not shown["auto_create"]:
             continue
-        if shown["problem"]:
+        problem = shown["problem"]
+        first, closed = datetime.date.fromordinal(days[0][0]), closed_through(book)
+        if not problem and closed and first <= closed:
+            problem = (f"It is due on {first}, but the book is closed through {closed}. "
+                       "Skip it, or open the period again.")
+        if problem:
             problems.append({"scheduled_id": shown["id"], "name": shown["name"],
-                             "problem": shown["problem"]})
+                             "problem": problem})
             continue
         result = _run(book, sx, days)
         if result is None:

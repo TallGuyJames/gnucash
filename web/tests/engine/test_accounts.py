@@ -1,10 +1,13 @@
+import ctypes
+
 import gnucash
 import pytest
 
 from web.engine import native
+from web.engine.book import Book
 from web.engine.errors import OpError
 
-from .conftest import everything, ids, purchase
+from .conftest import Direct, everything, ids, purchase
 
 
 def refused(call, error_code, op, error_field=None, /, **args):
@@ -166,3 +169,39 @@ def test_delete_refused_while_the_account_has_a_lot(call):
     lot = gnucash.GncLot(call.book.qof)
     gnucash.gnucash_core_c.xaccAccountInsertLot(call.book.account(made["id"]).instance, lot.instance)
     refused(call, "conflict", "accounts.delete", id=made["id"], version=made["version"])
+
+
+def test_delete_refused_while_a_scheduled_transaction_uses_it(sample):
+    """Built with the engine's own functions, so it needs no operation for scheduling."""
+    ptr, text = ctypes.c_void_p, ctypes.c_char_p
+
+    def engine(name, result, *args):
+        return native._declare(name, result, *args)
+    with Book.open(sample) as book:
+        used, unused = make(Direct(book), "Used"), make(Direct(book), "Unused")
+        qof = native.pointer(book.qof)
+        with book.atomic():
+            scheduled = engine("xaccSchedXactionMalloc", ptr, ptr)(qof)
+            engine("xaccSchedXactionSetName", None, ptr, text)(scheduled, b"Rent")
+            pattern = gnucash.Transaction(book.qof)
+            pattern.BeginEdit()
+            pattern.SetCurrency(book.currency("USD"))
+            split = gnucash.Split(book.qof)
+            split.SetParent(pattern)
+            template = ptr()
+            engine("qof_instance_get", None, ptr, text, ctypes.POINTER(ptr), ptr)(
+                scheduled, b"template-account", ctypes.byref(template), None)
+            engine("xaccSplitSetAccount", None, ptr, ptr)(native.pointer(split), template)
+            engine("qof_instance_set", None, ptr, text, ptr, ptr)(
+                native.pointer(split), b"sx-account",
+                engine("qof_instance_get_guid", ptr, ptr)(
+                    native.pointer(book.account(used["id"]))), None)
+            pattern.CommitEdit()
+            engine("gnc_sxes_add_sx", None, ptr, ptr)(
+                engine("gnc_book_get_schedxactions", ptr, ptr)(qof), scheduled)
+            engine("gnc_sx_begin_edit", None, ptr)(scheduled)
+            engine("gnc_sx_commit_edit", None, ptr)(scheduled)
+    with Book.open(sample) as book:  # read back from the file
+        call = Direct(book)
+        refused(call, "conflict", "accounts.delete", id=used["id"], version=used["version"])
+        call("accounts.delete", id=unused["id"], version=unused["version"])

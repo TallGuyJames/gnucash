@@ -1075,3 +1075,31 @@ def test_numbers_with_many_people_at_once(shop, start):
     assert client("invoices.create", owner_id=customer["id"])["number"] == "000061"
     client.stop()
     shop.book = Book.open(path)
+
+
+@pytest.mark.parametrize("kind", ["invoices", "bills"])
+def test_closed_period(shop, kind):
+    def close(date):
+        shop("book.update_settings", version=shop("book.settings")["version"],
+             closed_through=date)
+    owner = shop.customer() if kind == "invoices" else shop.vendor()
+    posted = shop.invoice(owner, "100", kind=kind)
+    paid = shop.invoice(owner, "100", kind=kind)
+    payment = shop.pay(owner, "100", paid, date="2026-01-31")
+    draft = shop.draft(owner, "50", kind=kind)
+    close("2026-01-31")
+    before = shop.balances()
+
+    refused("conflict", "date", shop.post, draft, date="2026-01-31")
+    refused("conflict", "date", shop.pay, owner, "100", posted, date="2026-01-31")
+    refused("conflict", None, shop, f"{kind}.unpost", id=posted["id"], version=posted["version"])
+    key = {"id": payment["id"], "version": payment["version"]}
+    refused("conflict", None, shop, "payments.delete", **key)
+    refused("conflict", None, shop, "payments.unapply", document_id=paid["id"], **key)
+    assert shop.balances() == before
+
+    # What is owed from the closed period can be paid after it.
+    shop.pay(owner, "100", posted, date="2026-02-01")
+    shop.post(draft, date="2026-02-01")
+    close(None)
+    shop("payments.delete", **key)

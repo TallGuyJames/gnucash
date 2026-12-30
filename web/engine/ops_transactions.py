@@ -12,6 +12,7 @@ from .registry import op
 from .values import (MAX_UNITS, UNSET, check_version, content_version, format_amount, parse_amount,
                      parse_bool, parse_date, parse_decimal, parse_limit, parse_text)
 
+CLOSED_THROUGH = "gncweb-closed-through"  # where the book keeps the date
 RECONCILED = ("y", "f")  # reconciled, or frozen into a closed period
 
 
@@ -189,6 +190,7 @@ def create(book, *, date, splits, description="", num="", notes="", currency=Non
     if guid and (existing := book.find_transaction(guid)):
         return serialize(existing)
     date = parse_date(date)
+    check_open(book, date)
     currency = _pick_currency(book, currency, splits)
     lines = _read_lines(book, splits, currency, {})
     texts = [parse_text(v, f) for v, f in
@@ -211,7 +213,32 @@ def create(book, *, date, splits, description="", num="", notes="", currency=Non
     return serialize(transaction)
 
 
-def _check_editable(transaction):
+def closed_through(book):
+    """The last closed day, or None: our own setting, or GnuCash's "Day Threshold for
+    Read-Only Transactions", which moves along with today. The later one counts."""
+    own = native.get_book_text(book.qof, CLOSED_THROUGH)
+    days = c.qof_book_get_num_days_autoreadonly(book.qof.instance)
+    ends = [datetime.date.fromisoformat(own)] if own else []
+    if days > 0:
+        ends.append(datetime.date.today() - datetime.timedelta(days + 1))
+    return max(ends, default=None)
+
+
+def check_open(book, date, field="date"):
+    """Refuse to enter anything on a day in a closed period."""
+    last = closed_through(book)
+    if last and date <= last:
+        raise conflict(f"The book is closed through {last}. Use a later date.", field)
+
+
+def check_not_closed(book, transaction):
+    """Refuse to change what is in a closed period."""
+    last = closed_through(book)
+    if last and transaction.GetDate().date() <= last:
+        raise conflict(f"This cannot be changed. The book is closed through {last}.")
+
+
+def _check_editable(book, transaction):
     if transaction.GetVoidStatus():
         raise conflict("This transaction is void. Restore it first.")
     if transaction.GetTxnType() in (c.TXN_TYPE_INVOICE, c.TXN_TYPE_PAYMENT,
@@ -219,8 +246,7 @@ def _check_editable(transaction):
         raise conflict("This belongs to an invoice, bill or payment. Change it there.")
     if transaction.GetReadOnly():
         raise conflict(f"This transaction cannot be changed: {transaction.GetReadOnly()}")
-    if transaction.IsReadonlyByPostedDate():
-        raise conflict("This transaction is older than the book allows to be changed.")
+    check_not_closed(book, transaction)
 
 
 def _confirm(confirm_reconciled, touched):
@@ -284,9 +310,10 @@ def update(book, *, id, version, date=UNSET, description=UNSET, num=UNSET, notes
     keep a split by its id, leave one out to remove it, omit the id to add one."""
     transaction = book.transaction(id)
     check_version(version, serialize(transaction)["version"])
-    _check_editable(transaction)
+    _check_editable(book, transaction)
     if date is not UNSET:
         date = parse_date(date)
+        check_open(book, date)
     texts = [v if v is UNSET else parse_text(v, f) for v, f in
              ((description, "description"), (num, "num"), (notes, "notes"))]
     lines, removed, touched = [], [], False
@@ -333,7 +360,7 @@ def update(book, *, id, version, date=UNSET, description=UNSET, num=UNSET, notes
 def delete(book, *, id, version, confirm_reconciled=False):
     transaction = book.transaction(id)
     check_version(version, serialize(transaction)["version"])
-    _check_editable(transaction)
+    _check_editable(book, transaction)
     _check_shares(transaction, deleting=True)
     _confirm(confirm_reconciled, _has_reconciled(transaction))
     transaction.Destroy()
@@ -344,7 +371,7 @@ def delete(book, *, id, version, confirm_reconciled=False):
 def void(book, *, id, version, reason, confirm_reconciled=False):
     transaction = book.transaction(id)
     check_version(version, serialize(transaction)["version"])
-    _check_editable(transaction)
+    _check_editable(book, transaction)
     _check_shares(transaction)
     reason = parse_text(reason, "reason", required=True)
     _confirm(confirm_reconciled, _has_reconciled(transaction))
@@ -360,6 +387,7 @@ def unvoid(book, *, id, version):
     check_version(version, serialize(transaction)["version"])
     if not transaction.GetVoidStatus():
         raise conflict("This transaction is not void.")
+    check_not_closed(book, transaction)
     transaction.Unvoid()
     sort_accounts(transaction)
     return serialize(transaction)
