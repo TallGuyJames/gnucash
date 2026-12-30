@@ -123,6 +123,22 @@ Guard* guard (GncSqlBackend* backend)
     return backend ? dynamic_cast<Guard*> (backend->*Reach::member) : nullptr;
 }
 
+/* Take the write lock now, waiting up to 2 seconds for another program to finish. Later would
+ * be too late: once the operation has read the book, SQLite refuses at once if anyone else has
+ * changed it since. The DELETE matches no row; asking is enough to get the lock. */
+bool begin_writing (GncSqlConnection* conn)
+{
+    auto run = [conn] (const char* sql)
+    {
+        return conn->execute_nonselect_statement (conn->create_statement_from_sql (sql)) >= 0
+            && conn->dberror () == 0;
+    };
+    if (!run ("PRAGMA busy_timeout = 2000") || !conn->begin_transaction ()) return false;
+    if (run ("DELETE FROM gnclock WHERE 0")) return true;
+    conn->rollback_transaction ();
+    return false;
+}
+
 void leave (GncSqlBackend* backend, Guard* conn)
 {
     if (--conn->depth) return;
@@ -140,8 +156,7 @@ bool gncweb_begin (QofBook* book)
     auto conn = guard (backend);
     if (!conn)
         backend->*Reach::member = conn = new Guard (backend, backend->*Reach::member);
-    ++conn->depth;
-    auto ok = conn->begin_transaction ();
+    auto ok = conn->depth++ ? conn->begin_transaction () : begin_writing (conn->real);
     if (!ok) leave (backend, conn);
     return ok;
 }

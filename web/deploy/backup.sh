@@ -22,6 +22,14 @@ snapshot() { # source, name, a table it must contain
     # starts the copy again, and a busy book is never finished.
     sqlite3 -bail -cmd '.timeout 30000' "$1" 'BEGIN; SELECT count(*) FROM sqlite_master;' \
         ".backup '.partial/$2'" >/dev/null
+    # The copy still names the running server as the one using the book, so another machine
+    # would refuse to open it. Nothing uses the copy, so clear that, here and never in the book.
+    local locked
+    locked=$(sqlite3 -bail ".partial/$2" "SELECT count(*) FROM sqlite_master WHERE name = 'gnclock';")
+    if [[ $locked == 1 ]]; then
+        # Leaving write-ahead mode puts the change in the file itself. Opening it turns that on again.
+        sqlite3 -bail ".partial/$2" 'DELETE FROM gnclock; PRAGMA journal_mode = DELETE;' >/dev/null
+    fi
     local check
     check=$(sqlite3 -bail ".partial/$2" 'PRAGMA integrity_check;')
     [[ $check == ok ]] || { echo "Damaged: $1: $check" >&2; exit 1; }

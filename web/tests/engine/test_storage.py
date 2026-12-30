@@ -12,14 +12,16 @@ import sys
 import threading
 import time
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
 from web.engine.book import Book, _process_start, convert_to_sqlite
-from web.engine.errors import BookLocked
+from web.engine.errors import BookLocked, OpError
 
 from .conftest import SAMPLE, Direct, everything, ids, purchase
 
+BACKUP = Path(__file__).parents[2] / "deploy" / "backup.sh"
 CHECKING = "Assets:Current Assets:Checking Account"
 READ_BOOK = """
 import json, sys
@@ -428,3 +430,91 @@ def test_no_desktop_libraries_are_loaded(sample, start):
         loaded = maps.read().lower()
     assert "libgnc-engine" in loaded
     assert not [name for name in ("gtk", "gdk", "webkit") if name in loaded]
+
+
+@pytest.mark.parametrize("op", ["transactions.create", "transactions.update",
+                                "transactions.delete"])
+def test_a_short_wait_for_another_writer_succeeds(sample, start, op):
+    """The other program also changes the file, which SQLite would hold against an operation
+    that had begun to read before it."""
+    client = start(sample)
+    accounts = ids(client)
+    made = client("transactions.create", **purchase(accounts))
+    key = {"id": made["id"], "version": made["version"]}
+    args = {"transactions.create": purchase(accounts), "transactions.delete": key,
+            "transactions.update": key | {"num": "9"}}[op]
+    other = sqlite3.connect(sample, isolation_level=None, check_same_thread=False)
+    other.execute("BEGIN IMMEDIATE")
+    other.execute("CREATE TABLE elsewhere (x)")
+    timer = threading.Timer(0.7, other.execute, ["COMMIT"])
+    began = time.monotonic()
+    timer.start()
+    client(op, **args)
+    assert time.monotonic() - began > 0.6
+    timer.join()
+    other.close()
+    assert client("transactions.create", **purchase(accounts))["id"]
+    before = everything(client)
+    client.stop()
+    assert client.process.exitcode == 0
+    assert everything(start(sample)) == before
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_repeat_after_the_object_was_deleted(sample, start, restart):
+    client = start(sample)
+    accounts = ids(client)
+    requests = {"accounts.create": {"name": "Once", "type": "ASSET"},
+                "transactions.create": purchase(accounts)}
+    for op, args in requests.items():
+        made = client(op, request_id="abc", **args)
+        client(op.replace("create", "delete"), id=made["id"], version=made["version"])
+    if restart:
+        client.process.kill()
+        client.process.join()
+        client = start(sample)
+    before = everything(client)
+    for op, args in requests.items():
+        error = client.raw(op, request_id="abc", **args)["error"]
+        assert (error["code"], error["field"]) == ("conflict", "request_id")
+        assert everything(client) == before
+        client(op, request_id="new", **args)
+        before = everything(client)
+
+
+def test_only_the_newest_deletions_are_remembered(sample, monkeypatch):
+    monkeypatch.setattr("web.engine.book._KEEP_DELETED", 2)
+    with Book.open(sample) as book:
+        call = Direct(book)
+        for name in "abc":
+            made = call("accounts.create", name=name, type="ASSET", request_id=name)
+            call("accounts.delete", id=made["id"], version=made["version"])
+        for name in "bc":
+            with pytest.raises(OpError):
+                call("accounts.create", name=name, type="ASSET", request_id=name)
+        call("accounts.create", name="a", type="ASSET", request_id="a")
+
+
+def test_backup_of_a_running_book_opens_on_another_machine(sample, start, tmp_path):
+    """The same thing seen from the other side: here, the running server is elsewhere."""
+    data = tmp_path / "data"
+    data.mkdir()
+    with sqlite3.connect(data / "app.db") as app:
+        app.executescript("CREATE TABLE users (x); INSERT INTO users VALUES (1)")
+    client = start(sample)
+    client("transactions.create", **purchase(ids(client)))
+    set_lock(sample, "elsewhere", os.getpid())
+    done = subprocess.run([BACKUP], capture_output=True, text=True, env={
+        **os.environ, "GNCWEB_BOOK": str(sample), "GNCWEB_DATA": str(data),
+        "GNCWEB_BACKUPS": str(tmp_path / "backups")})
+    assert done.returncode == 0, done.stderr
+    assert lock_rows(sample) == [("elsewhere", os.getpid())]  # the live book keeps its lock
+    [folder] = [p for p in (tmp_path / "backups").iterdir() if p.is_dir()]
+    assert sorted(p.name for p in folder.iterdir()) == ["SHA256SUMS", "app.db", "book.gnucash"]
+    assert subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=folder).returncode == 0
+    restored = shutil.copy(folder / "book.gnucash", tmp_path / "restored.gnucash")
+    assert everything(start(restored)) == everything(client)
+    with sqlite3.connect(sample) as live, sqlite3.connect(tmp_path / "plain.gnucash") as plain:
+        live.backup(plain)  # any other copy is still refused
+    with pytest.raises(BookLocked):
+        Book.open(tmp_path / "plain.gnucash")

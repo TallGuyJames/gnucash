@@ -56,13 +56,8 @@ Backups sit on the same disk as the book unless you change `GNCWEB_BACKUPS`. Cop
        install -o gncweb -g gncweb -m 600 backups/<name>/book.gnucash book.gnucash
        install -o gncweb -g gncweb -m 600 backups/<name>/app.db data/app.db
 
-5. A backup made while the server ran still holds that server's lock. On the same machine the
-   server normally clears it by itself. It refuses to open the book on another machine, or if
-   the old server's process number now belongs to some other program. `journalctl -u gncweb`
-   then says the book is open in another program. Once you are sure nothing else uses this
-   copy, clear the lock:
-   `sqlite3 book.gnucash 'DELETE FROM gnclock;'`
-6. Start the server, sign in, and compare a few balances with what you expect.
+5. Start the server, sign in, and compare a few balances with what you expect. This works on
+   another machine too: `backup.sh` leaves the running server's lock out of the copy.
 
 People and roles come back as they were at the time of the backup. Anyone removed since then
 has access again until you remove them.
