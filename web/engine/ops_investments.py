@@ -140,14 +140,14 @@ def _gain(split):
 
 def _record(book, account, date, currency, lines, **texts):
     """Make the transaction and put it after the day's earlier trades."""
-    latest = max((s.GetParent().GetDateEntered().timestamp() for s in _trades(account)
+    latest = max((planning.entered(s.GetParent()) for s in _trades(account)
                   if _day(s) == date), default=0)
     made = create_transaction(book, date=date.isoformat(), currency=commodity_name(currency),
                               splits=lines, **texts)
     transaction = book.transaction(made["id"])
-    if transaction.GetDateEntered().timestamp() <= latest:
+    if planning.entered(transaction) <= latest:
         transaction.BeginEdit()
-        c.xaccTransSetDateEnteredSecs(transaction.instance, int(latest) + 1)
+        c.xaccTransSetDateEnteredSecs(transaction.instance, latest + 1)
         transaction.CommitEdit()
         sort_accounts(transaction)
     own = next(s for s in transaction.GetSplitList()
@@ -155,10 +155,16 @@ def _record(book, account, date, currency, lines, **texts):
     return transaction, own
 
 
-def _work_out_gains(account, gain_account):
-    planning.work_out_gains(account, gain_account)
+def _work_out_gains(account, gain_account, transaction=None):
+    """Record the gains that are missing, of one transaction or of all."""
+    planning.match_sales(account)
     if _unmatched_sales(account):
         raise EngineFault("The engine could not match a sale with shares held")
+    for each in _trades(account):
+        if _is_sale(each) and not each.GetCapGainsSplit() and (
+                transaction is None or planning.address(each.GetParent())
+                == planning.address(transaction)):
+            planning.record_gain(each, gain_account)
 
 
 def _trade(book, sell, *, account_id, date, shares, cash_account_id, price, amount, fee,
@@ -213,7 +219,7 @@ def _trade(book, sell, *, account_id, date, shares, cash_account_id, price, amou
                              description=parse_text(description, "description") or default,
                              notes=notes)
     if sell:
-        _work_out_gains(account, gain_account)
+        _work_out_gains(account, gain_account, transaction)
     add_price(book, account.GetCommodity(), currency, date, price,
               c.PRICE_SOURCE_STOCK_TRANSACTION, "transaction")
     return _result(transaction)
@@ -325,6 +331,10 @@ def work_out_gains(book, *, account_id, gain_account_id):
     if len(currencies) > 1:
         raise conflict("The trades use more than one currency, so the gain cannot be "
                        "worked out.", "account_id")
+    if any(s.GetValue().num() and not s.GetAmount().num()
+           and not c.xaccSplitGetGainsSourceSplit(s.instance) for s in account.GetSplitList()):
+        raise conflict("Some gains or changes of cost in this account were entered by hand. "
+                       "Working out the gains would count them twice.", "account_id")
     held = GncNumeric(0, 1)
     for each in _trades(account):
         held = held + each.GetAmount()

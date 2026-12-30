@@ -1,5 +1,11 @@
+import os
 import threading
+import time
 from pathlib import Path
+
+# A zone whose clocks change, whatever the machine uses. The engine reads it when it loads.
+os.environ["TZ"] = "America/Chicago"
+time.tzset()
 
 import pytest
 

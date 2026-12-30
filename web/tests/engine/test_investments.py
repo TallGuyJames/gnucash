@@ -1,4 +1,5 @@
 import pytest
+from gnucash import gnucash_core_c as c
 
 from web.engine.book import Book, convert_to_sqlite
 from web.engine.errors import OpError
@@ -311,6 +312,48 @@ def test_reopen(tmp_path):
         # Lots survive: 15 left at 50.00, sold at 40.00.
         assert sell(call, "2026-04-05", "15", "40")["realised_gain"] == "-150.00"
         assert balance(call, "Gains") == "50.00"  # -5 x 20.00 + 150.00
+
+
+def test_recorded_gains_never_change(tmp_path):
+    """After a stock split the engine rounds the shares of earlier trades, so working out an
+    earlier sale again gives a cent more."""
+    path = tmp_path / "new.gnucash"
+    with Book.create(path) as book:
+        call = Direct(book)
+        call.accounts = accounts = setup(call)
+        buy(call, "2026-01-05", "77", "88.45")
+        buy(call, "2026-02-16", "31.0239", "275.98")
+        sell(call, "2026-02-28", "41.0491", "212.90")
+        sell(call, "2026-03-30", "5.3580", "295.23")
+        before = call("investments.gains")["items"]
+    with Book.open(path) as book:
+        call = Direct(book)
+        call.accounts = accounts
+        split(call, "2026-05-29", 1, 10)
+        sell(call, "2026-06-11", "6.1617", "213.70")
+        assert call("investments.gains")["items"][1:] == before
+
+
+def test_same_day_trades_in_the_repeated_hour(call):
+    """1:30 in the morning comes twice when the clocks go back."""
+    bought = buy(call, "2026-03-05", "10", "10")
+    transaction = call.book.transaction(bought["id"])
+    transaction.BeginEdit()  # as if entered on 7 November 2027, the second time round
+    c.xaccTransSetDateEnteredSecs(transaction.instance, 1825572600)
+    transaction.CommitEdit()
+    assert sell(call, "2026-03-05", "4", "15")["realised_gain"] == "20.00"
+
+
+def test_gains_entered_by_hand_are_not_counted_twice(call):
+    a = call.accounts
+    buy(call, "2026-01-05", "10", "100")
+    call("transactions.create", date="2026-02-05", currency="USD", splits=[
+        {"account_id": a["Shares"], "amount": "-10", "value": "-1500"},
+        {"account_id": a["Bank"], "value": "1500"},
+        {"account_id": a["Shares"], "amount": "0", "value": "500"},
+        {"account_id": a["Gains"], "value": "-500"}])
+    refused(call, lambda call: call("investments.work_out_gains", account_id=a["Shares"],
+                                    gain_account_id=a["Gains"]), "conflict", "account_id")
 
 
 def test_worker_restart(tmp_path, start):

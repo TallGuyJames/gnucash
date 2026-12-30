@@ -159,7 +159,8 @@ fraction such as `1/3` instead of being rounded.
 is the last day), `monthly`, `end_of_month`, `quarterly` or `yearly`. A schedule made in the
 desktop program that is none of these reads as `custom`. A monthly schedule from the 31st uses
 the last day of shorter months. `weekend` moves a date to the Friday `before` or the Monday
-`after`. Scheduled adds to its input `version, schedule_text, last_date, next_date, remaining,
+`after`. With `before`, the start date can read back as another date in the same weekend, with
+the same occurrences. Scheduled adds to its input `version, schedule_text, last_date, next_date, remaining,
 problem`. `problem` says why it cannot be posted here, for example amounts with variables.
 Such occurrences can only be skipped.
 
@@ -190,7 +191,8 @@ gain in a transaction of its own. A fee without `fee_account_id` is part of the 
 off the proceeds. Trades must follow the account's last sale or stock split.
 
 `cost` and `gain` are null, and `needs_gains` true, while an account has sales that were never
-matched, as in many imported books. `investments.work_out_gains` matches them.
+matched, as in many imported books. `investments.work_out_gains` matches them. It refuses an
+account where gains, or changes of cost, were entered by hand as splits without shares.
 `price_outdated` means that the price is older than a stock split, so `value` is wrong.
 
 Changing the money or date of a matched trade, or deleting one that later sales or stock splits

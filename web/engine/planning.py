@@ -37,8 +37,9 @@ _budget_history = _declare("gncweb_budget_history", _obj, _ptr, _ptr, _long)
 _budget_destroy = native._declare("gnc_budget_destroy", None, _ptr)
 _use_feature = native._declare("gnc_features_set_used", None, _ptr, ctypes.c_char_p)
 _assign_lots = native._declare("xaccAccountAssignLots", None, _ptr)
-_lot_gains = native._declare("xaccLotComputeCapGains", None, _ptr, _ptr)
+_split_gain = native._declare("xaccSplitComputeCapGains", None, _ptr, _ptr)
 _get_guid = native._declare("qof_instance_get_guid", _ptr, _ptr)
+_entered = native._declare("xaccTransRetDateEntered", ctypes.c_int64, _ptr)
 _neutral_time = native._declare("gnc_dmy2time64_neutral", ctypes.c_int64, *[ctypes.c_int] * 3)
 
 REMINDER = 3  # SX_INSTANCE_STATE_REMINDER: not due yet
@@ -70,6 +71,11 @@ def pair(value):
 def day_time(date):
     """The time of day at which the engine files a date: 10:59 UTC."""
     return _neutral_time(date.day, date.month, date.year)
+
+
+def entered(transaction):
+    """When it was entered, in seconds: local time repeats an hour each autumn."""
+    return _entered(address(transaction))
 
 
 @functools.cache
@@ -141,8 +147,13 @@ def budget_history(budget, account, start):
     return _budget_history(budget, native.pointer(account), day_number(start))
 
 
-def work_out_gains(account, gain_account):
-    """Match every sale with the oldest shares, and record what each lot gained."""
+def match_sales(account):
+    """Match every sale with the oldest shares. This can divide a sale into several splits."""
     _assign_lots(address(account))
-    for lot in account.GetLotList():
-        _lot_gains(address(lot), address(gain_account))
+
+
+def record_gain(sale, gain_account):
+    """Record what one matched sale gained. Doing this for a whole lot instead would also
+    work out its earlier sales again, and after a stock split they can come out some cents
+    different."""
+    _split_gain(address(sale), address(gain_account))

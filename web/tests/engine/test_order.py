@@ -31,3 +31,18 @@ def test_register_order(sample):
         assert dates == sorted(dates, reverse=True)
     with Book.open(sample) as book:
         assert [Direct(book)("accounts.register", account_id=a) for a in accounts] == before
+
+
+def test_voided_splits_in_one_account(sample):
+    """Their amounts become equal, so the engine orders them in another way."""
+    with Book.open(sample) as book:
+        call = Direct(book)
+        accounts = [ids(call)[name] for name in NAMES]
+        made = call("transactions.create", date="2030-01-01", splits=[
+            {"account_id": accounts[0], "value": str(n)} for n in range(1, 9)] + [
+            {"account_id": accounts[1], "value": "-36"}])
+        call("transactions.void", id=made["id"], version=made["version"], reason="Twice")
+        before = call("accounts.register", account_id=accounts[0])["items"]
+    with Book.open(sample) as book:
+        after = Direct(book)("accounts.register", account_id=accounts[0])["items"]
+    assert [r["split_id"] for r in after] == [r["split_id"] for r in before]
