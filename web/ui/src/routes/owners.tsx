@@ -13,8 +13,8 @@ import { OwnerDialog } from '@/components/owner-dialog'
 import { Page, Sheet, ShowMore } from '@/components/page'
 import { Empty, ErrorState, Loading, QueryState } from '@/components/states'
 import { Button, Checkbox, Field, Input, Tag } from '@/components/ui'
-import { SIDES, useDocuments, useOpenItems, useOwners, useTaxTables, useTerms, type Side } from '@/lib/business'
-import type { ActivityRow, OpenItems, Owner } from '@/lib/business-types'
+import { SIDES, useDirect, useDocuments, useOpenItems, useOwners, useTaxTables, useTerms, type Side } from '@/lib/business'
+import type { ActivityRow, DirectRow, OpenItems, Owner } from '@/lib/business-types'
 import { useDebounced } from '@/lib/hooks'
 import { absolute, isZero, sign } from '@/lib/money'
 import { usePaged } from '@/lib/queries'
@@ -159,6 +159,7 @@ function OwnerDetails({ side, open }: { side: Side; open: OpenItems }) {
   const [editing, setEditing] = useState(false)
   const drafts = useDocuments(side, { owner_id: o.id, status: 'draft' })
   const activity = usePaged<ActivityRow>([side.owners, 'activity', o.id], `/${side.owners}/${o.id}/activity`, { limit: '50' })
+  const direct = useDirect(side, o.id)
   const terms = useTerms().data?.find((t) => t.id === o.terms_id)
   const tax = useTaxTables().data?.find((t) => t.id === o.tax_table_id)
   const activityLink = (r: ActivityRow) => {
@@ -170,6 +171,17 @@ function OwnerDetails({ side, open }: { side: Side; open: OpenItems }) {
     { key: 'what', header: 'What', cell: activityLink },
     { key: 'amount', header: 'Amount', align: 'right', cell: (r) => <NamedMoney value={r.amount} currency={o.currency} />, className: 'w-32' },
     { key: 'balance', header: 'Balance', align: 'right', cell: (r) => <NamedMoney value={r.running_balance} currency={o.currency} />, className: 'w-32' },
+  ]
+  const directLink = (r: DirectRow) => (
+    <Link to="/transactions/$transactionId" params={{ transactionId: r.transaction_id }} className="underline-offset-2 hover:underline">
+      {r.memo || r.number || 'Transaction'}
+    </Link>
+  )
+  const directColumns: Column<DirectRow>[] = [
+    { key: 'date', header: 'Date', cell: (r) => <DateText date={r.date} />, className: 'w-28' },
+    { key: 'what', header: 'What', cell: directLink },
+    { key: 'account', header: 'Account', cell: (r) => r.accounts.join(', ') },
+    { key: 'amount', header: 'Amount', align: 'right', cell: (r) => <NamedMoney value={r.amount} currency={o.currency} />, className: 'w-32' },
   ]
   const address = [o.address.line1, o.address.line2, o.address.line3, o.address.line4].filter(Boolean)
   const shipping = o.shipping_address && [o.shipping_address.name, o.shipping_address.line1, o.shipping_address.line2, o.shipping_address.line3, o.shipping_address.line4].filter(Boolean)
@@ -259,6 +271,45 @@ function OwnerDetails({ side, open }: { side: Side; open: OpenItems }) {
                 ))}
               </ul>
             </Panel>
+          )}
+          {direct.error && !direct.items.length ? (
+            <Panel title={side.direct}>
+              <ErrorState error={direct.error} retry={() => void direct.refetch()} />
+            </Panel>
+          ) : (
+            direct.items.length > 0 && (
+              <Panel title={side.direct}>
+                <p className="px-4 pt-3 text-ink-soft">Transactions whose description is exactly “{o.name}”.</p>
+                <dl aria-label="Total per year" className="flex flex-wrap gap-x-6 gap-y-1 px-4 py-3">
+                  {direct.years.map((y) => (
+                    <div key={y.year} className="flex gap-2">
+                      <dt className="text-ink-soft">{y.year}</dt>
+                      <dd className="font-semibold">
+                        <NamedMoney value={y.total} currency={o.currency} />
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                <DataTable
+                  label={`${side.direct}, newest first`}
+                  columns={directColumns}
+                  rows={direct.items}
+                  rowKey={(r) => r.transaction_id}
+                  phone={(r) => (
+                    <div className="flex items-baseline justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="break-words">{directLink(r)}</p>
+                        <p className="text-ink-soft">
+                          <DateText date={r.date} />
+                        </p>
+                      </div>
+                      <NamedMoney value={r.amount} currency={o.currency} />
+                    </div>
+                  )}
+                />
+                <ShowMore query={direct} />
+              </Panel>
+            )
           )}
           <Panel title="Activity">
             {activity.isPending ? (

@@ -112,6 +112,10 @@ export type ActivityRow = {
   running_balance: Decimal
 }
 
+/** Money that moved under this name without a bill or an invoice. */
+export type DirectRow = { transaction_id: string; date: string; number: string; memo: string; accounts: string[]; amount: Decimal }
+export type Direct = { items: DirectRow[]; next_cursor: string | null; years: { year: number; total: Decimal }[] }
+
 export type Payment = {
   id: string
   /** "credit" puts a credit note on a document. No money moves. */

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { api } from './api'
-import type { BusinessDocument, DocumentLine, DocumentStatus, DocumentSummary, OpenItems, Owner, Payment, SideName, TaxTable, Terms } from './business-types'
+import type { BusinessDocument, Direct, DirectRow, DocumentLine, DocumentStatus, DocumentSummary, OpenItems, Owner, Payment, SideName, TaxTable, Terms } from './business-types'
 import { absolute, add, compare, currencyPlaces, isZero, multiply, negate, parseInput, round, sign, subtract, type Decimal } from './money'
 import { fetchAll, usePaged } from './queries'
 
@@ -16,6 +16,7 @@ export const SIDES = {
     documentTitle: 'Invoice',
     documents: 'invoices',
     documentsTitle: 'Invoices',
+    direct: 'Received without an invoice',
     owed: 'They owe us',
     pay: 'Receive payment',
     paid: 'Payment received',
@@ -33,6 +34,7 @@ export const SIDES = {
     documentTitle: 'Bill',
     documents: 'bills',
     documentsTitle: 'Bills',
+    direct: 'Paid without a bill',
     owed: 'We owe them',
     pay: 'Make payment',
     paid: 'Payment made',
@@ -61,6 +63,11 @@ export const signed = (d: Pick<DocumentSummary, 'credit_note'>, amount: Decimal)
 
 export const useOwners = (side: Side, filters: { text?: string; active?: string } = {}) =>
   usePaged<Owner>([side.owners], `/${side.owners}`, { ...filters, limit: '100' })
+/** Matched by name only. The totals per year cover all of them, not just the rows fetched. */
+export function useDirect(side: Side, id: string) {
+  const query = usePaged<DirectRow>([side.owners, 'direct', id], `/${side.owners}/${id}/direct`, { limit: '50' })
+  return { ...query, years: (query.data?.pages[0] as Direct | undefined)?.years ?? [] }
+}
 /** Every active one, for a picker. */
 export const useOwnerChoices = (side: Side) =>
   useQuery({ queryKey: [side.owners, 'choices'], queryFn: () => fetchAll<Owner>(`/${side.owners}`, { active: 'true', limit: '500' }) })

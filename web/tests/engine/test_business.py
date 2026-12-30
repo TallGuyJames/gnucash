@@ -1010,6 +1010,38 @@ def test_activity(shop):
     assert page["items"] + rest["items"] == rows and rest["next_cursor"] is None
 
 
+def test_paid_without_a_bill(shop):
+    vendor, other = shop.vendor(name="Pat Lee"), shop.vendor(name="Pat Lee Jr")
+
+    def spend(day, name, amount, memo="", account="Rent"):
+        return shop("transactions.create", date=day, description=name, splits=[
+            {"account_id": shop.id["Bank"], "value": f"-{amount}"},
+            {"account_id": shop.id[account], "value": amount, "memo": memo}])["id"]
+    old = spend("2025-12-30", "Pat Lee", "10.00")
+    new = spend("2026-01-05", " pat lee ", "20.50", "Check 7")
+    spend("2026-01-06", "Pat Lee Jr", "99.00")  # another vendor whose name holds this one
+    spend("2026-01-07", "Zelle", "5.00", "Pat Lee")  # only the memo names them
+    shop("transactions.create", date="2026-01-08", description="Pat Lee", splits=[
+        {"account_id": shop.id["Rent"], "value": "3.00"},
+        {"account_id": shop.id["Supplies"], "value": "-3.00"}])  # no money moved
+    back = shop("transactions.create", date="2026-01-09", description="Pat Lee", splits=[
+        {"account_id": shop.id["Bank"], "value": "0.50"},
+        {"account_id": shop.id["Rent"], "value": "-0.50"}])["id"]
+    shop.pay(vendor, "40.00", shop.bill(vendor, "40.00"))  # already shown under Activity
+    found = shop("vendors.direct", id=vendor["id"])
+    assert [(r["transaction_id"], r["amount"]) for r in found["items"]] == [
+        (back, "-0.50"), (new, "20.50"), (old, "10.00")]
+    assert (found["items"][1]["memo"], found["items"][1]["accounts"]) == ("Check 7", ["Rent"])
+    assert found["years"] == [{"year": 2026, "total": "20.00"}, {"year": 2025, "total": "10.00"}]
+    page = shop("vendors.direct", id=vendor["id"], limit=2)
+    rest = shop("vendors.direct", id=vendor["id"], limit=2, cursor=page["next_cursor"])
+    assert page["items"] + rest["items"] == found["items"] and rest["next_cursor"] is None
+    assert page["years"] == rest["years"] == found["years"]
+    assert [r["amount"] for r in shop("vendors.direct", id=other["id"])["items"]] == ["99.00"]
+    customer = shop.customer("Pat Lee")
+    assert shop("customers.direct", id=customer["id"])["years"][0]["total"] == "-20.00"
+
+
 # Whole system
 
 def test_random_life_of_a_business(shop):

@@ -153,6 +153,10 @@ def _add_owner(group: str) -> None:
     async def activity(user: Viewer, read: Read, id: Guid, limit: Limit = 100, cursor: Cursor = None):
         return await read(f"{group}.activity", id=id, limit=limit, cursor=cursor)
 
+    @router.get(f"/{group}/{{id}}/direct")
+    async def direct(user: Viewer, read: Read, id: Guid, limit: Limit = 100, cursor: Cursor = None):
+        return await read(f"{group}.direct", id=id, limit=limit, cursor=cursor)
+
 
 for _group, _new, _change in (("customers", NewCustomer, CustomerChange), ("vendors", NewVendor, VendorChange)):
     _add_owner(_group)

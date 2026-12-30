@@ -1,6 +1,7 @@
 """Customers and vendors: records, balances, open items, activity and aging."""
 import datetime
 
+import gnucash
 from gnucash import gnucash_core_c as c
 
 from . import native, native_business as nb
@@ -10,7 +11,7 @@ from .business import (CUSTOMER, VENDOR, day_of, due_day, find_all, find_owner, 
                        original_tax_table, original_terms, owner_accounts, owner_lots,
                        parse_number, raw, seek, split_day, summary)
 from .errors import conflict, invalid
-from .ops_transactions import _after
+from .ops_transactions import _after, _search
 from .registry import op
 from .values import (check_version, content_version, parse_amount, parse_bool, parse_date,
                      parse_limit, parse_text)
@@ -311,6 +312,50 @@ def _activity(book, side, id, limit, cursor):
     return {"items": rows[:limit], "next_cursor": more}
 
 
+# Paid straight from the bank
+
+_MONEY = (c.ACCT_TYPE_BANK, c.ACCT_TYPE_CASH, c.ACCT_TYPE_CREDIT)
+_BUSINESS_KINDS = (c.TXN_TYPE_INVOICE, c.TXN_TYPE_PAYMENT, c.TXN_TYPE_LINK)
+
+
+def _direct(book, side, id, limit, cursor):
+    """Money that moved under this exact name without a bill or an invoice, newest first, with
+    a total for every calendar year. Only the name connects them: nothing is stored."""
+    parse_limit(limit)
+    owner = find_owner(book, side, id)
+    name, currency = side.get(owner, "Name").strip(), side.get(owner, "Currency")
+    fraction, seen, rows, years = c.gnc_commodity_get_fraction(currency), set(), [], {}
+    for split in reversed(_search(book, name, None, None, None, None, None)):
+        transaction = c.xaccSplitGetParent(split)
+        if transaction is None or int(transaction) in seen:
+            continue
+        seen.add(int(transaction))
+        transaction = gnucash.Transaction(instance=transaction)
+        if ((transaction.GetDescription() or "").strip().casefold() != name.casefold()
+                or transaction.GetTxnType() in _BUSINESS_KINDS or book.is_template(transaction.instance)
+                or commodity_name(transaction.GetCurrency()) != c.gnc_commodity_get_mnemonic(currency)):
+            continue
+        money_splits, others = [], []
+        for part in transaction.GetSplitList():
+            (money_splits if part.GetAccount().GetType() in _MONEY else others).append(part)
+        amount = side.sign * sum(nb.exact(s.GetValue()) for s in money_splits)
+        if not amount:
+            continue
+        day = transaction.GetDate().date()
+        years[day.year] = years.get(day.year, 0) + amount
+        rows.append({
+            "transaction_id": nb.guid(transaction), "date": day.isoformat(),
+            "number": transaction.GetNum() or "",
+            "memo": next((s.GetMemo() for s in others + money_splits if s.GetMemo()), ""),
+            "accounts": list(dict.fromkeys(s.GetAccount().get_full_name() for s in others)),
+            "amount": money(amount, fraction)})
+    rows = list(_after(rows, cursor, lambda row: row["transaction_id"]))
+    more = rows[limit - 1]["transaction_id"] if len(rows) > limit else None
+    return {"items": rows[:limit], "next_cursor": more,
+            "years": [{"year": year, "total": money(total, fraction)}
+                      for year, total in sorted(years.items(), reverse=True)]}
+
+
 # Aging
 
 def _aging(book, side, date, based_on, owner_id):
@@ -396,6 +441,10 @@ def _register(side):
     @op(f"{group}.activity", write=False)
     def activity(book, *, id, limit=100, cursor=None):
         return _activity(book, side, id, limit, cursor)
+
+    @op(f"{group}.direct", write=False)
+    def direct(book, *, id, limit=100, cursor=None):
+        return _direct(book, side, id, limit, cursor)
 
     @op(f"{group}.aging", write=False)
     def aging(book, *, date=None, based_on="due", owner_id=None):

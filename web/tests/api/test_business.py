@@ -96,6 +96,7 @@ def test_invoice_from_draft_to_paid(shop):
     owner = f"/customers/{shop.customer['id']}"
     assert shop("GET", f"{owner}/open_items")["owner"]["unused_credit"] == "2.59"
     assert [r["kind"] for r in shop("GET", f"{owner}/activity")["items"]] == ["payment", "invoice"]
+    assert shop("GET", f"{owner}/direct") == {"items": [], "next_cursor": None, "years": []}
     aging = shop("GET", "/customers/aging?date=2026-03-01")["currencies"][0]
     assert aging["totals"]["total"] == "-2.59"
 

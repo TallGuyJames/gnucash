@@ -35,7 +35,7 @@ const PAID: Payment = {
 }
 const base = {
   'GET /accounts': page([...ACCOUNTS]),
-  'GET /customers': page([OWNER]), 'GET /customers/c1': OWNER, 'GET /customers/c1/open_items': OPEN, 'GET /customers/c1/activity': page([]),
+  'GET /customers': page([OWNER]), 'GET /customers/c1': OWNER, 'GET /customers/c1/open_items': OPEN, 'GET /customers/c1/activity': page([]), 'GET /customers/c1/direct': { ...page([]), years: [] },
   'GET /vendors': page([VENDOR]), 'GET /vendors/v1': VENDOR, 'GET /invoices': page([SUMMARY]), 'GET /invoices/i1': DRAFT, 'GET /payments/p1': PAID,
   'GET /terms': page([{ id: 't1', name: 'Net 30', description: '', type: 'days', due_days: 30, discount_days: 0, discount: '0', cutoff: 0, version: 't' }]),
   'GET /terms/t1/due_date': { due_date: '2026-04-01' },
@@ -70,6 +70,18 @@ it('sends only what changed when a customer is edited', async () => {
   await user.type(screen.getByLabelText('Phone'), '555 0101')
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   await waitFor(() => expect(writes()[0]?.body).toEqual({ version: 'o1', address: { phone: '555 0101' } }))
+})
+
+it('shows what a vendor was paid without a bill, with a total per year', async () => {
+  editor('/vendors/v1', {
+    'GET /vendors/v1/open_items': { owner: VENDOR, documents: [], credits: [] }, 'GET /vendors/v1/activity': page([]),
+    'GET /vendors/v1/direct': { ...page([{ transaction_id: 't9', date: '2026-01-05', number: '', memo: 'Check 7', accounts: ['Expenses:Subcontractors'], amount: '20.50' }]),
+      years: [{ year: 2026, total: '920.50' }] },
+  })
+  const panel = await screen.findByRole('region', { name: 'Paid without a bill' })
+  expect(within(panel).getAllByRole('link', { name: 'Check 7' })[0]).toHaveAttribute('href', '/transactions/t9')
+  expect(panel).toHaveTextContent('920.50')
+  expect(panel).toHaveTextContent('Expenses:Subcontractors')
 })
 
 it('hides every change from a viewer', async () => {
