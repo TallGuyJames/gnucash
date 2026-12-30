@@ -5,21 +5,24 @@ The only code that imports `gnucash`. It runs inside the worker process.
     . web/env.sh          # points Python at the engine installed in /opt/gnucash
     pytest -n 2 web/tests/engine
     python -m web.engine.demo
+    python web/tests/engine/benchmark.py 20000
 
 `web/deploy/install_engine.sh SOURCE BUILD` (as root) installs the engine, including the
-settings schemas the headless build leaves out. `/opt/gnucash` can be copied to another
+settings schemas the headless build leaves out and `libgncweb.so`, built from
+`sql_transaction.cpp`. `/opt/gnucash` can be copied to another
 machine with the same Debian release and run-time packages.
 
 ## Starting the worker
 
     from web.engine import worker              # does not load gnucash in the caller
-    process, conn = worker.start(path, currency=None)
+    process, conn = worker.start(path, create=False)
     conn.recv()    # {"ready": True} or {"ready": False, "error": {...}}
     conn.send({"id": 1, "op": "accounts.list", "args": {}, "user": "a@example.com"})
     conn.recv()    # {"id": 1, "ok": True, "result": ...} or {"ok": False, "error": ...}
     conn.send(None); process.join()            # clean stop; SIGTERM or closing also work
 
-- With `currency` set, a missing book is created. Without it, a missing book is an error.
+- With `create=True` a missing book is created. A new book uses the currency in
+  `GNCWEB_CURRENCY`, or USD, until it has accounts. Otherwise a missing book is an error.
 - The book must be SQLite. Convert XML first with `book.convert_to_sqlite(source, target)`.
 - An unexpected failure during a write replies with code `engine`, then the worker exits with
   status 70, because memory may no longer match the file. Restart it. Do not replay.
@@ -37,6 +40,10 @@ Put them in `ops_<domain>.py`. The worker imports every such module.
   `.default_currency()`, `.request_guid(op, request_id)`.
 - Validate everything first and raise `OpError` (or `invalid`, `not_found`, `conflict`) before
   changing anything. Any other exception in a write restarts the worker.
+- Each write operation is one database transaction: a crash or failure anywhere inside it,
+  even across many engine commits, leaves the file as it was. The engine alone does not give
+  this. It saves a transaction and each split separately, and drops some save errors, which
+  `Book.atomic` also catches. Outside an operation, use `with book.atomic():` yourself.
 - Money: `parse_amount(text, fraction, field)` and `format_amount(numeric, fraction)`.
 - Versions: `content_version(dict)` over the object's own fields, `check_version(given, now)`.
 - Safe repeats: `guid = book.request_guid(op, request_id)`; if an object with that GUID exists,
@@ -100,6 +107,18 @@ gives `stale`; start again from the first page.
 **Amounts** must fit the currency (`60.005` USD is refused; `60.000` is fine). Output has at
 least the currency's places. A stored value with no finite decimal form is returned as a
 fraction such as `1/3` instead of being rounded.
+
+## Storage
+
+Opening a book for writing switches it to SQLite's write-ahead log, which is stored in the
+file. The engine never waits for a lock, so without this a report or backup reading the book
+would make a save fail. While the worker runs, copy the book only with SQLite's online backup
+API: the newest changes may still be in `<book>-wal`. Inside the worker, never open the book
+file directly, because closing it would drop SQLite's locks.
+
+With 20,000 transactions (24 MB) the worker takes about 2.5 s to open the book and 170 MB of
+memory. Typical times: account tree 5 ms, register page 30 to 60 ms, search 170 to 210 ms,
+create 70 ms in an account with 20,000 splits and 3 ms in a small one, small edit 1 ms.
 
 ## Locks
 

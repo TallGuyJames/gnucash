@@ -16,21 +16,22 @@ log = logging.getLogger("gncweb.worker")
 EXIT_FAULT = 70  # the engine failed during a write, so memory may not match the saved book
 
 
-def start(path, currency=None):
+def start(path, create=False):
     """Start a worker. Returns (process, connection); read the ready message first.
 
-    Give a currency to create the book if the file does not exist yet.
+    With create=True, a missing book is created. Its default currency is GNCWEB_CURRENCY,
+    or USD, until it has accounts.
     """
     context = multiprocessing.get_context("spawn")
     ours, theirs = context.Pipe()
-    process = context.Process(target=main, args=(theirs, path, currency), daemon=True,
+    process = context.Process(target=main, args=(theirs, path, create), daemon=True,
                               name="gncweb-worker")
     process.start()
     theirs.close()
     return process, ours
 
 
-def main(connection, path, currency=None):
+def main(connection, path, create=False):
     from . import registry
     from .book import Book, is_sqlite
     from .errors import BookLocked, OpError
@@ -41,8 +42,8 @@ def main(connection, path, currency=None):
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
         registry.load_ops()
-        if currency and not os.path.exists(path):
-            book = Book.create(path, currency)
+        if create and not os.path.exists(path):
+            book = Book.create(path)
         elif os.path.exists(path) and not is_sqlite(path):
             raise ValueError("The book must be a GnuCash SQLite file. Convert it first.")
         else:
