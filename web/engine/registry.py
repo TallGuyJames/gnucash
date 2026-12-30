@@ -41,7 +41,7 @@ def call(book, name, args, user=None):
     except TypeError as error:
         raise invalid(f"Wrong arguments for {name}: {error}") from None
     book.user = user
-    result = function(book, **args)
-    if write:
-        book.check()
-    return result
+    if not write:
+        return function(book, **args)
+    with book.atomic():
+        return function(book, **args)

@@ -1,13 +1,17 @@
 """Engine functions that the Python bindings do not export, called in the same library."""
 import ctypes
+from pathlib import Path
 
-from gnucash import gnucash_core_c  # noqa: F401  (loads the library)
+import gnucash
 
 _engine = ctypes.CDLL("libgnc-engine.so")  # already loaded, so found by soname
 
+# Our own addition, installed beside the engine: see sql_transaction.cpp.
+_extra = ctypes.CDLL(str(Path(gnucash.__file__).parents[3] / "libgncweb.so"))
 
-def _declare(name, result, *args):
-    function = getattr(_engine, name)
+
+def _declare(name, result, *args, library=_engine):
+    function = getattr(library, name)
     function.restype, function.argtypes = result, args
     return function
 
@@ -18,6 +22,33 @@ _sx_users = _declare("gnc_sx_get_sxes_referencing_account", _ptr, _ptr, _ptr)
 _referrers = _declare("qof_instance_get_referring_object_list", _ptr, _ptr)
 disable_transaction_log = _declare("xaccLogDisable", None)
 _mark_dirty = _declare("qof_book_mark_session_dirty", None, _ptr)
+_begin, _commit, _rollback = (_declare(name, ctypes.c_bool, _ptr, library=_extra) for name in
+                              ("gncweb_begin", "gncweb_commit", "gncweb_rollback"))
+
+# The engine rolls back an object it could not save, and says so only through this callback.
+_failures = []
+_OnFailure = ctypes.CFUNCTYPE(None, _ptr, ctypes.c_int)
+_on_failure = _OnFailure(lambda _, code: _failures.append(code))  # must stay referenced
+_declare("gnc_engine_add_commit_error_callback", None, _OnFailure, _ptr)(_on_failure, None)
+
+
+def take_failures():
+    """Error codes of saves that failed since the last call."""
+    codes = list(_failures)
+    _failures.clear()
+    return codes
+
+
+def begin(qof_book):
+    return _begin(pointer(qof_book))
+
+
+def commit(qof_book):
+    return _commit(pointer(qof_book))
+
+
+def rollback(qof_book):
+    return _rollback(pointer(qof_book))
 
 
 def pointer(obj):

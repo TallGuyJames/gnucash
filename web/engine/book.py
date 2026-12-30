@@ -1,4 +1,5 @@
 """Opening, creating, saving and closing a book, and finding things in it."""
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -8,6 +9,7 @@ import shutil
 import socket
 import sqlite3
 import tempfile
+import time
 from pathlib import Path
 
 import gnucash
@@ -38,11 +40,12 @@ def _process_start(pid):
 def _pid_exists(pid):
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except (ProcessLookupError, FileNotFoundError):
         return False
-    except PermissionError:
-        pass
-    return True
+    except OSError:
+        return True
+    return stat.rsplit(")", 1)[1].split()[0] != "Z"  # a zombie has ended
 
 
 class _WriterGuard:
@@ -104,14 +107,26 @@ def _lock_holders(path):
         connection.close()
 
 
+def _let_readers_in(path):
+    """Use SQLite's write-ahead log, a setting stored in the file.
+
+    The engine does not wait for locks: in the default mode, a report or backup reading the
+    book at the wrong moment makes a save fail. With the log, readers never block it.
+    """
+    connection = sqlite3.connect(path, timeout=10)
+    try:
+        connection.execute("PRAGMA journal_mode = WAL")
+    finally:
+        connection.close()
+
+
 class Book:
     """An open book. Use Book.open or Book.create, then close()."""
 
-    def __init__(self, path, mode, currency=None):
+    def __init__(self, path, mode):
         self.path = os.path.abspath(path)
         self.readonly = mode == SessionOpenMode.SESSION_READ_ONLY
         self.user = None
-        self._currency = currency
         self._guid = gnucash.GUID()
         self._guard = None if self.readonly else _WriterGuard(self.path)
         try:
@@ -124,17 +139,18 @@ class Book:
                     if not all(self._guard.is_dead(*holder) for holder in holders):
                         raise BookLocked("The book is open in another program.")
                     mode = SessionOpenMode.SESSION_BREAK_LOCK
-            if self._guard:
-                self._guard.record()
+                _let_readers_in(self.path)
             scheme = "sqlite3" if self.sqlite else "xml"
             self.session = gnucash.Session(f"{scheme}://{self.path}", mode)
         except BaseException as error:
-            if self._guard:
-                self._guard.release(clean=True)
+            if self._guard:  # keep the earlier record: it may yet prove a lock stale
+                self._guard.release(clean=False)
             if (isinstance(error, GnuCashBackendException)
                     and c.ERR_BACKEND_LOCKED in error.errors):
                 raise BookLocked("The book is open in another program.") from error
             raise
+        if self._guard:
+            self._guard.record()
         native.disable_transaction_log()  # loading turns it back on
 
     @classmethod
@@ -145,15 +161,14 @@ class Book:
                    else SessionOpenMode.SESSION_NORMAL_OPEN)
 
     @classmethod
-    def create(cls, path, currency="USD"):
+    def create(cls, path):
         """New empty book. SQLite unless the name ends in .xml. Never overwrites."""
         if os.path.exists(path):
             raise FileExistsError(path)
-        book = cls(path, SessionOpenMode.SESSION_NEW_STORE, currency)
-        book.currency(currency)
-        native.mark_unsaved(book.qof)
-        book.save()
-        return book
+        book = cls(path, SessionOpenMode.SESSION_NEW_STORE)
+        book._write_all()
+        book.close()
+        return cls.open(path)
 
     @property
     def qof(self):
@@ -164,15 +179,53 @@ class Book:
         return self.qof.get_root_account()
 
     def save(self):
-        """Needed for XML. SQLite books are written at each commit."""
-        self.session.save()
+        """Write an XML book. A SQLite book is already saved at each change."""
+        if not self.sqlite:
+            self._write_all()
+
+    def _write_all(self):
+        self.qof.get_root_account()  # makes one if missing; without it nothing is written
+        native.mark_unsaved(self.qof)
+        try:
+            self.session.save()
+        except GnuCashBackendException as error:
+            if c.ERR_FILEIO_BACKUP_ERROR not in error.errors:
+                raise
+            # XML backups are named to the second, so a second save has to wait its turn.
+            time.sleep(1.1)
+            self.session.save()
+        self.check()
 
     def check(self):
-        """Raise if the engine queued a storage error during the last operation."""
-        errors = self.session.pop_all_errors()
-        if errors:
-            names = [gnucash.gnucash_core.backend_error_dict.get(e, e) for e in errors]
+        """Raise if anything could not be saved."""
+        codes = [*native.take_failures(), *self.session.pop_all_errors()]
+        if codes:
+            names = [gnucash.gnucash_core.backend_error_dict.get(e, e) for e in codes]
             raise EngineFault(f"The engine reported {names}")
+
+    @contextlib.contextmanager
+    def atomic(self):
+        """Save everything done inside, or nothing.
+
+        After an error the file is as it was, but if the engine had already changed
+        something, memory is not. That is why the worker exits after any EngineFault.
+        """
+        if not self.sqlite:
+            yield
+            self.check()
+            return
+        if not native.begin(self.qof):
+            self.check()
+            raise EngineFault("Could not begin a database transaction")
+        try:
+            yield
+            self.check()
+        except BaseException:
+            native.rollback(self.qof)
+            raise
+        if not native.commit(self.qof):
+            native.rollback(self.qof)
+            raise EngineFault("Could not save to the database")
 
     def close(self):
         if self.session is None:
@@ -193,15 +246,15 @@ class Book:
 
     # Finding things
 
-    def _lookup(self, guid, function, what):
+    def _lookup(self, guid, function):
         if not isinstance(guid, str) or not _GUID.fullmatch(guid):
-            raise not_found(what)
+            return None
         c.string_to_guid(guid, self._guid.instance)
         return function(self._guid.instance, self.qof.instance)
 
     def find_account(self, guid):
         """The account, or None. Accounts inside scheduled transactions do not count."""
-        found = self._lookup(guid, c.xaccAccountLookup, "account")
+        found = self._lookup(guid, c.xaccAccountLookup)
         root = native.pointer(self.root)
         if (found is None or native.pointer(found) == root
                 or native.pointer(c.gnc_account_get_root(found)) != root):
@@ -216,7 +269,7 @@ class Book:
         return found
 
     def find_transaction(self, guid):
-        found = self._lookup(guid, c.xaccTransLookup, "transaction")
+        found = self._lookup(guid, c.xaccTransLookup)
         if found is None or self.is_template(found):
             return None
         return gnucash.Transaction(instance=found)
@@ -255,7 +308,7 @@ class Book:
             commodity = account.GetCommodity()
             if commodity is not None and commodity.is_currency():
                 return commodity
-        return self.currency(self._currency or os.environ.get("GNCWEB_CURRENCY", "USD"))
+        return self.currency(os.environ.get("GNCWEB_CURRENCY", "USD"))
 
     # Safe repeats
 
@@ -287,8 +340,7 @@ def convert_to_sqlite(source, target):
         old = Book(copy, SessionOpenMode.SESSION_NORMAL_OPEN)
         new = Book(target, SessionOpenMode.SESSION_NEW_STORE)
         old.session.swap_data(new.session)
-        native.mark_unsaved(new.qof)
-        new.save()
+        new._write_all()
         new.close()
         old.session.end()  # now holds the empty book, so do not save it
         old.session.destroy()
