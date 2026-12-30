@@ -220,6 +220,7 @@ REPORTS = {
         (
             _start("query", "__reg", "query_start"),
             _end("query", "__reg", "query_end"),
+            _flag("show_notes", "Show notes", "__reg", "double", False),
         ),
     ),
     "transaction_report": Report(
@@ -238,6 +239,7 @@ REPORTS = {
             Option("detail", "Detail", "choice", "Display", "Detail Level", "single",
                    choices=(("single", "One line per transaction"), ("multi-line", "One line per split"))),
             Option("status", "Status", "choice", "Filter", "Reconciled Status", "all", choices=STATUSES),
+            _flag("show_notes", "Show notes", "Display", "Notes", False),
         ),
         _TRANSACTION_FIXED,
     ),
@@ -308,7 +310,8 @@ REPORTS = {
         (
             _date("Date"),
             _accounts(default="report", help="Leave empty for all stock and fund accounts."),
-            Option("basis", "Cost method", "choice", "General", "Basis calculation method", "average-basis",
+            # Oldest first, like the gains the app itself works out when shares are sold.
+            Option("basis", "Cost method", "choice", "General", "Basis calculation method", "fifo-basis",
                    choices=(("average-basis", "Average cost"), ("fifo-basis", "First in, first out"),
                             ("filo-basis", "Last in, first out"))),
             Option("prices", "Prices", "choice", "General", "Price Source", "pricedb-nearest", choices=PRICES),
