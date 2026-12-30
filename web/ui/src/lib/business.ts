@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { api } from './api'
 import type { BusinessDocument, DocumentLine, DocumentStatus, DocumentSummary, OpenItems, Owner, Payment, SideName, TaxTable, Terms } from './business-types'
-import { absolute, add, compare, isZero, multiply, negate, parseInput, sign, subtract, type Decimal } from './money'
+import { absolute, add, compare, currencyPlaces, isZero, multiply, negate, parseInput, round, sign, subtract, type Decimal } from './money'
 import { fetchAll, usePaged } from './queries'
 
 /** Everything that differs between selling and buying. One set of screens reads its words and addresses from here. */
@@ -92,15 +92,15 @@ export type LineDraft = {
   account_id: string | null
   quantity: string
   price: string
-  /** "10%" or an amount such as "5.00". */
   discount: string
+  discount_type: 'percent' | 'amount'
   /** 'usual' leaves it to the customer's or vendor's own setting, 'none' is no tax, else a tax table. */
   tax: string
 }
 
 let made = 0
 export const newLine = (start: Partial<LineDraft> = {}): LineDraft => ({
-  key: `line${++made}`, description: '', account_id: null, quantity: '1', price: '', discount: '', tax: 'usual', ...start,
+  key: `line${++made}`, description: '', account_id: null, quantity: '1', price: '', discount: '', discount_type: 'percent', tax: 'usual', ...start,
 })
 
 /** Drop zeros that only pad: "10.00" to "10". */
@@ -113,7 +113,8 @@ export const lineFrom = (line: DocumentLine): LineDraft =>
     account_id: line.account_id,
     quantity: short(line.quantity),
     price: line.price,
-    discount: !line.discount || isZero(line.discount) ? '' : line.discount_type === 'percent' ? `${short(line.discount)}%` : line.discount,
+    discount: !line.discount || isZero(line.discount) ? '' : line.discount_type === 'percent' ? short(line.discount) : line.discount,
+    discount_type: line.discount_type === 'amount' ? 'amount' : 'percent',
     tax: line.taxable && line.tax_table_id ? line.tax_table_id : 'none',
   })
 
@@ -122,13 +123,19 @@ export const isBlankLine = (l: LineDraft): boolean => !l.saved && !l.description
 
 export type LineProblems = Partial<Record<'description' | 'account_id' | 'quantity' | 'price' | 'discount' | 'tax', string>>
 
-/** "10%", "5.00" or nothing. Null if it is none of those. */
-export function parseDiscount(typed: string, currency?: string): { discount: Decimal; discount_type: 'percent' | 'amount' } | null {
-  const text = typed.trim()
-  const percent = text.endsWith('%')
-  const discount = text ? parseInput(percent ? text.slice(0, -1) : text, currency) : '0'
+/** Typing "10%" or "$5" says which kind of discount it is, so the choice beside the field follows. */
+export function typedDiscount(text: string): Partial<LineDraft> {
+  if (text.includes('%')) return { discount: text.replace(/\s*%/g, ''), discount_type: 'percent' }
+  return /[$£€]/.test(text) ? { discount: text, discount_type: 'amount' } : { discount: text }
+}
+
+/** Null if it cannot be read, or is more than everything. */
+export function parseDiscount(l: Pick<LineDraft, 'discount' | 'discount_type'>, currency?: string): { discount: Decimal; discount_type: 'percent' | 'amount' } | null {
+  if (!l.discount.trim()) return { discount: '0', discount_type: 'percent' }
+  const percent = l.discount_type === 'percent'
+  const discount = percent ? parseQuantity(l.discount) : parseInput(l.discount, currency)
   if (discount === null || sign(discount) < 0 || (percent && compare(discount, '100') > 0)) return null
-  return { discount, discount_type: percent || !text ? 'percent' : 'amount' }
+  return { discount, discount_type: l.discount_type }
 }
 
 /** A currency sign here means the price went into the wrong field. */
@@ -141,6 +148,21 @@ export function gross(l: LineDraft, currency?: string): Decimal | null {
   return quantity === null || price === null ? null : multiply(quantity, price)
 }
 
+/**
+ * What a line comes to while it is being typed. The discount is left on when working it out
+ * would need the tax rules, which only the server knows. Then `discounted` is false.
+ */
+export function lineTotal(l: LineDraft, taxIncluded: boolean, currency?: string): { value: Decimal; discounted: boolean } | null {
+  const full = gross(l, currency)
+  if (full === null) return null
+  const d = parseDiscount(l, currency)
+  const cents = (value: Decimal) => round(value, currencyPlaces(currency))
+  if (d && isZero(d.discount)) return { value: cents(full), discounted: true }
+  if (!d || taxIncluded || l.saved?.discount_how === 'after_tax') return { value: cents(full), discounted: false }
+  const off = d.discount_type === 'percent' ? multiply(multiply(full, d.discount), '0.01') : d.discount
+  return { value: cents(subtract(full, off)), discounted: true }
+}
+
 /** Check the lines and turn them into what the API takes. Blank lines are left out. */
 export function readLines(side: Side, lines: LineDraft[], taxIncluded: boolean | undefined, currency?: string) {
   const problems: Record<string, LineProblems> = {}
@@ -150,11 +172,11 @@ export function readLines(side: Side, lines: LineDraft[], taxIncluded: boolean |
     const wrong: LineProblems = {}
     const quantity = parseQuantity(l.quantity)
     const price = parseInput(l.price, currency)
-    const discount = parseDiscount(l.discount, currency)
+    const discount = parseDiscount(l, currency)
     if (!l.account_id) wrong.account_id = 'Choose an account.'
     if (quantity === null) wrong.quantity = l.quantity.trim() ? 'Enter the quantity as a number, such as 2.5.' : 'Enter a quantity.'
     if (price === null) wrong.price = l.price.trim() ? `Enter the price like 1,250.00${currency ? `, in ${currency}` : ''}.` : 'Enter a price.'
-    if (side.name === 'customer' && !discount) wrong.discount = 'Enter a discount such as 10% or 5.00.'
+    if (side.name === 'customer' && !discount) wrong.discount = l.discount_type === 'percent' ? 'Enter a discount from 0 to 100%.' : `Enter the discount like 5.00${currency ? `, in ${currency}` : ''}.`
     else if (discount?.discount_type === 'amount' && quantity && price && compare(discount.discount, absolute(multiply(quantity, price))) > 0)
       wrong.discount = 'The discount is more than the line itself.'
     if (Object.keys(wrong).length) {

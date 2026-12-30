@@ -41,6 +41,7 @@ const base = {
   'GET /terms/t1/due_date': { due_date: '2026-04-01' },
   'GET /tax_tables': page([{ id: 'x1', name: 'Sales tax', entries: [], version: 'x' }]),
   'GET /currencies': page([]),
+  'GET /settings': { company: {}, fiscal_year_start: '01-01', default_printed_note: '', version: 's1' },
 }
 const editor = (path: string, extra = {}) => renderApp(path, { replies: { ...base, ...extra } })
 
@@ -90,10 +91,12 @@ it('writes an invoice with the keyboard and leaves the arithmetic to the server'
   await user.click(await screen.findByLabelText('Description, line 1'))
   await user.keyboard('Menus{Tab}sales{Tab}10{Tab}12.5{Tab}')
   // The customer's own discount is already there.
-  expect(screen.getByLabelText('Discount, line 1')).toHaveValue('10%')
+  expect(screen.getByLabelText('Discount, line 1')).toHaveValue('10')
+  expect(screen.getByLabelText('Discount in, line 1')).toHaveDisplayValue('%')
+  expect(screen.getByText('112.50')).toBeVisible()
   expect(screen.getByText('Save to work out the total.')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Save draft' }))
-  expect(await screen.findByRole('heading', { name: 'Invoice 000007' })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'Invoice 000007' })).toHaveFocus()
   expect(writes()).toHaveLength(1)
   expect(writes()[0]!.body).toMatchObject({
     owner_id: 'c1', credit_note: false, lines: [{ description: 'Menus', account_id: SALES.id, quantity: '10', price: '12.50', discount: '10', discount_type: 'percent' }],
@@ -168,7 +171,7 @@ it('offers only credit that sits in the same account', async () => {
   await waitFor(() => expect(writes()[0]?.body).toEqual({ credit_ids: ['k1'] }))
 })
 
-const payment = () => editor('/payments/new?side=customer&owner=c1', { 'POST /payments': PAID })
+const payment = (extra = {}) => editor('/payments/new?side=customer&owner=c1', { 'POST /payments': PAID, ...extra })
 
 it('shares a payment over open invoices, oldest first, and names what is left as credit', async () => {
   const { user, writes } = payment()
@@ -372,6 +375,7 @@ it('refuses a price typed as a quantity, and a discount larger than its line', a
   expect(await screen.findByText('Enter the quantity as a number, such as 2.5.')).toBeVisible()
   await user.clear(screen.getByLabelText('Quantity, line 1'))
   await user.type(screen.getByLabelText('Quantity, line 1'), '3')
+  await user.selectOptions(screen.getByLabelText('Discount in, line 1'), 'USD')
   await user.click(screen.getByRole('button', { name: 'Save draft' }))
   expect(await screen.findByText('The discount is more than the line itself.')).toBeVisible()
   expect(writes()).toHaveLength(0)
@@ -383,4 +387,31 @@ it('says a negative payment must be above zero', async () => {
   await user.click(screen.getByRole('button', { name: 'Save payment' }))
   expect(await screen.findByText('Enter an amount above zero.')).toBeVisible()
   expect(writes()).toHaveLength(0)
+})
+
+it('starts a new invoice with the note from the settings, and sends it even when emptied', async () => {
+  const noted = { 'GET /settings': { company: {}, fiscal_year_start: '01-01', default_printed_note: 'Pay to our bank.', version: 's1' }, 'POST /invoices': DRAFT }
+  const { user, writes } = editor('/invoices/new?owner=c1', noted)
+  const note = await screen.findByLabelText('Printed on the invoice')
+  expect(note).toHaveValue('Pay to our bank.')
+  await user.clear(note)
+  await user.click(screen.getByLabelText('Description, line 1'))
+  await user.keyboard('Menus{Tab}sales{Tab}{Tab}5{Tab}')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  await waitFor(() => expect(writes()).toHaveLength(1))
+  expect(writes()[0]!.body.printed_note).toBe('')
+})
+
+it('leaves that note off credit notes', async () => {
+  editor('/invoices/new?owner=c1&credit=true', { 'GET /settings': { company: {}, fiscal_year_start: '01-01', default_printed_note: 'Pay to our bank.', version: 's1' } })
+  expect(await screen.findByLabelText('Printed on the credit note')).toHaveValue('')
+})
+
+it('does not take changes to a payment while it is being saved', async () => {
+  const { user, writes } = payment({ 'POST /payments': () => new Promise(() => {}) })
+  const amount = await screen.findByLabelText('Amount (USD)')
+  await user.type(amount, '20')
+  await user.click(screen.getByRole('button', { name: 'Save payment' }))
+  await waitFor(() => expect(writes()).toHaveLength(1))
+  expect(amount).toBeDisabled()
 })

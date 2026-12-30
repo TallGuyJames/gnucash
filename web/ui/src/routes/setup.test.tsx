@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { account, CHECKING, LOST, OWED, Refuse, renderApp } from '@/test/app'
 
 const COMPANY = { name: '', address: '', contact: '', phone: '', fax: '', email: '', website: '', tax_id: '' }
-const SETTINGS = { company: COMPANY, fiscal_year_start: '01-01', version: 's1' }
+const SETTINGS = { company: COMPANY, fiscal_year_start: '01-01', default_printed_note: '', version: 's1' }
 const NONE = { items: [], next_cursor: null }
 const CARD = account(8, 'Card', 'CREDIT', { full_name: 'Liabilities:Card' })
 const CHARTS = {
@@ -182,4 +182,40 @@ it('sends one change when the button is pressed twice in the same moment', async
   await user.type(screen.getByLabelText('Phone'), '5')
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   await waitFor(() => expect(writes()).toHaveLength(2))
+})
+
+it('locks a dialog while it saves, keeps what was typed when that fails, and gives the keyboard back', async () => {
+  let answer: (value: unknown) => void = () => {}
+  const { user, writes, replies } = renderApp('/settings', { role: 'admin', replies: { ...base, 'PATCH /settings': () => new Promise((resolve) => (answer = resolve)) } })
+  await user.click(await screen.findByRole('button', { name: 'Add note' }))
+  const field = screen.getByLabelText('Printed on the invoice')
+  await user.type(field, 'Pay to our bank.')
+  await user.click(screen.getByRole('button', { name: 'Save note' }))
+  await waitFor(() => expect(field).toBeDisabled())
+  await user.type(field, ' Thanks.')
+  await act(async () => answer(new Refuse(422, 'invalid', 'That note is too long.', 'default_printed_note')))
+  expect(await screen.findByText('That note is too long.')).toBeVisible()
+  expect(field).toBeEnabled()
+  expect(field).toHaveValue('Pay to our bank.')
+  replies['PATCH /settings'] = replies['GET /settings'] = { ...SETTINGS, default_printed_note: 'Pay to our bank.', version: 's2' }
+  await user.click(screen.getByRole('button', { name: 'Save note' }))
+  expect(await screen.findByText('Note saved')).toBeVisible()
+  expect(screen.getByText('Pay to our bank.')).toBeVisible()
+  expect(writes()[1]!.body).toEqual({ version: 's1', default_printed_note: 'Pay to our bank.' })
+})
+
+it('puts the keyboard back in the field after a save by Enter that failed', async () => {
+  let answer: (value: unknown) => void = () => {}
+  const { user } = renderApp('/settings', { role: 'admin', replies: { ...base, 'GET /settings': { ...SETTINGS, closed_through: null }, 'PATCH /settings': () => new Promise((resolve) => (answer = resolve)) } })
+  await user.click(await screen.findByRole('button', { name: 'Close a period' }))
+  const field = screen.getByLabelText('Closed through')
+  fireEvent.change(field, { target: { value: '2026-01-31' } })
+  field.focus()
+  fireEvent.submit(field.closest('form')!)
+  await waitFor(() => expect(field).toBeDisabled())
+  // Browsers take the keyboard away from a locked field. jsdom does not.
+  field.blur()
+  await act(async () => answer(new Refuse(503, 'unavailable', 'Busy. Try again.')))
+  await screen.findByText('Busy. Try again.')
+  expect(field).toHaveFocus()
 })

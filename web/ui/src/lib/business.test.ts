@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 
-import { gross, isBlankLine, lineFrom, newLine, parseDiscount, readLines, SIDES, spread } from './business'
+import { gross, isBlankLine, lineFrom, lineTotal, newLine, parseDiscount, readLines, SIDES, spread, typedDiscount } from './business'
 import type { DocumentLine } from './business-types'
 
 const SAVED: DocumentLine = {
@@ -10,10 +10,31 @@ const SAVED: DocumentLine = {
 }
 
 it('reads a discount as a percentage or an amount', () => {
-  expect(parseDiscount('')).toEqual({ discount: '0', discount_type: 'percent' })
-  expect(parseDiscount(' 10% ')).toEqual({ discount: '10', discount_type: 'percent' })
-  expect(parseDiscount('1,000.50')).toEqual({ discount: '1000.50', discount_type: 'amount' })
-  for (const bad of ['ten', '-5', '101%', '%']) expect(parseDiscount(bad)).toBeNull()
+  const percent = (discount: string) => parseDiscount({ discount, discount_type: 'percent' })
+  const amount = (discount: string) => parseDiscount({ discount, discount_type: 'amount' }, 'USD')
+  expect(percent('')).toEqual({ discount: '0', discount_type: 'percent' })
+  expect(amount(' ')).toEqual({ discount: '0', discount_type: 'percent' })
+  expect(percent(' 10 ')).toEqual({ discount: '10', discount_type: 'percent' })
+  expect(amount('10')).toEqual({ discount: '10', discount_type: 'amount' })
+  expect(amount('1,000.50')).toEqual({ discount: '1000.50', discount_type: 'amount' })
+  for (const bad of ['ten', '-5', '101', '$5']) expect(percent(bad)).toBeNull()
+  for (const bad of ['ten', '-5']) expect(amount(bad)).toBeNull()
+})
+
+it('lets a typed sign choose the kind of discount', () => {
+  expect(typedDiscount('10%')).toEqual({ discount: '10', discount_type: 'percent' })
+  expect(typedDiscount('$5')).toEqual({ discount: '$5', discount_type: 'amount' })
+  expect(typedDiscount('5')).toEqual({ discount: '5' })
+})
+
+it('shows a line after its discount, unless that needs the tax rules', () => {
+  const line = newLine({ quantity: '3', price: '33.33', discount: '10' })
+  expect(lineTotal(line, false, 'USD')).toEqual({ value: '89.99', discounted: true })
+  expect(lineTotal({ ...line, discount_type: 'amount' }, false, 'USD')).toEqual({ value: '89.99', discounted: true })
+  expect(lineTotal({ ...line, discount: '' }, true, 'USD')).toEqual({ value: '99.99', discounted: true })
+  expect(lineTotal(line, true, 'USD')).toEqual({ value: '99.99', discounted: false })
+  expect(lineTotal({ ...line, saved: SAVED }, false, 'USD')).toEqual({ value: '99.99', discounted: false })
+  expect(lineTotal({ ...line, price: '' }, false, 'USD')).toBeNull()
 })
 
 it('multiplies exactly', () => {

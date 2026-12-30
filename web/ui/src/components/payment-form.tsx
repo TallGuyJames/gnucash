@@ -168,86 +168,89 @@ export function PaymentForm({
           Nothing is left to pay on the {refund ? 'credit note' : side.document} you came from. What you enter here goes to the others, or stays as credit.
         </Notice>
       )}
-      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-[9rem_9.5rem_minmax(12rem,2fr)_8rem_minmax(9rem,1.5fr)]">
-        <Field label={`Amount (${owner.currency})`} error={problems.amount}>
-          <MoneyInput autoFocus currency={owner.currency} value={amount} onChange={changeAmount} />
-        </Field>
-        <Field label="Date" error={problems.date}>
-          <DateInput value={date} onChange={setDate} />
-        </Field>
-        <Field label={refund ? (side.name === 'customer' ? 'Pay from' : 'Deposit to') : side.into} error={problems.account_id}>
-          <AccountPicker allow={allow} value={accountId} onChange={(id) => setAccount(id ?? '')} />
-        </Field>
-        <Field label="Check number">
-          <Input value={number} onChange={(e) => setNumber(e.target.value)} />
-        </Field>
-        <Field label="Memo">
-          <Input value={memo} onChange={(e) => setMemo(e.target.value)} />
-        </Field>
-        {foreign && (
-          <Field label={`Amount in ${unitName(other)}`} hint="What the bank account shows." error={problems.transfer_amount}>
-            <MoneyInput currency={other} value={moved} onChange={setMoved} />
+      {/* The form goes away when the save works, so anything typed meanwhile would be lost. */}
+      <fieldset disabled={save.isPending} className="min-w-0 space-y-5">
+        <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-[9rem_9.5rem_minmax(12rem,2fr)_8rem_minmax(9rem,1.5fr)]">
+          <Field label={`Amount (${owner.currency})`} error={problems.amount}>
+            <MoneyInput autoFocus currency={owner.currency} value={amount} onChange={changeAmount} />
           </Field>
-        )}
-      </div>
+          <Field label="Date" error={problems.date}>
+            <DateInput value={date} onChange={setDate} />
+          </Field>
+          <Field label={refund ? (side.name === 'customer' ? 'Pay from' : 'Deposit to') : side.into} error={problems.account_id}>
+            <AccountPicker allow={allow} value={accountId} onChange={(id) => setAccount(id ?? '')} />
+          </Field>
+          <Field label="Check number">
+            <Input value={number} onChange={(e) => setNumber(e.target.value)} />
+          </Field>
+          <Field label="Memo">
+            <Input value={memo} onChange={(e) => setMemo(e.target.value)} />
+          </Field>
+          {foreign && (
+            <Field label={`Amount in ${unitName(other)}`} hint="What the bank account shows." error={problems.transfer_amount}>
+              <MoneyInput currency={other} value={moved} onChange={setMoved} />
+            </Field>
+          )}
+        </div>
 
-      {rows.length > 0 ? (
-        <table className="ledger w-full max-w-4xl">
-          <caption className="pb-1 text-left font-semibold">{refund ? 'Credit notes to pay back' : `Open ${side.documents}, oldest first`}</caption>
-          <thead>
-            <tr className="border-b border-rule-strong text-left text-sm">
-              <th className="py-1.5 pr-3 font-medium">Number</th>
-              <th className="hidden py-1.5 pr-3 font-medium sm:table-cell">Date</th>
-              {!refund && <th className="hidden py-1.5 pr-3 font-medium sm:table-cell">Due</th>}
-              <th className="py-1.5 pr-3 text-right font-medium">Left</th>
-              <th className="w-36 py-1.5 text-right font-medium">{verb}</th>
-              <th className="w-16" aria-label="Actions" />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id} className="border-b border-rule align-top">
-                <td className="py-2 pr-3">
-                  <DocumentLink kind={side.document} id={r.id}>
-                    {r.number}
-                  </DocumentLink>
-                  {r.late && (
-                    <span className="ml-2">
-                      <Tag tone="caution">Overdue</Tag>
-                    </span>
-                  )}
-                </td>
-                <td className="hidden py-2 pr-3 sm:table-cell">
-                  <DateText date={r.date} />
-                </td>
-                {!refund && <td className="hidden py-2 pr-3 sm:table-cell">{r.due && <DateText date={r.due} />}</td>}
-                <td className="py-2 pr-3 text-right">
-                  <Money value={r.balance} currency={owner.currency} />
-                </td>
-                <td className="py-1.5">
-                  <MoneyInput
-                    aria-label={`${verb} ${r.number}`}
-                    aria-invalid={problems[r.id] ? true : undefined}
-                    currency={owner.currency}
-                    value={shares[r.id] ?? ''}
-                    onChange={(text) => changeShare(r.id, text)}
-                  />
-                  {problems[r.id] && <p className="pt-1 text-sm text-negative">{problems[r.id]}</p>}
-                </td>
-                <td className="py-1.5 pl-2">
-                  <Button size="sm" aria-label={`All of ${r.number}`} onClick={() => changeShare(r.id, r.balance)}>
-                    All
-                  </Button>
-                </td>
+        {rows.length > 0 ? (
+          <table className="ledger w-full max-w-4xl">
+            <caption className="pb-1 text-left font-semibold">{refund ? 'Credit notes to pay back' : `Open ${side.documents}, oldest first`}</caption>
+            <thead>
+              <tr className="border-b border-rule-strong text-left text-sm">
+                <th className="py-1.5 pr-3 font-medium">Number</th>
+                <th className="hidden py-1.5 pr-3 font-medium sm:table-cell">Date</th>
+                {!refund && <th className="hidden py-1.5 pr-3 font-medium sm:table-cell">Due</th>}
+                <th className="py-1.5 pr-3 text-right font-medium">Left</th>
+                <th className="w-36 py-1.5 text-right font-medium">{verb}</th>
+                <th className="w-16" aria-label="Actions" />
               </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <p className="text-ink-soft">
-          {refund ? `This gives back payments that no ${side.document} has used.` : `There are no open ${side.documents}. The whole amount will stay as credit for ${owner.name}.`}
-        </p>
-      )}
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id} className="border-b border-rule align-top">
+                  <td className="py-2 pr-3">
+                    <DocumentLink kind={side.document} id={r.id}>
+                      {r.number}
+                    </DocumentLink>
+                    {r.late && (
+                      <span className="ml-2">
+                        <Tag tone="caution">Overdue</Tag>
+                      </span>
+                    )}
+                  </td>
+                  <td className="hidden py-2 pr-3 sm:table-cell">
+                    <DateText date={r.date} />
+                  </td>
+                  {!refund && <td className="hidden py-2 pr-3 sm:table-cell">{r.due && <DateText date={r.due} />}</td>}
+                  <td className="py-2 pr-3 text-right">
+                    <Money value={r.balance} currency={owner.currency} />
+                  </td>
+                  <td className="py-1.5">
+                    <MoneyInput
+                      aria-label={`${verb} ${r.number}`}
+                      aria-invalid={problems[r.id] ? true : undefined}
+                      currency={owner.currency}
+                      value={shares[r.id] ?? ''}
+                      onChange={(text) => changeShare(r.id, text)}
+                    />
+                    {problems[r.id] && <p className="pt-1 text-sm text-negative">{problems[r.id]}</p>}
+                  </td>
+                  <td className="py-1.5 pl-2">
+                    <Button size="sm" aria-label={`All of ${r.number}`} onClick={() => changeShare(r.id, r.balance)}>
+                      All
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="text-ink-soft">
+            {refund ? `This gives back payments that no ${side.document} has used.` : `There are no open ${side.documents}. The whole amount will stay as credit for ${owner.name}.`}
+          </p>
+        )}
+      </fieldset>
 
       {rows.length > 0 && !refund && left && sign(left) > 0 && (
         <Notice tone="info">

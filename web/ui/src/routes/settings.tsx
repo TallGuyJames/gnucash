@@ -3,6 +3,7 @@ import { createRoute, Link } from '@tanstack/react-router'
 import { rootRoute } from '@/app/root'
 import { ClosedThrough } from '@/components/closed-through'
 import { CompanyForm } from '@/components/company-form'
+import { DefaultNote } from '@/components/default-note'
 import { Logo } from '@/components/logo'
 import { Page, Sheet } from '@/components/page'
 import { QueryState } from '@/components/states'
@@ -44,6 +45,14 @@ function Settings() {
             <Logo />
           </Sheet>
         </section>
+        {settings.data && (
+          <section>
+            <h2 className="px-4 pb-2 font-semibold md:px-0">Note on new invoices</h2>
+            <Sheet>
+              <DefaultNote settings={settings.data} />
+            </Sheet>
+          </section>
+        )}
         {settings.data?.closed_through !== undefined && (
           <section>
             <h2 className="px-4 pb-2 font-semibold md:px-0">Closed periods</h2>

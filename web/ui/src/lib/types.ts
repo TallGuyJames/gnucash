@@ -103,6 +103,9 @@ export type Dashboard = {
   receivables_overdue?: Decimal | null
   payables?: Decimal | null
   payables_overdue?: Decimal | null
+  /** Payments and credit notes not used on anything yet. */
+  customer_credit?: Decimal | null
+  vendor_credit?: Decimal | null
   month?: Period
   fiscal_year?: Period
   recent?: Transaction[] | null
@@ -133,5 +136,5 @@ export type Company = {
   website: string
   tax_id: string
 }
-export type BookSettings = { company: Company; /** "MM-DD" */ fiscal_year_start: string; /** Absent on a server that cannot close periods. */ closed_through?: string | null; version: string }
+export type BookSettings = { company: Company; /** "MM-DD" */ fiscal_year_start: string; /** What a new invoice says until it is changed there. */ default_printed_note: string; /** Absent on a server that cannot close periods. */ closed_through?: string | null; version: string }
 export type Chart = { id: string; title: string; short_description: string; description: string; accounts: { full_name: string; type: AccountType }[] }

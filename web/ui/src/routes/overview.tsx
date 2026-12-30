@@ -37,11 +37,19 @@ function Overview() {
   const recent = given ?? latest.items
   const daily = accounts.list.filter((a) => DAILY.has(a.type) && !a.hidden && !a.placeholder)
   const currency = figures.data?.currency ?? main
-  const totals = [
+  type Total = { label: string; value?: string | null; late?: string | null; to?: '/invoices' | '/bills' }
+  // Not taken off what is owed, so it is only worth a line when there is some.
+  const unused: Total[] = [
+    { label: 'Unused customer credit', value: figures.data?.customer_credit },
+    { label: 'Unused vendor credit', value: figures.data?.vendor_credit },
+  ]
+  const all: Total[] = [
     { label: 'Cash', value: figures.data?.cash },
     { label: 'Customers owe us', value: figures.data?.receivables, late: figures.data?.receivables_overdue, to: '/invoices' },
     { label: 'We owe vendors', value: figures.data?.payables, late: figures.data?.payables_overdue, to: '/bills' },
-  ].filter(({ value }) => value !== undefined)
+    ...unused.filter(({ value }) => !value || !isZero(value)),
+  ]
+  const totals = all.filter(({ value }) => value !== undefined)
   const periods = [
     { title: 'This month', period: figures.data?.month },
     { title: 'This fiscal year', period: figures.data?.fiscal_year },

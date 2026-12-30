@@ -38,6 +38,15 @@ export function multiply(a: Decimal, b: Decimal): Decimal {
   return text({ units: x.units * y.units, scale: x.scale + y.scale })
 }
 
+/** Half a unit goes away from zero, as the engine does it. */
+export function round(value: Decimal, places: number): Decimal {
+  const p = parts(value)
+  if (p.scale <= places) return value
+  const unit = 10n ** BigInt(p.scale - places)
+  const half = p.units < 0n ? -unit / 2n : unit / 2n
+  return text({ units: (p.units + half) / unit, scale: places })
+}
+
 export function negate(value: Decimal): Decimal {
   if (FRACTION.test(value)) return value.startsWith('-') ? value.slice(1) : `-${value}`
   const p = parts(value)

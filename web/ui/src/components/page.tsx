@@ -28,7 +28,7 @@ export function Page({
         <div className="min-w-0">
           {above && <div className="text-sm text-ink-soft [&_a]:underline [&_a]:underline-offset-2">{above}</div>}
           <div className="flex flex-wrap items-baseline gap-x-5">
-            <h1 className="text-xl font-semibold">{title}</h1>
+            <h1 tabIndex={-1} className="text-xl font-semibold outline-none">{title}</h1>
             {aside}
           </div>
         </div>

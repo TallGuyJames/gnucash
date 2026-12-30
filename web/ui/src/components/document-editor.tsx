@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { canPost } from '@/lib/accounts'
 import { api, ApiError, isStale, messageOf, useRequestId } from '@/lib/api'
 import {
-  fetchDocument, gross, isBlankLine, lineFrom, newLine, printedLabel, readLines, short, useOwnerChoices, useTaxTables, useTerms,
+  fetchDocument, isBlankLine, lineFrom, lineTotal, newLine, printedLabel, readLines, short, typedDiscount, useOwnerChoices, useTaxTables,
+  useTerms,
   type LineDraft, type LineProblems, type Side,
 } from '@/lib/business'
 import type { BusinessDocument, Owner } from '@/lib/business-types'
@@ -44,6 +45,8 @@ type Props = {
   /** Leave out for a new one. */
   document?: BusinessDocument
   creditNote?: boolean
+  /** What a new one says on paper to begin with. */
+  printedNote?: string
   /** Already chosen for a new one, and always known for an existing one. */
   owner?: Owner
   /** `post` when "Save and post" was used. */
@@ -51,7 +54,7 @@ type Props = {
   onCancel?: () => void
 }
 
-const usualDiscount = (owner?: Owner) => (owner?.discount && !isZero(owner.discount) ? `${short(owner.discount)}%` : '')
+const usualDiscount = (owner?: Owner) => (owner?.discount && !isZero(owner.discount) ? short(owner.discount) : '')
 
 /** One empty line at the end, following the line above it. */
 const withSpare = (lines: LineDraft[], owner?: Owner): LineDraft[] => {
@@ -77,7 +80,7 @@ const comparable = (d: Draft) => JSON.stringify({ ...d, lines: d.lines.filter((l
 const HINT = 'md:placeholder:text-transparent'
 
 /** A draft invoice, bill or credit note. The engine works out every total when it is saved. */
-export function DocumentEditor({ side, document, creditNote, owner: given, onSaved, onCancel }: Props) {
+export function DocumentEditor({ side, document, creditNote, printedNote = '', owner: given, onSaved, onCancel }: Props) {
   const choices = useOwnerChoices(side)
   const taxes = useTaxTables().data ?? []
   const terms = useTerms().data ?? []
@@ -85,7 +88,7 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
   const [draft, setDraft] = useState<Draft>(() =>
     document
       ? draftFrom(document, given)
-      : { owner_id: given?.id ?? '', date: today(), number: '', terms: 'usual', reference: '', notes: '', printed_note: '', tax_included: undefined, lines: withSpare([], given) },
+      : { owner_id: given?.id ?? '', date: today(), number: '', terms: 'usual', reference: '', notes: '', printed_note: printedNote, tax_included: undefined, lines: withSpare([], given) },
   )
   const [original, setOriginal] = useState(() => comparable(draft))
   const [problems, setProblems] = useState<{ fields: Record<string, string>; lines: Record<string, LineProblems> }>({ fields: {}, lines: {} })
@@ -111,7 +114,7 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
   const chooseOwner = (id: string) => {
     const next = choices.data?.find((o) => o.id === id)
     const [was, now] = [usualDiscount(owner), usualDiscount(next)]
-    edit((d) => ({ ...d, owner_id: id, lines: d.lines.map((l) => (!l.saved && l.discount === was ? { ...l, discount: now } : l)) }))
+    edit((d) => ({ ...d, owner_id: id, lines: d.lines.map((l) => (!l.saved && l.discount === was && l.discount_type === 'percent' ? { ...l, discount: now } : l)) }))
   }
 
   const save = useWrite(
@@ -189,8 +192,8 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
   const known = new Set(['owner_id', 'date_opened', 'number', 'terms_id', 'reference', 'notes', 'printed_note'])
   const error = save.error && !isStale(save.error) && !(save.error instanceof ApiError && save.error.field && (known.has(save.error.field) || /^lines\.\d/.test(save.error.field))) ? save.error : null
   const cols = cn(
-    customer && anyTax && 'md:grid-cols-[minmax(8rem,3fr)_minmax(9rem,2.4fr)_4.25rem_6.5rem_5rem_9rem_6.5rem_2rem]',
-    customer && !anyTax && 'md:grid-cols-[minmax(8rem,3fr)_minmax(9rem,2.4fr)_4.25rem_6.5rem_5rem_6.5rem_2rem]',
+    customer && anyTax && 'md:grid-cols-[minmax(8rem,3fr)_minmax(9rem,2.4fr)_4.25rem_6.5rem_8.5rem_9rem_6.5rem_2rem]',
+    customer && !anyTax && 'md:grid-cols-[minmax(8rem,3fr)_minmax(9rem,2.4fr)_4.25rem_6.5rem_8.5rem_6.5rem_2rem]',
     !customer && anyTax && 'md:grid-cols-[minmax(8rem,3fr)_minmax(9rem,2.4fr)_4.25rem_6.5rem_9rem_6.5rem_2rem]',
     !customer && !anyTax && 'md:grid-cols-[minmax(8rem,3fr)_minmax(9rem,2.4fr)_4.25rem_6.5rem_6.5rem_2rem]',
   )
@@ -244,7 +247,7 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
             const n = i + 1
             const clean = line.saved && comparable({ ...draft, lines: [line] }) === comparable({ ...draft, lines: [lineFrom(line.saved)] })
             const bad = (field: keyof LineProblems) => (wrong?.[field] ? true : undefined)
-            const live = isBlankLine(line) ? null : gross(line, currency)
+            const live = isBlankLine(line) ? null : lineTotal(line, taxIncluded, currency)
             return (
               <div key={line.key} className="border-t border-rule pt-3 md:border-0 md:pt-0">
                 <div className={cn('grid grid-cols-6 items-center gap-2', cols)}>
@@ -284,15 +287,26 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
                     onChange={(price) => setLine(line.key, { price })}
                   />
                   {customer && (
-                    <Input
-                      className={cn('figures col-span-2 text-right md:col-span-1', HINT)}
-                      aria-label={`Discount, line ${n}`}
-                      title="A percentage such as 10%, or an amount such as 5.00"
-                      placeholder="10% or 5.00"
-                      aria-invalid={bad('discount')}
-                      value={line.discount}
-                      onChange={(e) => setLine(line.key, { discount: e.target.value })}
-                    />
+                    <div className="col-span-3 flex gap-1 md:col-span-1">
+                      <Input
+                        className={cn('figures min-w-0 flex-1 text-right', HINT)}
+                        inputMode="decimal"
+                        aria-label={`Discount, line ${n}`}
+                        placeholder="Discount"
+                        aria-invalid={bad('discount')}
+                        value={line.discount}
+                        onChange={(e) => setLine(line.key, typedDiscount(e.target.value))}
+                      />
+                      <Select
+                        className="w-[4.25rem] shrink-0 px-1.5"
+                        aria-label={`Discount in, line ${n}`}
+                        value={line.discount_type}
+                        onChange={(e) => setLine(line.key, { discount_type: e.target.value as LineDraft['discount_type'] })}
+                      >
+                        <option value="percent">%</option>
+                        <option value="amount">{currency ?? 'Money'}</option>
+                      </Select>
+                    </div>
                   )}
                   {anyTax && (
                     <Select
@@ -314,8 +328,9 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
                       ))}
                     </Select>
                   )}
-                  <span className={cn('col-span-3 text-right md:col-span-1', !anyTax && 'col-span-6', !clean && 'text-ink-soft')} title={clean ? undefined : 'Before discount and tax'}>
-                    {clean ? <Money value={line.saved!.subtotal} currency={currency} /> : live !== null && <Money value={live} currency={currency} className="text-ink-soft" />}
+                  <span className={cn('col-span-3 text-right md:col-span-1', !anyTax && 'col-span-6', !clean && 'text-ink-soft')} title={clean ? undefined : taxIncluded ? 'With tax' : 'Before tax'}>
+                    {clean ? <Money value={line.saved!.subtotal} currency={currency} /> : live && <Money value={live.value} currency={currency} className="text-ink-soft" />}
+                    {!clean && live && !live.discounted && <span className="block text-sm">before discount</span>}
                   </span>
                   {!isBlankLine(line) && (
                     <Button

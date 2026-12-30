@@ -94,6 +94,12 @@ it('never guesses a currency for a new transaction', async () => {
 })
 
 describe('overview', () => {
+  it('shows unused credit as its own figure, only when there is some', async () => {
+    renderApp('/', { replies: { 'GET /dashboard': { currency: 'USD', cash: '900.00', receivables: '150.00', customer_credit: '35.00', vendor_credit: '0.00', recent: [PAPER] } } })
+    expect((await screen.findByText('Unused customer credit')).parentElement).toHaveTextContent('35.00')
+    expect(screen.queryByText('Unused vendor credit')).not.toBeInTheDocument()
+  })
+
   it('hides figures the server does not have, and shows what is owed as positive', async () => {
     renderApp('/', { replies: { 'GET /dashboard': { currency: 'USD', cash: '900.00', payables: '250.00', payables_overdue: '40.00', receivables_overdue: '0.00', recent: [PAPER] } } })
     expect((await screen.findByText('We owe vendors')).parentElement).toHaveTextContent('We owe vendors250.00')

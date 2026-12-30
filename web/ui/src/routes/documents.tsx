@@ -23,7 +23,7 @@ import type { BusinessDocument, DocumentStatus, Owner } from '@/lib/business-typ
 import { isIsoDate } from '@/lib/dates'
 import { useDebounced } from '@/lib/hooks'
 import { sign } from '@/lib/money'
-import { useWrite } from '@/lib/queries'
+import { useSettings, useWrite } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
 import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
 
@@ -174,25 +174,40 @@ const Back = ({ side }: { side: Side }) => (
 
 // New
 
+/** Its page takes the keyboard to its heading, because the form that had it is gone. */
+const justSaved: { id: string | null } = { id: null }
+
 function NewDocument({ side, search }: { side: Side; search: NewSearch }) {
   const canEdit = useCan('editor')
   const navigate = useNavigate()
   const owner = useOwner(side, search.owner ?? null)
+  // Only a new invoice starts with the book's own note, and it is always sent, so an emptied one stays empty.
+  const noted = side.name === 'customer' && !search.credit
+  const settings = useSettings()
   const title = `New ${search.credit ? (side.name === 'customer' ? 'credit note' : 'vendor credit note') : side.document}`
   const editor = (given?: Owner) => (
     <DocumentEditor
       key={`${search.credit}`}
       side={side}
       owner={given}
+      printedNote={noted ? settings.data?.default_printed_note : ''}
       creditNote={search.credit}
-      onSaved={(saved, post) => void navigate({ to: onePath(side), params: { documentId: saved.id }, search: post ? { post: true } : {}, replace: true })}
+      onSaved={(saved, post) => (justSaved.id = saved.id, void navigate({ to: onePath(side), params: { documentId: saved.id }, search: post ? { post: true } : {}, replace: true }))}
       onCancel={() => void navigate({ to: listPath(side) })}
     />
   )
   return (
     <Page title={title} above={<Back side={side} />}>
       {canEdit ? (
-        <Sheet>{search.owner ? <QueryState query={owner}>{(o) => editor(o)}</QueryState> : editor()}</Sheet>
+        <Sheet>
+          {noted && !settings.data ? (
+            <QueryState query={settings}>{() => null}</QueryState>
+          ) : search.owner ? (
+            <QueryState query={owner}>{(o) => editor(o)}</QueryState>
+          ) : (
+            editor()
+          )}
+        </Sheet>
       ) : (
         <Notice tone="info">You can look at this book, but not change it. Ask an admin if you need to.</Notice>
       )}
@@ -225,6 +240,13 @@ function DocumentPage({ side, document: d, post }: { side: Side; document: Busin
   const credits = usableCredits(d, useOpenItems(side, d.date_posted && canEdit ? d.owner_id : null).data?.credits)
   const [asking, setAsking] = useState<Asking>(post && !d.date_posted && canEdit ? 'post' : null)
   const [deleted, setDeleted] = useState(false)
+  useEffect(() => {
+    if (justSaved.id !== d.id) return
+    justSaved.id = null
+    // The question to post has the keyboard already.
+    if (!post) document.querySelector('h1')?.focus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on arrival
+  }, [])
   const draft = d.date_posted === null
   const title = documentTitle(d)
   const pdf = `/${side.documents}/${d.id}.pdf`
