@@ -29,6 +29,7 @@ fail() { echo "Error: $*" >&2; exit 1; }
 
 [[ -n $archive ]] || fail "Name the release file. See the top of this script."
 [[ $EUID == 0 ]] || fail "Run this as root."
+command -v systemctl >/dev/null || fail "This needs a machine with systemd."
 [[ $name =~ ^[a-z][a-z0-9-]{0,30}$ ]] || fail "The name may hold a-z, 0-9 and dashes."
 [[ -f $archive && -f $archive.sha256 ]] || fail "$archive and $archive.sha256 must both exist."
 
@@ -114,9 +115,12 @@ if [[ $start == 0 || -z $previous ]] || grep -q replace-with "$config"; then
     [[ $start == 1 || -z $previous || $previous == "$release" ]] || fail "--no-start cannot upgrade an installation."
     if [[ -z $previous ]]; then
         switch "$release"
+    fi
+    # Not enabled while the example is unchanged: a first start would make its address the admin.
+    if grep -q replace-with "$config"; then start=0; else
         systemctl enable --quiet "$name.service" "${timers[@]}"
     fi
-    if [[ $start == 0 ]] || grep -q replace-with "$config"; then
+    if [[ $start == 0 ]]; then
         say "Installed $version. Not started: fill in $config, then run this again."
         exit 0
     fi

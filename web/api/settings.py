@@ -69,6 +69,8 @@ class Settings:
                 raise SettingsError("Set either GNCWEB_DEV_USER or the GNCWEB_CF_ settings, not both.")
         elif not (self.cf_team and self.cf_aud):
             raise SettingsError("GNCWEB_CF_TEAM and GNCWEB_CF_AUD are both required.")
+        elif "replace-with" in self.cf_aud:
+            raise SettingsError("GNCWEB_CF_AUD still holds the example text.")
         else:
             team = self.cf_team.lower().removesuffix(TEAM_SUFFIX)
             if not re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?", team):

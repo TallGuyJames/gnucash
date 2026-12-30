@@ -321,6 +321,7 @@ def test_settings_from_environment():
         {"GNCWEB_DATA": ""},
         {"GNCWEB_CF_TEAM": ""},
         {"GNCWEB_CF_AUD": ""},
+        {"GNCWEB_CF_AUD": "replace-with-the-application-audience-tag"},
         {"GNCWEB_CF_TEAM": "evil.example/x"},
         {"GNCWEB_PORT": "abc"},
         {"GNCWEB_ACCENT": "red; x"},
