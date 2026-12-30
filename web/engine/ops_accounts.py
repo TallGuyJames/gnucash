@@ -21,8 +21,13 @@ def account_id(account):
     return account.GetGUID().to_string()
 
 
+def commodity_of(book, account):
+    # The engine makes its "Trading" grouping accounts without a currency.
+    return account.GetCommodity() or book.default_currency()
+
+
 def serialize(book, account):
-    commodity = account.GetCommodity()
+    commodity = commodity_of(book, account)
     fraction = account.GetCommoditySCU()
     parent = account.get_parent()
     content = {
@@ -142,8 +147,9 @@ def update(book, *, id, version, name=UNSET, type=UNSET, parent_id=UNSET, curren
     moved = native.pointer(parent) != native.pointer(old_parent)
     new_type = account.GetType() if type is UNSET else _check_type(type)
     retyped = new_type != account.GetType()
-    commodity = account.GetCommodity() if currency is UNSET else book.commodity(currency)
-    recurrencied = commodity_name(commodity) != commodity_name(account.GetCommodity())
+    before = commodity_of(book, account)
+    commodity = before if currency is UNSET else book.commodity(currency)
+    recurrencied = commodity_name(commodity) != commodity_name(before)
     in_use = bool(account.GetSplitList())
     if retyped or moved:
         _check_place(new_type, parent, "parent_id" if moved else "type")

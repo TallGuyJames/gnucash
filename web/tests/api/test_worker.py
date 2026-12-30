@@ -132,7 +132,7 @@ def test_book_that_cannot_be_opened(scenario, book):
 
     async def test(client):
         lost(await client.get("/api/v1/accounts"))
-        assert (await client.get("/api/v1/me")).status_code == 200
+        assert (await client.get("/api/v1/me")).json()["currency"] is None
         assert (await client.get("/healthz")).json() == {"ok": True}
         lost(await client.post(URL, json=transaction()))
         assert await outcomes(client) == []  # It was never sent, so nothing is in doubt.
