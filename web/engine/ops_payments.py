@@ -14,7 +14,8 @@ from .business import (SIDES, any_owner, discard_if_empty, document_direction, d
 from .errors import conflict, invalid, not_found
 from .ops_accounts import BUSINESS
 from .ops_owners import open_credits
-from .ops_transactions import _after, _confirm, _date_range, _has_reconciled
+from .ops_transactions import (_after, _confirm, _date_range, _has_reconciled,
+                               check_not_closed, check_open)
 from .registry import op
 from .values import (check_version, content_version, parse_amount, parse_bool, parse_date,
                      parse_limit, parse_text)
@@ -209,6 +210,7 @@ def create(book, *, owner_id, date, amount, account_id, documents=(), posted_acc
     side, owner = any_owner(book, owner_id)
     parse_bool(refund, "refund")
     day = parse_date(date)
+    check_open(book, day)
     memo, number = parse_text(memo, "memo"), parse_text(number, "number", limit=100)
     chosen = _read_documents(book, side, owner_id, list(documents)
                              if isinstance(documents, tuple) else documents, refund)
@@ -278,11 +280,10 @@ def create(book, *, owner_id, date, amount, account_id, documents=(), posted_acc
 
 # Undoing
 
-def _check_open(transaction, confirm_reconciled):
+def _check_editable(book, transaction, confirm_reconciled):
     if transaction.GetReadOnly():
         raise conflict(f"This payment cannot be changed: {transaction.GetReadOnly()}")
-    if transaction.IsReadonlyByPostedDate():
-        raise conflict("This payment is older than the book allows to be changed.")
+    check_not_closed(book, transaction)
     _confirm(confirm_reconciled, _has_reconciled(transaction))
 
 
@@ -292,7 +293,7 @@ def delete(book, *, id, version, confirm_reconciled=False):
     transaction = find_payment(book, id)
     now = serialize(book, transaction)
     check_version(version, now["version"])
-    _check_open(transaction, confirm_reconciled)
+    _check_editable(book, transaction, confirm_reconciled)
     _, _, splits = _owner_splits(transaction)
     lots = {nb.guid(split_lot(s)): split_lot(s) for s in splits}
     if now["kind"] == "payment":
@@ -321,8 +322,9 @@ def unapply(book, *, id, version, document_id):
         raise conflict("Undo the refund instead.")
     if document_id not in {d["id"] for d in now["documents"]}:
         raise invalid("This payment is not on that document.", "document_id")
-    if transaction.GetReadOnly() or transaction.IsReadonlyByPostedDate():
+    if transaction.GetReadOnly():
         raise conflict("This payment can no longer be changed.")
+    check_not_closed(book, transaction)
     side, owner_id, splits = _owner_splits(transaction)
     _, owner = any_owner(book, owner_id)
     moving = [s for s in splits if nb.guid(lot_document(split_lot(s))) == document_id]
