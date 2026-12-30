@@ -18,6 +18,8 @@ its `.sha256`, and `install_release.sh`. As root:
    `runuser -u gncweb -- /opt/gncweb/current/web/deploy/new_book.sh /var/lib/gncweb/book.gnucash --chart business`.
    With neither, the next step makes an empty book and the app helps you set it up.
 4. Run the same command again. It starts the server and checks it.
+5. Open the public address and sign in. Do this before you enter anything: so far sign-in has been
+   tested only with made-up keys, not with a real Cloudflare team.
 
 Do not rename the machine while the server runs: the lock in the book names the host.
 
