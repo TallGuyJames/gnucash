@@ -44,6 +44,8 @@ class Settings:
     bind: str = "127.0.0.1"
     port: int = 8000
     origin: str = ""
+    name: str = "GnuCash"
+    accent: str = ""
     ui: Path = DEFAULT_UI
     max_json: int = 1024 * 1024
     max_upload: int = 20 * 1024 * 1024
@@ -75,6 +77,9 @@ class Settings:
         if self.origin and not re.fullmatch(r"https?://[^/\s]+", self.origin):
             raise SettingsError("GNCWEB_ORIGIN must look like https://books.example.com.")
 
+        if self.accent and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.accent):
+            raise SettingsError("GNCWEB_ACCENT must be a color like #1a7f5a.")
+
     @property
     def issuer(self) -> str:
         return f"https://{self.cf_team}{TEAM_SUFFIX}"
@@ -105,6 +110,8 @@ class Settings:
             bind=env.get("GNCWEB_BIND") or cls.bind,
             port=number("GNCWEB_PORT", cls.port, int),
             origin=env.get("GNCWEB_ORIGIN", "").rstrip("/").lower(),
+            name=env.get("GNCWEB_NAME", "").strip() or cls.name,
+            accent=env.get("GNCWEB_ACCENT", "").strip(),
             ui=Path(env.get("GNCWEB_UI") or DEFAULT_UI),
             max_json=number("GNCWEB_MAX_JSON", cls.max_json, int),
             max_upload=number("GNCWEB_MAX_UPLOAD", cls.max_upload, int),

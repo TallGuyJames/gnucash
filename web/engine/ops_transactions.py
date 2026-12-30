@@ -104,6 +104,9 @@ def _read_lines(book, splits, currency, existing):
             if account.GetType() in BUSINESS:
                 raise invalid("Use an invoice, bill or payment to change this account.",
                               f"{field}.account_id")
+            if account.GetType() == c.ACCT_TYPE_TRADING:
+                raise invalid("GnuCash fills in trading accounts itself.",
+                              f"{field}.account_id")
         value = parse_amount(given.get("value"), fraction, f"{field}.value")
         commodity = account.GetCommodity()
         same_currency = commodity_name(commodity) == commodity_name(currency)

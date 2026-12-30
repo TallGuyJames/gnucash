@@ -47,7 +47,7 @@ def call(real, cloudflare):
             assert response.status_code == expect, response.text
             return response.json()
 
-        call.app = app
+        call.app, call.client = app, client
         yield call
 
 
