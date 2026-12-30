@@ -255,7 +255,8 @@ no online quotes: the engine gets them by running Perl with Finance::Quote.
 
 Trade is the Transaction with `realised_gain`, null unless it is a sale. The engine matches the
 oldest shares first, and of several purchases on one day the last one first. It records each
-gain in a transaction of its own. A fee without `fee_account_id` is part of the cost, or comes
+gain in a transaction of its own. Returned capital, a split with money and no shares, does not lower
+the cost used for a gain, though `holdings` does count it. A fee without `fee_account_id` is part of the cost, or comes
 off the proceeds. Trades must follow the account's last sale or stock split.
 
 `cost` and `gain` are null, and `needs_gains` true, while an account has sales that were never

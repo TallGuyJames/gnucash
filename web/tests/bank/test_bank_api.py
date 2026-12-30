@@ -431,6 +431,25 @@ def test_import_the_sample_book(api):
     assert len(api("GET", "/accounts")["items"]) == result["accounts"]
 
 
+def test_import_warns_about_postponed_dates(api, real, tmp_path):
+    from web.tests.engine.test_postponed import make
+    make(tmp_path / "x.xml")
+    text = (tmp_path / "x.xml").read_bytes()
+    text = gzip.decompress(text) if text[:2] == b"\x1f\x8b" else text
+    put_off = (b"<sx:deferredInstance><sx:last><gdate>1970-01-01</gdate></sx:last><sx:rem-occur>0</sx:rem-occur>"
+               b"<sx:instanceCount>1</sx:instanceCount></sx:deferredInstance>")
+    data = text.replace(b"</sx:schedule>", b"</sx:schedule>" + put_off)
+    error = api.upload(data, expect=409, role="admin", path="/book/import")["error"]
+    assert error["field"] == "confirm_lost_dates" and "Rent on January 5, 2026." in error["message"]
+    assert api("GET", "/accounts")["items"] == [] and not (real.data / "replaced").exists()
+    assert api("GET", "/audit?op=book", role="admin")["items"] == []
+    response = api.client.post(f"{V1}/book/import?confirm_lost_dates=true", content=data,
+                               headers=headers("admin", **{"Content-Type": "application/octet-stream"}))
+    assert response.status_code == 201, response.text
+    result = response.json()
+    assert result["accounts"] == 2 and result["lost_dates"] == [{"name": "Rent", "date": "2026-01-05"}]
+
+
 def test_whole_book_refusals(api, real):
     plain = SAMPLE.read_bytes()
     plain = gzip.decompress(plain) if plain[:2] == b"\x1f\x8b" else plain
