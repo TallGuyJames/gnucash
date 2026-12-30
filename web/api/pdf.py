@@ -9,12 +9,14 @@ logo sent with it.
 import asyncio
 import io
 import logging
+import signal
 import struct
 import sys
 import tempfile
 
 TIMEOUT = 60  # seconds
 MEMORY = 1024 * 1024 * 1024  # bytes of address space
+log = logging.getLogger("gncweb.pdf")
 LOGO = "logo:"  # the address a page uses for the logo
 MAX_PIXELS = 25_000_000
 LOGO_SIZE = (1200, 600)  # sharp at the size it is printed
@@ -72,24 +74,29 @@ async def _run(job: str, data: bytes) -> tuple[int, bytes]:
         try:
             result, problem = await asyncio.wait_for(process.communicate(data), TIMEOUT)
         except TimeoutError:
+            log.error("%s stopped after %s seconds, with %s bytes to work on", job, TIMEOUT, len(data))
             raise ApiError("unavailable", "This took too long. Try again shortly.") from None
         finally:
             if process.returncode is None:
                 process.kill()
                 await process.wait()
-    if process.returncode not in (0, REFUSED):
-        logging.getLogger("gncweb.pdf").error(
-            "%s failed (%s): %s", job, process.returncode, problem.decode("utf-8", "replace")[-2000:]
-        )
-    return process.returncode, result
+    status = process.returncode
+    if status and (job, status) != ("picture", REFUSED):
+        # A process that the system kills, usually for want of memory, leaves no words of its own.
+        reason = f"killed by {signal.Signals(-status).name}" if status < 0 else f"status {status}"
+        said = problem.decode("utf-8", "replace").strip()[-2000:] or "no message"
+        log.error("%s failed (%s, %s bytes to work on): %s", job, reason, len(data), said)
+    return status, result
 
 
 async def to_pdf(html: str, logo: bytes = b"") -> bytes:
     from .errors import ApiError
 
     status, pdf = await _run("pdf", struct.pack(">Q", len(logo)) + logo + html.encode())
+    if not status and not pdf.startswith(b"%PDF-"):
+        log.error("pdf gave %s bytes that are not a PDF", len(pdf))
     if status or not pdf.startswith(b"%PDF-"):
-        raise ApiError("engine", "The PDF could not be made.")
+        raise ApiError("engine", "The PDF could not be made. Try again shortly.")
     return pdf
 
 

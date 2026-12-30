@@ -285,7 +285,6 @@ REPORTS = {
             Option("notes", "Message at the bottom", "text", "Display", "Extra Notes",
                    "Thank you for your patronage!"),
             _flag("show_payments", "Show payments", "Display", "Payments", True),
-            _flag("show_invoice_notes", "Show the invoice's notes", "Display", "Invoice Notes", False),
         ),
     ),
     "budget_report": Report(

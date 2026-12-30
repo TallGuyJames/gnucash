@@ -3,13 +3,17 @@
 import asyncio
 import io
 import os
+import random
 import re
 import signal
 import socket
 import sqlite3
+import struct
 import subprocess
+import zlib
 from contextlib import closing
 from decimal import Decimal
+from fractions import Fraction
 
 import pytest
 from PIL import Image
@@ -250,8 +254,8 @@ def test_other_pdfs(shop, tmp_path):
     assert "Synthetic Vendor" in page and "$1,234,567.80" in page
 
 
-def pages(shop, document, tmp_path):
-    response = shop.client.get(f"{V1}/invoices/{document['id']}.pdf", headers=headers("viewer"))
+def pages(shop, document, tmp_path, kind="invoices"):
+    response = shop.client.get(f"{V1}/{kind}/{document['id']}.pdf", headers=headers("viewer"))
     assert response.status_code == 200, response.text
     return pdf_text(response.content, tmp_path).split("\f")[:-1]
 
@@ -321,6 +325,133 @@ def test_long_invoice_pdf_starts_on_the_first_page(shop, tmp_path):
     for number, page in enumerate(found):
         assert ("Description" in page) == ("Item" in page), number  # the headings are repeated
     assert [int(n) for n in re.findall(r"Item (\d+)\.", "".join(found))] == list(range(60))
+
+
+@pytest.mark.parametrize("kind", ["invoices", "bills"])
+@pytest.mark.parametrize("credit_note", [False, True])
+def test_private_notes_never_reach_the_pdf(shop, tmp_path, monkeypatch, kind, credit_note):
+    """The printed page is made from this HTML and the logo, and nothing else."""
+    sent = []
+
+    async def keep(html, logo=b""):
+        sent.append(html)
+        return await to_pdf(html, logo)
+
+    to_pdf = api_pdf.to_pdf
+    monkeypatch.setattr(api_reports, "to_pdf", keep)
+    owners, account = ("customers", "Sales") if kind == "invoices" else ("vendors", "Rent")
+    owner = shop("POST", f"/{owners}", {"name": "Someone", "notes": "PRIVATE owner"})
+    lines = [{"account_id": shop.id[account], "price": "5.00", "description": "Shown", "notes": "PRIVATE line"}]
+    made = shop("POST", f"/{kind}", {"owner_id": owner["id"], "credit_note": credit_note, "lines": lines,
+                                     "notes": "PRIVATE remark", "printed_note": "For them"})  # fmt: skip
+    path = f"/{kind}/{made['id']}"
+    (tmp_path / "x").mkdir()
+    for step in ("draft", "posted", "paid"):
+        if step == "posted":
+            made = shop("POST", f"{path}/post", {"version": made["version"], "date": "2026-01-06",
+                                                 "memo": "PRIVATE memo"})  # fmt: skip
+        if step == "paid" and not credit_note:
+            shop("POST", "/payments", {"owner_id": owner["id"], "date": "2026-01-07", "amount": "2.00",
+                                       "account_id": shop.id["Bank"], "documents": [{"id": made["id"]}],
+                                       "memo": "PRIVATE payment"})  # fmt: skip
+        pdf = shop.client.get(f"{V1}{path}.pdf", headers=headers("viewer")).content
+        text = pdf_text(pdf, tmp_path)
+        (tmp_path / "x.pdf").write_bytes(pdf)
+        about = subprocess.run(["pdfinfo", tmp_path / "x.pdf"], capture_output=True, text=True, check=True).stdout
+        files = subprocess.run(["pdfdetach", "-list", tmp_path / "x.pdf"], capture_output=True, text=True).stdout
+        assert "For them" in text and "Shown" in text and files.startswith("0 embedded")
+        assert "PRIVATE" not in sent[-1] + text + about
+    assert len(sent) == 3 and shop("GET", path)["notes"] == "PRIVATE remark"
+
+
+@needs_reports
+def test_no_report_shows_private_notes(shop):
+    made = shop("POST", "/invoices", draft(shop, notes="PRIVATE remark"))
+    body = {"options": {"invoice": made["id"]}}
+    run = shop("POST", "/reports/invoice/run", body, role="viewer", expect=200)
+    page = shop.client.get(run["url"], headers=headers("viewer")).text
+    assert "Widgets" in page and "PRIVATE" not in page
+    body["options"]["show_invoice_notes"] = True
+    shop("POST", "/reports/invoice/run", body, role="viewer", expect=422)
+
+
+def test_pdf_totals_against_an_independent_sum(shop, tmp_path):
+    """Worked out here with exact fractions, then compared with each labelled row of the PDF."""
+    rng, rates = random.Random(4), {"One": "8.875", "Two": "19"}
+    tables = {name: shop("POST", "/tax_tables", {"name": name, "entries": [
+        {"account_id": shop.id["Tax"], "amount": rate}]})["id"] for name, rate in rates.items()}  # fmt: skip
+    vendor = shop("POST", "/vendors", {"name": "Synthetic Vendor"})
+
+    def cents(value):
+        whole, rest = divmod(abs(value) * 100, 1)
+        assert rest != Fraction(1, 2)  # chosen so that the way halves are rounded does not matter
+        return Decimal(int(whole) + (rest > Fraction(1, 2))) / 100 * (-1 if value < 0 else 1)
+
+    for number in range(16):
+        kind, credit = ("invoices", "bills")[number % 3 == 2], number % 4 == 3
+        lines, amounts, tax = [], [], Fraction(0)
+        while len(lines) < rng.randint(2, 6):
+            name, included, taxable = rng.choice(("One", "Two")), rng.random() < 0.5, rng.random() < 0.8
+            quantity, price = rng.choice(("1", "3", "2.25", "0.333", "120")), rng.choice(
+                ("9.99", "19.95", "33.33", "1234.56", "47.115"))  # fmt: skip
+            off = rng.choice(("0", "2.5", "10")) if kind == "invoices" else "0"
+            rate = Fraction(rates[name]) / 100 if taxable else Fraction(0)
+            net = Fraction(quantity) * Fraction(price)
+            net = (net / (1 + rate) if included else net) * (1 - Fraction(off) / 100)
+            if net * 100 % 1 == Fraction(1, 2):
+                continue
+            line = {"account_id": shop.id["Sales" if kind == "invoices" else "Rent"], "quantity": quantity,
+                    "price": price, "taxable": taxable, "tax_table_id": tables[name], "tax_included": included,
+                    "description": f"Line {len(lines)}."}  # fmt: skip
+            lines.append(line | ({"discount": off} if kind == "invoices" else {}))
+            amounts.append(cents(net))
+            tax += net * rate
+        total = sum(amounts) + cents(tax)
+        made = shop("POST", f"/{kind}", {"owner_id": shop.customer["id"] if kind == "invoices" else vendor["id"],
+                                         "credit_note": credit, "lines": lines})  # fmt: skip
+        drawn = " ".join(pages(shop, made, tmp_path, kind))
+        assert row(drawn, "Total") == total  # known before it is posted
+        shop("POST", f"/{kind}/{made['id']}/post", {"version": made["version"], "date": "2026-03-31"})
+        drawn = " ".join(pages(shop, made, tmp_path, kind))
+        assert [row(drawn, f"Line {n}.") for n in range(len(lines))] == amounts
+        assert row(drawn, "Subtotal") == sum(amounts) and row(drawn, "Total") == total
+        assert row(drawn, "Tax") == (cents(tax) if tax else None)
+        assert row(drawn, "Credit left" if credit else "Amount due", last=True) == total
+
+
+def row(text, label, last=False):
+    """The last amount on the line of text that starts with the label."""
+    found = [line for line in text.splitlines() if line.strip().startswith(label)]
+    if not found:
+        return None
+    return Decimal(re.findall(r"\$([0-9,]+\.[0-9]{2})", found[-1 if last else 0])[-1].replace(",", ""))
+
+
+def test_hostile_logos(shop):
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    def png(width, height, *chunks):
+        start = chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        return b"\x89PNG\r\n\x1a\n" + start + b"".join(chunks) + chunk(b"IEND", b"")
+
+    bomb = chunk(b"zTXt", b"a\0\0" + zlib.compress(b"x" * 200_000_000, 9))
+    pixels = chunk(b"IDAT", zlib.compress(b"\0\0\0\0"))
+    for data in (png(1, 1, bomb, pixels), png(2**31 - 1, 2**31 - 1, pixels), png(0, 0, pixels), png(5000, 4999),
+                 b"%PDF-1.4\n" + picture(), b"GIF89a" + picture(), picture("TIFF"), picture("ICO", size=(16, 16)),
+                 b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 9 9\n"):  # fmt: skip
+        response = send_logo(shop, data)
+        assert response.status_code == 422, (data[:12], response.text)
+    shop("GET", "/settings/logo", expect=404)
+    for size in ((1, 9000), (9000, 1)):  # shrinks to no width at all if nobody watches
+        done = send_logo(shop, picture(size=size)).json()
+        assert done["width"] >= 1 <= done["height"], done
+    made = shop("POST", "/invoices", draft(shop))
+    assert shop.client.get(f"{V1}/invoices/{made['id']}.pdf", headers=headers()).status_code == 200
+    # A refused picture leaves the old one in place.
+    assert send_logo(shop, b"text").status_code == 422
+    assert shop("DELETE", "/settings/logo", role="admin") == {"deleted": True}
+    assert b"/Image" not in shop.client.get(f"{V1}/invoices/{made['id']}.pdf", headers=headers()).content
 
 
 def test_pdfs_wait_for_their_turn(monkeypatch, tmp_path):
@@ -422,14 +553,30 @@ def test_pdf_needs_no_gtk():
     assert "gtk" not in maps.lower() and "gdk" not in maps.lower()
 
 
-def test_pdf_failures_are_reported(monkeypatch):
+def test_pdf_failures_are_reported(monkeypatch, caplog):
     monkeypatch.setattr(api_pdf, "TIMEOUT", 0.05)
     with pytest.raises(ApiError) as caught:
         asyncio.run(api_pdf.to_pdf("<p>x</p>"))
-    assert caught.value.code == "unavailable"
+    assert caught.value.code == "unavailable" and "stopped after 0.05 seconds" in caplog.text
     monkeypatch.setattr(api_pdf, "TIMEOUT", 60)
     monkeypatch.setattr(api_pdf, "MEMORY", 20 * 1024 * 1024)
     for job in (api_pdf.to_pdf("<p>x</p>"), api_pdf.to_logo(picture())):
         with pytest.raises(ApiError) as caught:
             asyncio.run(job)
         assert caught.value.code == "engine"
+    assert "pdf failed (" in caplog.text and "picture failed (" in caplog.text
+
+
+@pytest.mark.parametrize("program, reason", [
+    ("import os; os.kill(os.getpid(), 9)", "killed by SIGKILL, 15 bytes to work on): no message"),
+    ("raise MemoryError", "MemoryError"),
+    ("raise SystemExit(3)", "status 3"),  # means a refused picture only when it was given one
+    ("print('nothing')", "8 bytes that are not a PDF"),
+])  # fmt: skip
+def test_the_log_says_why_a_pdf_failed(monkeypatch, tmp_path, caplog, program, reason):
+    """One failed without a word: the system had killed it."""
+    (tmp_path / "broken.py").write_text(program)
+    monkeypatch.setattr(api_pdf, "__file__", str(tmp_path / "broken.py"))
+    with pytest.raises(ApiError) as caught:
+        asyncio.run(api_pdf.to_pdf("<p>x</p>"[:7]))
+    assert reason in caplog.text and "Try again" in caught.value.message
