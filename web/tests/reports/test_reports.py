@@ -1,0 +1,622 @@
+"""Every offered report, run on a synthetic book.
+
+Needs GNCWEB_GNUCASH: an install prefix or build directory that has the headless reports and
+the Python bindings (the bindings only make the test book). Expected figures come from the
+engine's own account balances, worked out in make_book.py, not from the reports.
+"""
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from contextlib import closing
+from datetime import date
+from html import unescape
+from html.parser import HTMLParser
+from pathlib import Path
+
+import pytest
+
+from web import reports
+from web.reports import ReportError, catalogue, run_report
+from web.reports.catalogue import REPORTS, build_request
+from web.reports.sanitize import clean, encode
+
+PERIOD = {"start": "2025-01-01", "end": "2025-06-30"}
+DAY = {"date": "2025-06-30"}
+
+
+def make(script, folder):
+    path, facts = folder / "book.gnucash", folder / "facts.json"
+    env = reports._environment(folder)
+    env["PYTHONPATH"] = str(next(Path(os.environ["GNCWEB_GNUCASH"]).glob("lib/python3*/site-packages")))
+    subprocess.run(
+        [sys.executable, Path(__file__).with_name(script), path, facts],
+        env=env, check=True, capture_output=True, timeout=60,
+    )
+    path.chmod(0o444)
+    return path, json.loads(facts.read_text())
+
+
+@pytest.fixture(scope="session")
+def book(tmp_path_factory):
+    return make("make_book.py", tmp_path_factory.mktemp("book"))
+
+
+@pytest.fixture(scope="session")
+def awkward(tmp_path_factory):
+    return make("make_awkward_book.py", tmp_path_factory.mktemp("awkward"))
+
+
+@pytest.fixture(scope="session")
+def facts(book):
+    return book[1]
+
+
+@pytest.fixture(scope="session")
+def requests(facts):
+    accounts = facts["accounts"]
+    return {
+        "balance_sheet": DAY,
+        "income_statement": PERIOD,
+        "cash_flow": PERIOD,
+        "equity_statement": PERIOD,
+        "trial_balance": DAY,
+        "general_ledger": PERIOD,
+        "general_journal": PERIOD,
+        "transaction_report": PERIOD,
+        "account_summary": DAY,
+        "reconcile_report": PERIOD | {"account": accounts["checking"]},
+        "receivable_aging": DAY,
+        "payable_aging": DAY,
+        "customer_report": PERIOD | {"customer": facts["customer"]},
+        "vendor_report": PERIOD | {"vendor": facts["vendor"]},
+        "invoice": {"invoice": facts["invoice"]},
+        "budget_report": {"budget": facts["budget"]},
+        "investment_portfolio": DAY,
+    }
+
+
+@pytest.fixture
+def run(book, requests):
+    def go(report, **options):
+        return asyncio.run(run_report(book[0], report, requests[report] | options))
+
+    return go
+
+
+def cells(html):
+    """The page's text, one item per table cell."""
+    body = html[html.index("<body>"):]
+    parts = re.split(r"</?(?:td|th|tr|table|h3|div|br)\b[^>]*>", body)
+    texts = (unescape(re.sub(r"<[^>]*>", "", part)).strip() for part in parts)
+    return [text for text in texts if text]
+
+
+def cents(text):
+    match = re.fullmatch(r"(-?)\$([\d,]+)\.(\d\d)", text)
+    return match and (-1 if match[1] else 1) * int(match[2].replace(",", "") + match[3])
+
+
+def amounts(html, label):
+    """The run of money cells that follows the last cell reading `label`."""
+    texts = cells(html)
+    at = len(texts) - 1 - texts[::-1].index(label)
+    found = []
+    for text in texts[at + 1:]:
+        if cents(text) is None:
+            break
+        found.append(cents(text))
+    return found
+
+
+def change(facts, *keys, start="2024-12-31", end="2025-06-30"):
+    return sum(facts["balances"][end][key] - facts["balances"][start][key] for key in keys)
+
+
+def net_income(facts, **dates):
+    return -change(facts, "sales", "interest", "rent", "supplies", **dates)
+
+
+def assets(facts, day="2025-06-30"):
+    held = facts["balances"][day]
+    # Shares are in hundredths; the only price is 60.00.
+    return held["checking"] + held["savings"] + held["receivable"] + held["stock"] * 60
+
+
+# Safety
+
+
+@pytest.mark.parametrize("report", REPORTS)
+def test_page_is_safe_and_book_is_untouched(report, run, book):
+    before = hashlib.sha256(book[0].read_bytes()).hexdigest()
+    files = sorted(os.listdir(book[0].parent))
+    html = run(report)
+    assert hashlib.sha256(book[0].read_bytes()).hexdigest() == before
+    assert sorted(os.listdir(book[0].parent)) == files
+
+    seen = []
+
+    class Look(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            seen.append(tag)
+            assert tag not in {"script", "img", "a", "link", "iframe", "object", "base", "form"}
+            for name, _ in attrs:
+                assert not name.startswith("on") and name not in {"href", "src", "srcset", "action"}
+
+    Look().feed(html)
+    assert "table" in seen
+    assert not re.search(r"https?://|file:|gnc-\w+:|url\(|@import", html)
+    assert not re.search("[\ue0f0-\ue0f4]", html)
+    assert "@page" in html and "default-src 'none'" in html
+
+
+@pytest.mark.parametrize("report, which", [
+    ("general_ledger", 0), ("general_ledger", 1), ("general_journal", 1), ("transaction_report", 1),
+    ("balance_sheet", 0), ("trial_balance", 0), ("account_summary", 0), ("cash_flow", 0),
+    ("receivable_aging", 2), ("customer_report", 2), ("invoice", 2), ("invoice", 3),
+])
+def test_hostile_text_is_shown_as_text(report, which, run, facts):
+    html = run(report)
+    assert facts["hostile"][which] in " ".join(cells(html))
+    assert "<script" not in html.lower()
+
+
+def test_cleaner_drops_what_a_report_should_never_contain():
+    page = clean(
+        '<style>p{color:red}q{background:url(http://x/)}</style>'
+        '<body onload="x()"><p style="background:url(//x)" onclick="x()">a &amp; b &lt;i&gt;</p>'
+        '<a href="javascript:x()">link</a><img src="http://x/"/><script>bad()</script>'
+        '<svg><script>bad()</script></svg><iframe src="//x">bad</iframe>' + encode("<b>'\"&"),
+        "T<i>",
+    )
+    body = page[page.index("<body>"):]
+    assert body == "<body><p>a &amp; b &lt;i&gt;</p>link&lt;b&gt;&#x27;&quot;&amp;</body></html>\n"
+    assert "url(" not in page and "color:red" in page and "T&lt;i&gt;" in page
+
+
+def test_encoding_is_undone_exactly():
+    text = "<a> & \"b\" 'c' &amp; ＜全角＞ ＆ ＂ ＇"
+    page = clean(f"<p>{encode(text)}</p>", "T")
+    assert unescape(re.search("<p>(.*)</p>", page)[1]) == text
+
+
+def test_option_text_is_never_code(run):
+    text = '") (system "touch /tmp/gncweb-pwned") <script>x</script> #{a}# \\'
+    html = run("invoice", title=text, notes=text)
+    assert " ".join(cells(html)).count(text) == 2
+    assert not Path("/tmp/gncweb-pwned").exists()
+
+
+def test_no_gui_library_in_the_process(tmp_path):
+    env = reports._environment(tmp_path)
+    modules = "(gnucash report) (gnucash reports) (gnucash report stylesheets css)"
+    script = f'(use-modules (ice-9 textual-ports) {modules})' \
+             '(display (call-with-input-file "/proc/self/maps" get-string-all))'
+    maps = subprocess.run(["guile", "--no-auto-compile", "-c", script], env=env, check=True,
+                          capture_output=True, text=True, timeout=60).stdout
+    assert "libgnc-report" in maps
+    assert not re.search(r"libgtk|libgdk|webkit", maps, re.I)
+
+
+# Figures
+
+
+def test_balance_sheet(run, facts):
+    html = run("balance_sheet")
+    held = facts["balances"]["2025-06-30"]
+    liabilities = -held["card"] - held["payable"]
+    assert amounts(html, "Total For Asset") == [assets(facts)]
+    assert amounts(html, "Total For Liability") == [liabilities]
+    assert amounts(html, "Total For Equity") == [assets(facts) - liabilities]
+    assert amounts(html, "Total For Liability and Equity") == [assets(facts)]
+    assert amounts(html, "Retained Earnings") == [net_income(facts)]
+
+
+def test_balance_sheet_compared_by_quarter(run, facts):
+    html = run("balance_sheet", compare="QuarterDelta", start="2024-12-31")
+    expected = [assets(facts, day) for day in ("2025-06-30", "2025-03-31", "2024-12-31")]
+    assert amounts(html, "Total For Asset") == expected
+    assert amounts(html, "Total For Liability and Equity") == expected
+
+
+def test_income_statement(run, facts):
+    html = run("income_statement")
+    assert amounts(html, "Total For Income") == [-change(facts, "sales", "interest")]
+    assert amounts(html, "Total For Expense") == [change(facts, "rent", "supplies")]
+    assert amounts(html, "Total For Net Income") == [net_income(facts)]
+
+
+def test_income_statement_compared_by_quarter(run, facts):
+    html = run("income_statement", compare="QuarterDelta")
+    assert amounts(html, "Total For Net Income") == [
+        net_income(facts),
+        net_income(facts, start="2025-03-31"),
+        net_income(facts, end="2025-03-31"),
+    ]
+
+
+def test_accounts_and_depth_options(run, facts):
+    html = run("income_statement", accounts=[facts["accounts"]["rent"]])
+    assert amounts(html, "Total For Expense") == [change(facts, "rent")]
+    assert "Sales" not in cells(html)
+    assert "Checking" in cells(run("balance_sheet"))
+    shallow = run("balance_sheet", depth="1")
+    assert "Checking" not in cells(shallow)
+    assert amounts(shallow, "Total For Asset") == [assets(facts)]
+
+
+def test_cash_flow(run, facts):
+    # Bank accounts plus the shares, which were bought for 500.00.
+    assert amounts(run("cash_flow"), "Difference") == [change(facts, "checking", "savings") + 50000]
+
+
+def test_full_account_names_use_a_colon(run):
+    assert "Assets:Accounts receivable" in cells(run("cash_flow"))
+    assert "Assets:Checking" in cells(run("general_journal"))
+
+
+def test_equity_statement(run, facts):
+    html = run("equity_statement")
+    held = facts["balances"]["2025-06-30"]
+    assert amounts(html, "Net income for Period") == [net_income(facts)]
+    assert amounts(html, "Withdrawals for Period") == [held["draws"]]
+    assert amounts(html, "Capital, 2025-06-30") == [assets(facts) + held["card"] + held["payable"]]
+
+
+def test_trial_balance(run, facts):
+    texts = cells(run("trial_balance"))
+    held = facts["balances"]["2025-06-30"]
+    debits = sum(value for key, value in held.items() if value > 0 and key != "stock") + 50000
+    credits = -sum(value for value in held.values() if value < 0)
+    assert debits == credits
+    assert [cents(text) for text in texts[-2:]] == [debits, credits]
+
+
+def test_general_ledger(run, facts):
+    texts = cells(run("general_ledger"))
+    held = facts["balances"]["2025-06-30"]
+    for key, name, sign in (("checking", "Checking", 1), ("rent", "Rent", 1), ("sales", "Sales", -1),
+                            ("receivable", "Accounts receivable", 1)):
+        # The cell before each total is the last running balance.
+        assert cents(texts[texts.index(f"Total For {name}") - 1]) == sign * held[key]
+
+
+def test_general_ledger_search(run):
+    texts = cells(run("general_ledger", search="refund <SCRIPT>"))
+    assert "$45.67" in texts and "Office rent" not in texts
+
+
+def test_general_journal(run):
+    texts = cells(run("general_journal"))
+    dates = [text for text in texts if re.fullmatch(r"\d{4}-\d\d-\d\d", text)]
+    # 6 rents, 6 sales, 4 others, 2 invoices, 1 bill, 1 payment. The 2024 entries are outside.
+    assert len(dates) == 20 and dates == sorted(dates)
+    assert dates[0] >= "2025-01-01" and dates[-1] <= "2025-06-30"
+    later = cells(run("general_journal", start="2025-06-03", end="2025-06-15"))
+    assert sum(bool(re.fullmatch(r"\d{4}-\d\d-\d\d", text)) for text in later) == 2
+
+
+def test_transaction_report(run, facts):
+    html = run("transaction_report")
+    for key, name in (("checking", "Checking"), ("rent", "Rent"), ("receivable", "Accounts receivable")):
+        assert amounts(html, f"Total For {name}") == [change(facts, key)]
+    unreconciled = cells(run("transaction_report", accounts=[facts["accounts"]["rent"]],
+                             sort_by="date", subtotal="quarterly", detail="multi-line", status="unreconciled"))
+    assert "Office rent" in unreconciled and "Counter sales" not in unreconciled
+
+
+def test_account_summary(run, facts):
+    html = run("account_summary")
+    held = facts["balances"]["2025-06-30"]
+    for key, name in (("checking", "Checking"), ("sales", "Sales"), ("card", "Credit card"),
+                      ("draws", "Owner draws"), ("supplies", "Supplies")):
+        assert amounts(html, name)[:1] == [held[key]]
+
+
+def test_reconcile_report(run, facts):
+    into, out = amounts(run("reconcile_report"), "Total For Reconciled")
+    assert (into, out) == (1000000, 3 * 120000)
+    into, out = amounts(run("reconcile_report"), "Grand Total")
+    assert into - out == facts["balances"]["2025-06-30"]["checking"]
+
+
+def test_aging(run, facts):
+    held = facts["balances"]["2025-06-30"]
+    for report, owed in (("receivable_aging", held["receivable"]), ("payable_aging", -held["payable"])):
+        *buckets, total = amounts(run(report), "Total")
+        assert len(buckets) == 6 and sum(buckets) == total == owed
+    # Due 12 March, so 110 days late. The second invoice is not due yet.
+    assert amounts(run("receivable_aging"), "Total") == [0, 20000, 0, 0, 0, 49999, 69999]
+
+
+def test_owner_reports(run, facts):
+    held = facts["balances"]["2025-06-30"]
+    assert amounts(run("customer_report"), "Total Due") == [held["receivable"]]
+    assert amounts(run("vendor_report"), "Total Due") == [-held["payable"]]
+
+
+def test_invoice(run, facts):
+    html = run("invoice")
+    assert amounts(html, "Total Price") == [3 * 25000 + 4999]
+    assert amounts(html, "Amount Due") == [3 * 25000 + 4999 - 30000]
+    bill = run("invoice", invoice=facts["bill"], notes="")
+    assert amounts(bill, "Amount Due") == [8250]
+    assert "Thank you for your patronage!" not in cells(bill)
+
+
+def test_budget(run, facts):
+    rent = amounts(run("budget_report"), "Rent")
+    assert rent[-3:] == [6 * 125000, change(facts, "rent"), 6 * 125000 - change(facts, "rent")]
+    assert len(rent) == 7 * 3
+
+
+def test_investment_portfolio(run):
+    html = run("investment_portfolio")
+    # Basis, value, money in, money out, realized, unrealized, total gain.
+    assert amounts(html, "Total")[:7] == [50000, 60000, 50000, 0, 0, 10000, 10000]
+
+
+# Awkward data: tax, credit note, part payments, two currencies, a void, a closed June year
+
+
+YEAR = {"start": "2024-07-01", "end": "2025-06-30"}
+
+
+@pytest.fixture
+def run_awkward(awkward):
+    return lambda report, options: asyncio.run(run_report(awkward[0], report, options))
+
+
+def dollars(held, *keys, rate=120):
+    """Cents, with the euro accounts at the year-end price of 1.20 unless told otherwise."""
+    return sum(held[key] * rate // 100 if key in ("euro", "travel") else held[key] for key in keys)
+
+
+def test_awkward_balance_sheet(run_awkward, awkward):
+    html = run_awkward("balance_sheet", DAY)
+    held = awkward[1]["balances"]["2025-06-30"]
+    owned = dollars(held, "checking", "euro", "receivable")
+    owed = -dollars(held, "payable", "tax")
+    assert amounts(html, "Total For Asset") == [owned]
+    assert amounts(html, "Total For Liability") == [owed]
+    assert amounts(html, "Total For Equity") == [owned - owed]
+    assert amounts(html, "Total For Liability and Equity") == [owned]
+
+
+def test_awkward_profit_ignores_closing_and_void(run_awkward, awkward):
+    html = run_awkward("income_statement", YEAR)
+    held = awkward[1]["before_closing"]["2025-06-30"]
+    income, spent = -held["sales"], dollars(held, "rent", "supplies", "travel")
+    assert income and spent
+    assert amounts(html, "Total For Income") == [income]
+    assert amounts(html, "Total For Expense") == [spent]
+    assert amounts(html, "Total For Net Income") == [income - spent]
+
+
+def test_awkward_trial_balance(run_awkward, awkward):
+    texts = cells(run_awkward("trial_balance", DAY | {"start": "2024-07-01"}))
+    held = awkward[1]["balances"]["2025-06-30"]
+    # This report values euros at their average cost, 1.05.
+    values = [dollars(held, key, rate=105) for key in held]
+    debits, credits = sum(v for v in values if v > 0), -sum(v for v in values if v < 0)
+    assert debits == credits
+    assert [cents(text) for text in texts[-2:]] == [debits, credits]
+
+
+def test_awkward_cash_flow(run_awkward, awkward):
+    start, end = (awkward[1]["balances"][day] for day in ("2024-06-30", "2025-06-30"))
+    # The euro ticket is valued at the price nearest its own date, 1.04.
+    moved = end["checking"] - start["checking"] + (end["euro"] - start["euro"]) * 104 // 100
+    assert amounts(run_awkward("cash_flow", YEAR), "Difference") == [moved]
+
+
+def test_awkward_aging(run_awkward, awkward):
+    held = awkward[1]["balances"]["2025-06-30"]
+    html = run_awkward("receivable_aging", DAY)
+    # Prepaid, current, 0-30, 31-60, 61-90, 91+ days late, total. Paid later still counts as owed.
+    assert amounts(html, "Early \"payer\"") == [-2500, 0, 0, 0, 0, 0, -2500]
+    assert amounts(html, "Oakley") == [0, 0, 5000, 0, 0, 0, 5000]
+    assert amounts(html, "Smith Brothers") == [0, 7000, 0, 0, 0, 0, 7000]
+    assert amounts(html, "O'Brien") == [0, 0, 0, 0, 0, 10000, 10000]
+    assert amounts(html, "Total")[-1] == held["receivable"]
+    bills = run_awkward("payable_aging", DAY)
+    assert amounts(bills, "Paper <Supply> \"Co\"") == [0, 0, 0, 0, 9900, 0, 9900]
+    assert amounts(bills, "Total") == [0, 3000, 0, 0, 9900, 0, -held["payable"]]
+
+
+def test_aging_includes_an_inactive_customer_who_still_owes(run_awkward):
+    assert amounts(run_awkward("receivable_aging", DAY), "Gone away") == [0, 0, 0, 0, 0, 4000, 4000]
+
+
+def test_punctuation_does_not_change_the_order(run_awkward):
+    names = ["Early \"payer\"", "Gone away", "O'Brien", "Oakley", "Smith & Sons", "Smith Brothers"]
+    texts = cells(run_awkward("receivable_aging", DAY))
+    assert [text for text in texts if text in names] == names
+
+
+def test_awkward_names_are_shown_as_typed(run_awkward, awkward):
+    names = awkward[1]["names"]
+    texts = cells(run_awkward("trial_balance", DAY)) + cells(run_awkward("income_statement", YEAR))
+    for key in ("euro", "tax", "retained", "sales", "rent", "supplies", "travel"):
+        assert names[key] in texts, key
+
+
+# Requests
+
+
+def test_catalogue_describes_every_report(facts):
+    listed = json.loads(json.dumps(catalogue(date(2025, 6, 30))))
+    assert [item["id"] for item in listed] == list(REPORTS) and len(listed) == 17
+    for item in listed:
+        # What a form would send back untouched must be accepted.
+        options = {option["id"]: "0" * 32 if option["required"] else option["default"]
+                   for option in item["options"]}
+        assert build_request(item["id"], options)["template"]
+        for option in item["options"]:
+            assert option["label"] and option["type"]
+            assert (option["type"] == "choice") == bool(option["choices"])
+
+
+def test_every_choice_is_accepted_by_gnucash(run):
+    for report, option, value in (
+        (report, option.id, value)
+        for report, spec in REPORTS.items() for option in spec.options
+        for value, _ in option.choices if value != option.default
+    ):
+        assert "<table" in run(report, **{option: value}), (report, option, value)
+
+
+@pytest.mark.parametrize("report, options, code, field", [
+    ("nope", {}, "not_found", "report"),
+    (["x"], {}, "not_found", "report"),
+    ("balance_sheet", {"Display / CSS": "x"}, "invalid", "Display / CSS"),
+    ("balance_sheet", {"date": "today"}, "invalid", "date"),
+    ("balance_sheet", {"date": "2025-02-30"}, "invalid", "date"),
+    ("balance_sheet", {"date": 20250630}, "invalid", "date"),
+    ("balance_sheet", {"depth": '(system "id")'}, "invalid", "depth"),
+    ("balance_sheet", {"depth": 3}, "invalid", "depth"),
+    ("balance_sheet", {"show_zero": "yes"}, "invalid", "show_zero"),
+    ("balance_sheet", {"accounts": ["x"]}, "invalid", "accounts"),
+    ("balance_sheet", {"accounts": "0" * 32}, "invalid", "accounts"),
+    ("balance_sheet", {"currency": "usd"}, "invalid", "currency"),
+    ("income_statement", {"start": "2025-02-01", "end": "2025-01-01"}, "invalid", "start"),
+    ("income_statement", {"start": "1950-01-01", "end": "2025-01-01", "compare": "MonthDelta"},
+     "invalid", "compare"),
+    ("invoice", {}, "invalid", "invoice"),
+    ("invoice", {"invoice": "0" * 32, "title": "x" * 501}, "invalid", "title"),
+    ("invoice", {"invoice": "0" * 32, "title": "a\x00b"}, "invalid", "title"),
+    ("customer_report", {"customer": "../../etc/passwd"}, "invalid", "customer"),
+])
+def test_bad_requests_are_refused_before_anything_runs(report, options, code, field):
+    with pytest.raises(ReportError) as caught:
+        asyncio.run(run_report("/nonexistent", report, options))
+    assert (caught.value.code, caught.value.field) == (code, field)
+
+
+@pytest.mark.parametrize("report, field", [
+    ("invoice", "invoice"), ("customer_report", "customer"), ("vendor_report", "vendor"),
+    ("budget_report", "budget"), ("reconcile_report", "account"),
+])
+def test_unknown_ids_are_not_found(report, field, run):
+    with pytest.raises(ReportError) as caught:
+        run(report, **{field: "0" * 32})
+    assert (caught.value.code, caught.value.field) == ("not_found", field)
+
+
+def test_limits(book):
+    with pytest.raises(ReportError) as caught:
+        asyncio.run(run_report(book[0], "balance_sheet", DAY, timeout=0.05))
+    assert caught.value.code == "unavailable"
+    with pytest.raises(ReportError) as caught:
+        asyncio.run(run_report(book[0], "balance_sheet", DAY, memory=100 * 1024 * 1024))
+    assert caught.value.code == "engine"
+
+
+def test_cancelling_stops_the_process(book, monkeypatch):
+    started = []
+    real = asyncio.create_subprocess_exec
+
+    async def spy(*args, **kwargs):
+        started.append(await real(*args, **kwargs))
+        return started[-1]
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+
+    async def go():
+        task = asyncio.create_task(run_report(book[0], "balance_sheet", DAY))
+        while not started:
+            await asyncio.sleep(0.001)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(go())
+    assert started[0].returncode == -9
+    assert not Path(f"/proc/{started[0].pid}").exists()
+
+
+def test_cancelling_waits_for_the_copy(monkeypatch):
+    started, finished = threading.Event(), []
+
+    def slow(book_path, folder, request):
+        started.set()
+        time.sleep(0.2)
+        (folder / "book.gnucash").write_text("private")
+        finished.append(folder)
+
+    monkeypatch.setattr(reports, "_prepare", slow)
+
+    async def go():
+        task = asyncio.create_task(run_report("unused", "balance_sheet", DAY))
+        await asyncio.to_thread(started.wait)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(go())
+    assert finished and not finished[0].exists()
+
+
+def test_only_a_few_run_at_once(book, monkeypatch):
+    running, most = 0, 0
+    real = reports._execute
+
+    async def count(*args):
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        try:
+            return await real(*args)
+        finally:
+            running -= 1
+
+    monkeypatch.setattr(reports, "_execute", count)
+
+    async def go():
+        return await asyncio.gather(*(run_report(book[0], "balance_sheet", DAY) for _ in range(4)))
+
+    assert len(set(asyncio.run(go()))) == 1
+    assert most == reports.AT_ONCE
+
+
+def test_wal_books(book, facts, tmp_path):
+    live = tmp_path / "live.gnucash"
+    live.write_bytes(book[0].read_bytes())
+    folder = tmp_path / "snapshots"
+    folder.mkdir()
+    snapshot = folder / "snapshot.gnucash"
+    with closing(sqlite3.connect(live)) as db:
+        db.execute("PRAGMA journal_mode = WAL")
+        db.execute("UPDATE accounts SET name = 'Main bank' WHERE name = 'Checking'")
+        db.commit()
+        # The live book has changes in its -wal file, so it is refused, not half read.
+        with pytest.raises(ReportError) as caught:
+            asyncio.run(run_report(live, "balance_sheet", DAY))
+        assert caught.value.code == "engine"
+        with closing(sqlite3.connect(snapshot)) as target:
+            db.backup(target)
+    assert snapshot.read_bytes()[18] == 2  # still marked as WAL
+    folder.chmod(0o555)
+    try:
+        html = asyncio.run(run_report(snapshot, "balance_sheet", DAY))
+        assert os.listdir(folder) == [snapshot.name]
+    finally:
+        folder.chmod(0o755)
+    assert "Main bank" in cells(html)
+    assert amounts(html, "Total For Asset") == [assets(facts)]
+
+
+def test_a_missing_or_broken_book_is_reported(tmp_path):
+    broken = tmp_path / "broken"
+    broken.write_text("not a database")
+    for path in (tmp_path / "missing", broken):
+        with pytest.raises(ReportError) as caught:
+            asyncio.run(run_report(path, "balance_sheet", DAY))
+        assert caught.value.code == "engine"
