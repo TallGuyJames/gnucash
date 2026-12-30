@@ -494,11 +494,17 @@ def process(book, *, items, today=None):
 
 
 @op("scheduled.run_automatic", write=True)
-def run_automatic(book, *, today=None):
-    """Post everything due that is set to post by itself. Safe to call at any time."""
+def run_automatic(book, *, id=None, today=None):
+    """Post everything due that is set to post by itself. Safe to call at any time.
+
+    With an id, only that scheduled transaction. The daily job asks for one at a time, so that
+    an engine failure on one does not undo the others."""
     today = _today(today)
+    only = _find(book, id)[0] if id is not None else None
     made, problems = [], []
     for sx, found in planning.instances(book, today):
+        if only is not None and sx != only:
+            continue
         days = [(day, True) for day, state, _ in found if state != planning.REMINDER]
         if not days:
             continue

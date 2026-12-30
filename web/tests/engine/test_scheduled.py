@@ -242,6 +242,18 @@ def test_automatic(call, accounts):
     assert call("scheduled.run_automatic", today="2026-03-31")["posted"] == 1
 
 
+def test_automatic_for_one(call, accounts):
+    one, other = (call("scheduled.create", **rent(accounts, name=name, auto_create=True))
+                  for name in ("One", "Other"))
+    manual = call("scheduled.create", **rent(accounts, name="By hand"))
+    assert call("scheduled.run_automatic", id=one["id"], today="2026-03-01")["posted"] == 2
+    assert call("scheduled.run_automatic", id=one["id"], today="2026-03-01")["posted"] == 0
+    assert call("scheduled.run_automatic", id=manual["id"], today="2026-03-01")["posted"] == 0
+    left = call("scheduled.due", today="2026-03-01")["items"]
+    assert {i["scheduled_id"] for i in left} == {other["id"], manual["id"]}
+    refused(call, "scheduled.run_automatic", "not_found", id="0" * 32)
+
+
 def test_automatic_reports_what_it_cannot_post(call, accounts):
     call("scheduled.create", **rent(accounts, auto_create=True))
     good = call("scheduled.create", **rent(accounts, name="Phone", auto_create=True, splits=[
