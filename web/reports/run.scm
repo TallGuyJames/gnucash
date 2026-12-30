@@ -45,6 +45,9 @@
 (define session-begin (c-function "qof_session_begin" void '* '* int))
 (define session-load (c-function "qof_session_load" void '* '*))
 (define session-error (c-function "qof_session_get_error" int '*))
+(define session-book (c-function "qof_session_get_book" '* '*))
+(define book-collection (c-function "qof_book_get_collection" '* '* '*))
+(define collection-count (c-function "qof_collection_count" unsigned-int '*))
 (define SESSION-READ-ONLY 4)
 (define QOF-DATE-FORMAT-ISO 3)
 
@@ -60,6 +63,16 @@
     (check)
     (session-load session %null-pointer)
     (check)))
+
+;; The engine takes a table that it cannot read for an empty one. A report without some of the
+;; transactions looks right and is wrong, so compare with the rows in the file.
+(define (check-all-loaded rows message)
+  (let ((book (session-book (current-session))))
+    (for-each (match-lambda
+                ((kind . count)
+                 (when (< (collection-count (book-collection book (string->pointer kind))) count)
+                   (fail "engine" message #f))))
+              rows)))
 
 (define (iso->time64 text)
   (match (map string->number (string-split text #\-))
@@ -186,6 +199,7 @@
   (set-account-separator (string->pointer ":"))
   (report-module-loader '((gnucash report stylesheets)))
   (open-book (get "book"))
+  (check-all-loaded (get "rows") (get "damaged"))
   (let* ((template (get "template"))
          (options (gnc:make-report-options template))
          (book (gnc-get-current-book)))

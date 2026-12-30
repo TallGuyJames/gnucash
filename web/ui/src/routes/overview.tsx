@@ -1,4 +1,4 @@
-import { createRoute, Link } from '@tanstack/react-router'
+import { createRoute, Link, Navigate } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
 import { rootRoute } from '@/app/root'
@@ -6,16 +6,29 @@ import { Money } from '@/components/money'
 import { Page, Sheet } from '@/components/page'
 import { Empty, ErrorState, Loading } from '@/components/states'
 import { TransactionTable } from '@/components/transaction-table'
+import { Button } from '@/components/ui'
 import { forDisplay } from '@/lib/accounts'
-import { useAccounts, useDashboard, useMe, useSearch } from '@/lib/queries'
+import { isZero, sign } from '@/lib/money'
+import { useAccounts, useBook, useDashboard, useMe, useSearch } from '@/lib/queries'
+import { useCan } from '@/lib/roles'
 import type { AccountType } from '@/lib/types'
 
-export const overviewRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: Overview })
+export const overviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  component: function OverviewPage() {
+    const book = useBook()
+    const isAdmin = useCan('admin')
+    // A new book has nothing to look at, so an admin starts with setting it up.
+    return book.data?.account_count === 0 && isAdmin ? <Navigate to="/setup" replace /> : <Overview />
+  },
+})
 
 const DAILY: ReadonlySet<AccountType> = new Set(['BANK', 'CASH', 'CREDIT'])
 
 function Overview() {
   const figures = useDashboard()
+  const isAdmin = useCan('admin')
   const accounts = useAccounts()
   const main = useMe().data?.currency ?? undefined
   // The dashboard may bring its own list. Until it answers, or if it has none, ask for the newest entries.
@@ -23,13 +36,24 @@ function Overview() {
   const latest = useSearch({}, '15', !figures.isPending && !given)
   const recent = given ?? latest.items
   const daily = accounts.list.filter((a) => DAILY.has(a.type) && !a.hidden && !a.placeholder)
-  const totals = (
-    [
-      ['Cash', figures.data?.cash, 'ASSET'],
-      ['Customers owe us', figures.data?.receivables, 'RECEIVABLE'],
-      ['We owe vendors', figures.data?.payables, 'PAYABLE'],
-    ] as const
-  ).filter(([, value]) => value !== null && value !== undefined)
+  const currency = figures.data?.currency ?? main
+  type Total = { label: string; value?: string | null; late?: string | null; to?: '/invoices' | '/bills' }
+  // Not taken off what is owed, so it is only worth a line when there is some.
+  const unused: Total[] = [
+    { label: 'Unused customer credit', value: figures.data?.customer_credit },
+    { label: 'Unused vendor credit', value: figures.data?.vendor_credit },
+  ]
+  const all: Total[] = [
+    { label: 'Cash', value: figures.data?.cash },
+    { label: 'Customers owe us', value: figures.data?.receivables, late: figures.data?.receivables_overdue, to: '/invoices' },
+    { label: 'We owe vendors', value: figures.data?.payables, late: figures.data?.payables_overdue, to: '/bills' },
+    ...unused.filter(({ value }) => !value || !isZero(value)),
+  ]
+  const totals = all.filter(({ value }) => value !== undefined)
+  const periods = [
+    { title: 'This month', period: figures.data?.month },
+    { title: 'This fiscal year', period: figures.data?.fiscal_year },
+  ]
 
   return (
     <Page title="Overview">
@@ -37,12 +61,35 @@ function Overview() {
         <div className="space-y-6 xl:order-2">
           {totals.length > 0 && (
             <Panel title="Where things stand">
-              {totals.map(([label, value, type]) => (
+              {totals.map(({ label, value, late, to }) => (
                 <Line key={label} label={label}>
-                  <Money value={forDisplay(value!, type)} currency={figures.data?.currency ?? main} className="text-lg font-semibold" />
+                  <span className="text-right">
+                    <Figure value={value} currency={currency} className="text-lg font-semibold" />
+                    {late && !isZero(late) && to && (
+                      <Link to={to} search={{ status: 'overdue' }} className="block text-sm text-caution underline underline-offset-2">
+                        <Money value={late} currency={currency} className="text-caution" /> overdue
+                      </Link>
+                    )}
+                  </span>
                 </Line>
               ))}
             </Panel>
+          )}
+          {periods.map(
+            ({ title, period }) =>
+              period && (
+                <Panel key={title} title={title}>
+                  <Line label="Income">
+                    <Figure value={period.income} currency={currency} />
+                  </Line>
+                  <Line label="Expenses">
+                    <Figure value={period.expense} currency={currency} />
+                  </Line>
+                  <Line label={period.net && sign(period.net) < 0 ? 'Loss' : 'Profit'}>
+                    <Figure value={period.net} currency={currency} className="font-semibold" />
+                  </Line>
+                </Panel>
+              ),
           )}
           {daily.length > 0 && (
             <Panel title="Bank, cash and cards">
@@ -69,7 +116,20 @@ function Overview() {
           ) : latest.error ? (
             <ErrorState error={latest.error} retry={() => void latest.refetch()} />
           ) : (
-            <Empty title="Nothing entered yet">New transactions will show here. Open an account to enter the first one.</Empty>
+            <Empty
+              title="Nothing entered yet"
+              action={
+                isAdmin && (
+                  <Button asChild>
+                    <Link to="/setup" search={{ step: 'balances' }}>
+                      Enter opening balances
+                    </Link>
+                  </Button>
+                )
+              }
+            >
+              New transactions will show here. Open an account to enter the first one.
+            </Empty>
           )}
         </Panel>
       </div>
@@ -84,6 +144,11 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
       <Sheet>{children}</Sheet>
     </div>
   )
+}
+
+/** A total that needs an exchange rate the book does not have is left out, never guessed. */
+function Figure({ value, currency, className }: { value: string | null | undefined; currency?: string; className?: string }) {
+  return value ? <Money value={value} currency={currency} className={className} /> : <span className="text-ink-soft">Needs an exchange rate</span>
 }
 
 function Line({ label, children }: { label: ReactNode; children: ReactNode }) {

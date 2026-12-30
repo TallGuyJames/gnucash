@@ -296,7 +296,8 @@ def test_engine_dies_just_after_finishing_a_reconciliation(broken):
     view = broken("POST", path, {"statement_date": "2026-01-31", "ending_balance": "2428.90"}, 201)
     broken.order.write_text("die after saving")
     broken("POST", f"{path}/finish", {"version": view["version"]}, 503)
-    assert broken("POST", f"{path}/finish", {"version": view["version"]})["ending_balance"] == "2428.90"
+    done = broken("POST", f"{path}/finish", {"version": view["version"]})
+    assert (done["ending_balance"], done["count"]) == ("2428.90", 4)
     broken("GET", path, expect=404)
     account = broken("GET", f"/accounts/{broken.ids['Checking']}")
     assert account["reconciled_balance"] == "2428.90"

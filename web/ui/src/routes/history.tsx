@@ -25,6 +25,17 @@ export const historyRoute = createRoute({
 const KINDS = [
   ['transactions', 'Transactions'],
   ['accounts', 'Accounts'],
+  ['reconcile', 'Reconciliations'],
+  ['import', 'Statement imports'],
+  ['customers', 'Customers'],
+  ['invoices', 'Invoices'],
+  ['payments', 'Payments'],
+  ['vendors', 'Vendors'],
+  ['bills', 'Bills'],
+  ['scheduled', 'Schedules'],
+  ['budgets', 'Budgets'],
+  ['investments', 'Investments'],
+  ['prices', 'Prices'],
   ['users', 'People'],
 ] as const
 
@@ -107,7 +118,8 @@ function HistoryLog() {
               phone={(e) => (
                 <>
                   <p>
-                    {what(e)}: {subject(e)}
+                    {what(e)}
+                    {subject(e) && `: ${subject(e)}`}
                   </p>
                   <p className="break-words text-sm text-ink-soft">
                     {showTime(e.at)}, {e.email}

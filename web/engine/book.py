@@ -17,6 +17,7 @@ from gnucash import GnuCashBackendException, SessionOpenMode, gnucash_core_c as 
 
 from . import native
 from .errors import BookLocked, EngineFault, OpError, conflict, invalid, not_found
+from .rows import DAMAGED, count_rows
 
 c.gnc_set_account_separator(":")  # the desktop program's default; the library's is "."
 _DELETED = "gncweb-deleted"  # where the book keeps the ids of deleted objects, newest last
@@ -129,27 +130,12 @@ def _lock_holders(path):
         connection.close()
 
 
-_LOADED = {
-    b"Account": "accounts", b"Trans": "transactions",
-    b"Split": "splits JOIN transactions ON transactions.guid = splits.tx_guid",
-    b"Lot": "lots", b"gncInvoice": "invoices", b"gncEntry": "entries",
-    b"gncCustomer": "customers", b"gncVendor": "vendors",
-}
-
-
 def _is_loaded(path, qof_book):
-    """Is everything in the file in memory too?
-
-    When the engine cannot read a table, because the disk is damaged or memory ran out, it
-    logs that and carries on as if the table were empty.
-    """
+    """Is everything in the file in memory too?"""
     connection = sqlite3.connect(f"{Path(path).as_uri()}?mode=ro", uri=True, timeout=10)
     try:
-        tables = {name for name, in connection.execute("SELECT name FROM sqlite_master")}
-        return all(
-            connection.execute(f"SELECT count(*) FROM {rows}").fetchone()[0]
-            <= native.count(qof_book, kind)
-            for kind, rows in _LOADED.items() if rows.split()[0] in tables)
+        return all(native.count(qof_book, kind.encode()) >= rows
+                   for kind, rows in count_rows(connection).items())
     except sqlite3.DatabaseError:
         return False
     finally:
@@ -225,7 +211,7 @@ class Book:
                 raise EngineFault("Could not prepare the book for writing")
             if not _is_loaded(self.path, self.qof):
                 self.close()
-                raise EngineFault("Part of this book could not be read. The file may be damaged.")
+                raise EngineFault(DAMAGED)
 
     @classmethod
     def open(cls, path, readonly=False):
@@ -433,13 +419,18 @@ def convert_to_sqlite(source, target, snapshot=False):
 
     A target ending in .xml is written as XML. `snapshot` says the source is a private copy
     of a book in use, so the lock copied along with it means nothing.
+
+    Returns the postponed dates of scheduled transactions, {"name", "date"} each. SQLite
+    books cannot hold them, so these are lost.
     """
+    from . import planning
     with build(target) as unfinished, tempfile.TemporaryDirectory() as folder:
         copy = shutil.copy(source, os.path.join(folder, "book"))
         old = Book(copy, SessionOpenMode.SESSION_BREAK_LOCK if snapshot
                    else SessionOpenMode.SESSION_NORMAL_OPEN)
         new = Book(unfinished, SessionOpenMode.SESSION_NEW_STORE)
         native.fix_budget_signs(old.qof)
+        lost = planning.postponed(old)
         old.session.swap_data(new.session)
         new._write_all()
         new.close()
@@ -447,3 +438,4 @@ def convert_to_sqlite(source, target, snapshot=False):
         old.session.destroy()
         old.session = None
         old._guard.release(clean=True)
+    return lost

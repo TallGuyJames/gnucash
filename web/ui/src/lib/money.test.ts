@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  absolute, add, compare, currencyPlaces, equal, format, isZero, negate, parseInput, sign, subtract, withPlaces,
+  absolute, add, compare, currencyPlaces, equal, format, isZero, negate, parseInput, round, sign, subtract, withPlaces,
 } from './money'
 
 describe('arithmetic', () => {
@@ -9,6 +9,14 @@ describe('arithmetic', () => {
     expect(add('0.1', '0.2')).toBe('0.3')
     expect(add('1.10', '2.20')).toBe('3.30')
     expect(subtract('4.35', '4.34')).toBe('0.01')
+  })
+
+  it('rounds half away from zero', () => {
+    expect(round('29.995', 2)).toBe('30.00')
+    expect(round('29.9949', 2)).toBe('29.99')
+    expect(round('-0.005', 2)).toBe('-0.01')
+    expect(round('10.5', 2)).toBe('10.5')
+    expect(round('100.5', 0)).toBe('101')
   })
 
   it('stays exact past the float integer limit', () => {

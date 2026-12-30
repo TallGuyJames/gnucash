@@ -5,7 +5,7 @@ import { api, ApiError, messageOf, useRequestId } from '@/lib/api'
 import { today } from '@/lib/dates'
 import { useUnsavedWarning } from '@/lib/hooks'
 import { useAccounts, useWrite } from '@/lib/queries'
-import { blankLine, finish, type Draft, type Problems } from '@/lib/splits'
+import { blankLine, finish, movesNothing, type Draft, type Problems } from '@/lib/splits'
 import type { Account, RegisterRow, Transaction } from '@/lib/types'
 import { AccountPicker } from './account-picker'
 import { DateInput } from './date-input'
@@ -78,6 +78,10 @@ function useQuickEntry({ account, recent, onSplit }: Props) {
     const [here, there] = d.lines
     // Two currencies need two amounts, and only the full editor has room for both.
     if (there && found.lines[there.key]?.amount) return onSplit(d)
+    if (body && movesNothing(body)) {
+      setProblems({ lines: { here: { value: 'Enter an amount above zero.' } } })
+      return
+    }
     setProblems({ ...found, lines: { here: found.lines[here!.key] ?? {}, there: found.lines[there!.key] ?? {} } })
     if (body) add.mutate(d)
   }
@@ -111,10 +115,10 @@ export function EntryRow(props: Props & { columns: number; hidden?: boolean }) {
     <>
       <tr hidden={props.hidden} className="border-b border-rule bg-band align-top">
         <td className="py-2 pl-4 pr-1">
-          <DateInput ref={q.first} form={FORM} aria-label="Date" aria-invalid={bad(q.bad.date)} value={q.date} onChange={q.setDate} className="w-[8.75rem]" />
+          <DateInput ref={q.first} form={FORM} aria-label="Date" aria-invalid={bad(q.bad.date)} value={q.date} onChange={q.setDate} className="w-[8.25rem] xl:w-[8.75rem]" />
         </td>
         <td className="px-1 py-2">
-          <Input form={FORM} aria-label="Number" value={q.typed.num} onChange={(e) => q.set({ num: e.target.value })} className="w-16" />
+          <Input form={FORM} aria-label="Number" value={q.typed.num} onChange={(e) => q.set({ num: e.target.value })} className="w-14 xl:w-16" />
         </td>
         <td className="px-1 py-2">
           <Input

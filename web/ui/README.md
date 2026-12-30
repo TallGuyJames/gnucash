@@ -69,8 +69,14 @@ Copy `account-dialog.tsx` for a form with react-hook-form, zod, clashes and fiel
 - `useUnsavedWarning(dirty)` guards long forms.
 - A list that opens an editor in place calls `mayCloseEditor()` before it opens another row, so typed work is
   never dropped unseen.
-- Ignore typing while a save is on its way (see `edit` in `transaction-editor.tsx`), and when a form clears itself
+- `FormDialog` locks its fields while `busy`, because it closes when the save works. A form of your own must do the same
+  (`<fieldset disabled>`) or ignore typing (see `edit` in `transaction-editor.tsx`). When a form clears itself
   after a save, move the focus first: leaving a money field writes its tidied text back.
+- `useSaveQueue(send)` saves many small changes as they are made, one request at a time: ticks when
+  reconciling, choices when importing. What is not saved yet stays in `pending`, also after a failure.
+- A `body` that is a `File` or `Blob` goes out as it is. `download(path)` fetches a file, so that a
+  refusal can be shown.
+- Mark a bar that sticks to the bottom with `data-bottom-bar`, and toasts keep clear of its button.
 
 ## Look
 
@@ -93,3 +99,28 @@ replaced by a stub in `vite.config.ts`. Show a report with
 
 `renderApp(path, { role, replies })` in `src/test/app.tsx` runs the whole app against a pretend
 server and records every call.
+
+## Reports, setup and settings
+
+- The report form is built from `GET /reports`, so a new report or option needs no change here. A new option *type* needs a
+  case in `components/report-options.tsx`. Customer, vendor, invoice and budget choices come from `/customers`, `/vendors`,
+  `/invoices` and `/bills`, and `/budgets`. While a route answers 404 the form says there are none yet.
+- The options of the report on screen are in the address (`?with=`), so Back works and a report can be bookmarked.
+- The finished page is shown in an iframe with `sandbox="allow-same-origin allow-modals"`. Never add `allow-scripts`:
+  the two together undo the sandbox. A page the server no longer keeps is noticed because its answer is not HTML.
+- `/setup` opens by itself for an admin when the book has no accounts. Its company step and the settings screen share
+  `components/company-form.tsx`.
+
+## Customers, vendors, invoices, bills and payments
+
+- Both sides share one set of screens. `SIDES` in `lib/business.ts` holds the words and addresses that differ.
+- The server works out every total. While a draft has unsaved changes, each line shows quantity times price, less its
+  discount when that needs no tax rules (`lineTotal`).
+- A new invoice starts with `default_printed_note` from the settings and always sends `printed_note`, so an emptied one
+  stays empty. Bills and credit notes do not take it.
+- Terms and tax left alone are not sent, so the server applies the customer's or vendor's usual ones.
+- Fields of a line that the screen does not show go back exactly as they came. Bills have no discount.
+- A payment amount that was typed is never changed by the rows below it, nor the other way round. What is left stays as credit.
+- Pass the currency to `parseInput`, so `£5` on a dollar invoice is refused.
+- `notes` on a document are private. Existing books may hold remarks there that a customer must not see, so never print them.
+- Filters are in the address: the overview links to `/bills?status=overdue`.

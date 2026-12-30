@@ -1,6 +1,6 @@
 import {
-  BookOpen, CalendarClock, ChartNoAxesColumn, CheckCheck, Coins, FileInput, FileText, History, Home, Receipt,
-  Search, Settings, Store, Target, UserRound, Users, type LucideIcon,
+  BookCopy, BookOpen, CalendarClock, ChartNoAxesColumn, CheckCheck, Coins, FileInput, FileText, HandCoins, History, Home, Receipt,
+  Search, Settings, Store, Target, TrendingUp, UserRound, Users, type LucideIcon,
 } from 'lucide-react'
 
 import type { Role } from '@/lib/types'
@@ -21,18 +21,21 @@ export const NAV: NavItem[] = [
   { label: 'Overview', to: '/', icon: Home, group: 'Books', ready: true },
   { label: 'Accounts', to: '/accounts', icon: BookOpen, group: 'Books', ready: true },
   { label: 'Search', to: '/search', icon: Search, group: 'Books', ready: true },
-  { label: 'Reconcile', to: '/reconcile', icon: CheckCheck, group: 'Books', needs: 'editor', ready: false },
-  { label: 'Import', to: '/import', icon: FileInput, group: 'Books', needs: 'editor', ready: false },
-  { label: 'Reports', to: '/reports', icon: ChartNoAxesColumn, group: 'Books', ready: false },
-  { label: 'Customers', to: '/customers', icon: UserRound, group: 'Sales', ready: false },
-  { label: 'Invoices', to: '/invoices', icon: FileText, group: 'Sales', ready: false },
-  { label: 'Vendors', to: '/vendors', icon: Store, group: 'Purchases', ready: false },
-  { label: 'Bills', to: '/bills', icon: Receipt, group: 'Purchases', ready: false },
-  { label: 'Scheduled', to: '/scheduled', icon: CalendarClock, group: 'Planning', ready: false },
-  { label: 'Budgets', to: '/budgets', icon: Target, group: 'Planning', ready: false },
-  { label: 'Prices', to: '/prices', icon: Coins, group: 'Planning', ready: false },
+  { label: 'Reconcile', to: '/reconcile', icon: CheckCheck, group: 'Books', needs: 'editor', ready: true },
+  { label: 'Import', to: '/import', icon: FileInput, group: 'Books', needs: 'editor', ready: true },
+  { label: 'Reports', to: '/reports', icon: ChartNoAxesColumn, group: 'Books', ready: true },
+  { label: 'Customers', to: '/customers', icon: UserRound, group: 'Sales', ready: true },
+  { label: 'Invoices', to: '/invoices', icon: FileText, group: 'Sales', ready: true },
+  { label: 'Payments', to: '/payments', icon: HandCoins, group: 'Sales', ready: true },
+  { label: 'Vendors', to: '/vendors', icon: Store, group: 'Purchases', ready: true },
+  { label: 'Bills', to: '/bills', icon: Receipt, group: 'Purchases', ready: true },
+  { label: 'Scheduled', to: '/scheduled', icon: CalendarClock, group: 'Planning', ready: true },
+  { label: 'Budgets', to: '/budgets', icon: Target, group: 'Planning', ready: true },
+  { label: 'Investments', to: '/investments', icon: TrendingUp, group: 'Planning', ready: true },
+  { label: 'Prices', to: '/prices', icon: Coins, group: 'Planning', ready: true },
   { label: 'People', to: '/users', icon: Users, group: 'Admin', needs: 'admin', ready: true },
   { label: 'History', to: '/history', icon: History, group: 'Admin', needs: 'admin', ready: true },
-  { label: 'Settings', to: '/settings', icon: Settings, group: 'Admin', needs: 'admin', ready: false },
+  { label: 'Whole book', to: '/book-file', icon: BookCopy, group: 'Admin', needs: 'admin', ready: true },
+  { label: 'Settings', to: '/settings', icon: Settings, group: 'Admin', needs: 'admin', ready: true },
 ]
 

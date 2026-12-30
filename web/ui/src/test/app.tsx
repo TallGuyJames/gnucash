@@ -68,7 +68,7 @@ export function renderApp(path: string, options: { role?: Role; me?: Partial<Me>
     const url = new URL(input, 'http://localhost')
     const call: Call = {
       method: init.method ?? 'GET', path: url.pathname.replace('/api/v1', ''), params: url.searchParams,
-      body: init.body ? JSON.parse(init.body as string) : {},
+      body: init.body instanceof Blob ? { file: init.body } : init.body ? JSON.parse(init.body as string) : {},
     }
     calls.push(call)
     const reply = replies[`${call.method} ${call.path}`]
@@ -76,7 +76,7 @@ export function renderApp(path: string, options: { role?: Role; me?: Partial<Me>
     if (result === LOST) throw new TypeError('Failed to fetch')
     if (result === undefined) return json({ error: { code: 'not_found', message: 'There is nothing at this address.', field: null } }, 404)
     if (result instanceof Refuse) return json({ error: { code: result.code, message: result.message, field: result.field } }, result.status)
-    return json(result)
+    return result instanceof Blob ? new Response(result) : json(result)
   })
 
   const client = createQueryClient()
@@ -87,5 +87,5 @@ export function renderApp(path: string, options: { role?: Role; me?: Partial<Me>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   )
-  return { ...view, router, calls, replies, writes: () => calls.filter((c) => c.method !== 'GET'), user: userEvent.setup() }
+  return { ...view, client, router, calls, replies, writes: () => calls.filter((c) => c.method !== 'GET'), user: userEvent.setup() }
 }
