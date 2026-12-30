@@ -72,6 +72,16 @@ def changed(qof_book):
     return _changed(pointer(qof_book))
 
 
+def stop_when_out_of_memory():
+    """For a process that reads XML. libxml2 would hand the engine a tree with parts missing, and
+    the book would be saved without them. GLib's functions end the process instead."""
+    # Found through the library that uses it, so whatever its version is.
+    reader = ctypes.CDLL(str(Path(gnucash.__file__).parents[3] / "gnucash/libgncmod-backend-xml.so"))
+    setup = _declare("xmlMemSetup", ctypes.c_int, _ptr, _ptr, _ptr, _ptr, library=reader)
+    setup(*(ctypes.cast(getattr(_engine, name), _ptr)
+            for name in ("g_free", "g_malloc", "g_realloc", "g_strdup")))
+
+
 def loaded(qof_book):
     """Close the edits that reading a book left open, and wait for other writers from now on."""
     return _loaded(pointer(qof_book))

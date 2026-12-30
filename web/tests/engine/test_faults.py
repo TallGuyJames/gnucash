@@ -1,8 +1,10 @@
 """Failures in the middle of an operation, forced with triggers inside the database."""
+import contextlib
 import ctypes
 import os
 import resource
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -13,6 +15,7 @@ from gnucash import gnucash_business as business
 from web.engine import native, registry
 from web.engine.book import Book, build, convert_to_sqlite
 from web.engine.errors import EngineFault, invalid
+from web.engine.rows import counts as count_file
 
 from .conftest import SAMPLE, Direct, everything, ids, purchase
 
@@ -293,3 +296,56 @@ def test_one_engine_function_cannot_be_declared_in_two_ways():
         with pytest.raises(TypeError, match=name):
             native._declare(name, result, *args)
     assert (function.restype, function.argtypes) == (ptr, (ptr,))
+
+
+def imported(tmp_path, change):
+    """Run an import in a process of its own, where `change` is done first."""
+    program = f"""
+import ctypes, shutil, sys
+from web.engine import book, convert
+convert_to_sqlite = book.convert_to_sqlite
+{change}
+book.convert_to_sqlite = changed
+print(convert.run("import", *sys.argv[1:]))
+"""
+    path = tmp_path / "new.gnucash"
+    done = subprocess.run([sys.executable, "-c", program, str(SAMPLE), str(path)],
+                          capture_output=True, text=True)
+    return done, path
+
+
+def test_importing_leaves_the_finished_book_alone(tmp_path):
+    """The importer once opened it again to count. When memory ran out just then, the engine
+    changed the book to match the part it had read."""
+    done, path = imported(tmp_path, """
+def changed(source, target):
+    lost = convert_to_sqlite(source, target)
+    shutil.copy(target, target + ".as-saved")
+    return lost""")
+    assert done.stdout == "{'accounts': 64, 'transactions': 2, 'lost_dates': []}\n", done.stderr
+    assert path.read_bytes() == (tmp_path / "new.gnucash.as-saved").read_bytes()
+
+
+def test_importing_stops_when_there_is_no_memory_for_the_xml(tmp_path):
+    """libxml2 would go on with parts missing. A size that no machine has stands for "none left"."""
+    done, path = imported(tmp_path, """
+def changed(source, target):
+    get = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_size_t)
+    get.in_dll(ctypes.CDLL("libxml2.so.2"), "xmlMalloc")(1 << 60)
+    print("went on")
+    return convert_to_sqlite(source, target)""")
+    assert done.returncode == -signal.SIGTRAP and "went on" not in done.stdout, done
+    assert "failed to allocate" in done.stderr and not path.exists()
+
+
+def test_counting_a_file_agrees_with_the_engine(sample):
+    with Book.open(sample) as book:
+        call = Direct(book)
+        accounts = ids(call)
+        call("scheduled.create", name="Rent", frequency="monthly", start_date="2026-01-31",
+             splits=[{"account_id": accounts["Expenses:Books"], "value": "1"},
+                     {"account_id": accounts["Expenses:Cable"], "value": "-1"}])
+        call("transactions.create", **purchase(accounts))
+        said = call("book.counts")
+    with contextlib.closing(sqlite3.connect(sample)) as connection:
+        assert count_file(connection) == said == {"accounts": 64, "transactions": 3}
