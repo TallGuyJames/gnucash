@@ -57,14 +57,14 @@ def serialize(book, account):
     }
 
 
-@op("accounts.list")
+@op("accounts.list", write=False)
 def list_accounts(book):
     """Whole tree, parents before children, in the engine's sort order."""
     return {"items": [serialize(book, a) for a in book.root.get_descendants_sorted()],
             "next_cursor": None}
 
 
-@op("accounts.get")
+@op("accounts.get", write=False)
 def get(book, *, id):
     return serialize(book, book.account(id))
 

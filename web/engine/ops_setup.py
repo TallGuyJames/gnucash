@@ -46,7 +46,7 @@ def default_printed_note(book):
     return native.get_book_text(book.qof, DEFAULT_NOTE)
 
 
-@op("setup.charts")
+@op("setup.charts", write=False)
 def list_charts(book):
     return {"items": [chart for _, chart in charts.available().values()], "next_cursor": None}
 
@@ -171,7 +171,7 @@ def _fiscal_year_start(book):
     return f"{last + datetime.timedelta(1):%m-%d}"
 
 
-@op("book.settings")
+@op("book.settings", write=False)
 def settings(book):
     qof = native.pointer(book.qof)
     content = {"company": {key: (_get_option(qof, f"options/Business/{name}".encode())

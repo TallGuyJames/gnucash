@@ -24,8 +24,8 @@ class Run(Body):
 
 @router.get("")
 async def list_reports(user: Viewer, read: Read):
-    start = (await read("book.settings"))["fiscal_year_start"]
-    return {"items": catalogue(fiscal_year_start=start), "next_cursor": None}
+    year_start = (await read("book.settings"))["fiscal_year_start"]
+    return {"items": catalogue(fiscal_year_start=year_start), "next_cursor": None}
 
 
 @router.post("/{report}/run")

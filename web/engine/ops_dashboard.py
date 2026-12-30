@@ -74,7 +74,7 @@ def _period(book, accounts, start, today, now):
             "net": _text(net, book)}
 
 
-@op("dashboard.get")
+@op("dashboard.get", write=False)
 def get(book):
     today = _today()
     now = _midnight(today + datetime.timedelta(1))

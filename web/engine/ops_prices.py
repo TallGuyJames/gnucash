@@ -46,7 +46,7 @@ def _security(book, id, field=None):
     return commodity
 
 
-@op("securities.list")
+@op("securities.list", write=False)
 def list_securities(book):
     items = [_show_security(book, commodity) for commodity in _commodities(book)
              if not commodity.is_currency()]
@@ -54,7 +54,7 @@ def list_securities(book):
     return {"items": items, "next_cursor": None}
 
 
-@op("securities.get")
+@op("securities.get", write=False)
 def get_security(book, *, id):
     return _show_security(book, _security(book, id))
 
@@ -127,7 +127,7 @@ def _prices(book, commodity, currency=None):
     return book.qof.get_price_db().get_prices(commodity, currency) or []
 
 
-@op("prices.list")
+@op("prices.list", write=False)
 def list_prices(book, *, commodity=None, currency=None, limit=100, cursor=None):
     parse_limit(limit)
     currency = book.currency(currency) if currency is not None else None
@@ -141,7 +141,7 @@ def list_prices(book, *, commodity=None, currency=None, limit=100, cursor=None):
             "next_cursor": items[limit - 1]["id"] if len(items) > limit else None}
 
 
-@op("prices.latest")
+@op("prices.latest", write=False)
 def latest(book, *, commodity, currency=None):
     """The newest price, or None."""
     found = _latest(book, book.commodity(commodity, "commodity"),
@@ -174,7 +174,7 @@ def _find_price(book, id):
     return gnucash.GncPrice(instance=found) if found else None
 
 
-@op("prices.get")
+@op("prices.get", write=False)
 def get_price(book, *, id):
     price = _find_price(book, id)
     if price is None:

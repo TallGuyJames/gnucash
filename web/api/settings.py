@@ -8,7 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_UI = Path(__file__).resolve().parent.parent / "ui" / "dist"
+INSTALLED = Path(__file__).resolve().parents[2] / "RELEASE"  # Only a packed release has this file.
 TEAM_SUFFIX = ".cloudflareaccess.com"
+# From web/deploy/gncweb.env.example. Taken as they are, these would let in the wrong people.
+EXAMPLES = {"cf_team": "example", "cf_aud": "replace-with-the-application-audience-tag", "admin_email": "admin@example.com"}
 
 
 class SettingsError(Exception):
@@ -84,6 +87,11 @@ class Settings:
             raise SettingsError("GNCWEB_ACCENT must be a color like #1a7f5a.")
 
     @property
+    def trial(self) -> Path:
+        """While this file exists, a new release is being tried and nothing may be changed."""
+        return self.data / "on-trial"
+
+    @property
     def issuer(self) -> str:
         return f"https://{self.cf_team}{TEAM_SUFFIX}"
 
@@ -103,7 +111,7 @@ class Settings:
                 raise SettingsError(f"{name} must be more than zero.")
             return value
 
-        return cls(
+        settings = cls(
             book=Path(need("GNCWEB_BOOK")),
             data=Path(need("GNCWEB_DATA")),
             cf_team=env.get("GNCWEB_CF_TEAM", ""),
@@ -122,3 +130,9 @@ class Settings:
             timeout=number("GNCWEB_TIMEOUT", cls.timeout, float),
             start_timeout=number("GNCWEB_START_TIMEOUT", cls.start_timeout, float),
         )
+        if settings.dev_user and INSTALLED.exists() and env.get("GNCWEB_REHEARSAL") != "1":
+            raise SettingsError("GNCWEB_DEV_USER lets people in without signing in, so an installed server refuses it.")
+        for name, example in EXAMPLES.items():
+            if getattr(settings, name) == example:
+                raise SettingsError(f"GNCWEB_{name.upper()} still holds the example value.")
+        return settings

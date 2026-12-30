@@ -1,19 +1,19 @@
 [Unit]
 Description=Back up the GnuCash web book
+OnFailure=gncweb-failed@%p.service
 
 [Service]
 Type=oneshot
-User=gncweb
-Group=gncweb
+# Root, so that the web server cannot remove its own backups. The script opens the book as the
+# service user.
 EnvironmentFile=/etc/gncweb/gncweb.env
-ExecStart=/opt/gncweb/web/deploy/backup.sh
-StateDirectory=gncweb
-StateDirectoryMode=0700
+ExecStart=/opt/gncweb/current/web/deploy/backup.sh
 UMask=0077
 
 NoNewPrivileges=yes
-CapabilityBoundingSet=
-ProtectSystem=strict
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_SETGID CAP_SETUID
+# Not "strict": the folders in the settings may be anywhere but in /usr, /boot and /etc.
+ProtectSystem=full
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
@@ -22,4 +22,3 @@ RestrictAddressFamilies=AF_UNIX
 RestrictNamespaces=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
-# If GNCWEB_BACKUPS is outside /var/lib/gncweb, add: ReadWritePaths=/that/folder

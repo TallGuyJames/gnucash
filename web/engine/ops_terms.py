@@ -56,17 +56,17 @@ def _all_terms(book):
     return sorted(shown, key=lambda t: (t["name"].casefold(), t["id"]))
 
 
-@op("terms.list")
+@op("terms.list", write=False)
 def list_terms(book):
     return {"items": _all_terms(book), "next_cursor": None}
 
 
-@op("terms.get")
+@op("terms.get", write=False)
 def get_terms(book, *, id):
     return serialize_terms(find_terms(book, id))
 
 
-@op("terms.due_date")
+@op("terms.due_date", write=False)
 def due_date(book, *, id, date):
     """The date a document posted on `date` would be due."""
     return {"due_date": terms_due(find_terms(book, id), parse_date(date)).isoformat()}
@@ -159,12 +159,12 @@ def _all_tax_tables(book):
     return sorted(shown, key=lambda t: (t["name"].casefold(), t["id"]))
 
 
-@op("tax_tables.list")
+@op("tax_tables.list", write=False)
 def list_tax_tables(book):
     return {"items": _all_tax_tables(book), "next_cursor": None}
 
 
-@op("tax_tables.get")
+@op("tax_tables.get", write=False)
 def get_tax_table(book, *, id):
     return serialize_tax_table(book, find_tax_table(book, id))
 

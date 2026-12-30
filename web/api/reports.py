@@ -15,6 +15,7 @@ from web.reports import ReportError, run_report
 
 from .errors import ApiError
 from .pdf import to_pdf
+from .turns import Turns
 
 log = logging.getLogger("gncweb.reports")
 
@@ -29,34 +30,25 @@ def snapshot(book: Path, target: Path) -> None:
 
 
 class Reports:
-    RUNNING = 1  # A run may need over 1 GB of memory.
-    WAITING = 4
     KEEP_SECONDS = 15 * 60
     KEEP_BYTES = 64 * 1024 * 1024
 
     def __init__(self, book: Path):
         self.book = book
-        self.slots = asyncio.Semaphore(self.RUNNING)
-        self.asked = 0
+        # A run may need over 1 GB of memory.
+        self.turns = Turns("Several reports are already waiting. Try again shortly.")
         self.pages: OrderedDict[str, tuple[str, float, bytes]] = OrderedDict()
 
     async def run(self, email: str, report: str, options: dict) -> str:
         """Run a report. Returns the id under which `page` finds it."""
-        return self._keep(email, (await self._in_turn(lambda: self._run(report, options))).encode())
+        async with self.turns.turn():
+            html = await self._run(report, options)
+        return self._keep(email, html.encode())
 
     async def pdf(self, html: str, logo: bytes = b"") -> bytes:
         """Making a PDF needs much memory too, so it waits for its turn like a report."""
-        return await self._in_turn(lambda: to_pdf(html, logo))
-
-    async def _in_turn(self, work):
-        if self.asked >= self.RUNNING + self.WAITING:
-            raise ApiError("unavailable", "Several reports are already waiting. Try again shortly.")
-        self.asked += 1
-        try:
-            async with self.slots:
-                return await work()
-        finally:
-            self.asked -= 1
+        async with self.turns.turn():
+            return await to_pdf(html, logo)
 
     async def _run(self, report, options) -> str:
         with tempfile.TemporaryDirectory(prefix="gncweb-snapshot-") as folder:

@@ -179,6 +179,27 @@ def test_real_report_of_a_live_book(call, accounts, tmp_path, monkeypatch):  # n
 
 
 @needs_reports
+def test_reports_follow_the_fiscal_year(call, accounts):  # noqa: F811
+    """A period that starts by default on 1 January or 1 February, with lunch on 31 January."""
+    call("POST", "/transactions", lunch(accounts), expect=201)
+
+    def default():
+        [report] = [item for item in call("GET", "/reports")["items"] if item["id"] == "income_statement"]
+        return next(option["default"] for option in report["options"] if option["id"] == "start")
+
+    def run():
+        made = call("POST", "/reports/income_statement/run", {"options": {"end": "2026-12-31"}})
+        return call.app.state.reports.page("admin@example.com", made["id"]).decode()
+
+    assert default()[5:] == "01-01"
+    assert "60.00" in run()
+    version = call("GET", "/settings")["version"]
+    call("PATCH", "/settings", {"version": version, "fiscal_year_start": "02-01"})
+    assert default()[5:] == "02-01"
+    assert "60.00" not in run()
+
+
+@needs_reports
 @pytest.mark.parametrize("index", ["sqlite_autoindex_transactions_1", "slots_guid_index"])
 def test_no_report_of_a_damaged_book(call, accounts, real, index):  # noqa: F811
     """GnuCash would leave out the transactions that it cannot find, without a word."""

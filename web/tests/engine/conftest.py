@@ -1,6 +1,8 @@
 import os
+import sqlite3
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
 
 # A zone whose clocks change, whatever the machine uses. The engine reads it when it loads.
@@ -9,7 +11,7 @@ time.tzset()
 
 import pytest
 
-from web.engine import registry, worker
+from web.engine import native, registry, worker
 from web.engine.book import Book, convert_to_sqlite
 
 SAMPLE = Path(__file__).parents[3] / "doc/examples/reg_doc_example.gnucash"
@@ -23,7 +25,16 @@ class Direct:
         self.book = book
 
     def __call__(self, op, user="tester", **args):
-        return registry.call(self.book, op, args, user)
+        if registry.is_write(op) or not self.book.sqlite:
+            return registry.call(self.book, op, args, user)
+        # Another connection's view changes as soon as anyone saves something.
+        with closing(sqlite3.connect(self.book.path)) as other:
+            before = other.execute("PRAGMA data_version").fetchone()
+            result = registry.call(self.book, op, args, user)
+            assert other.execute("PRAGMA data_version").fetchone() == before, f"{op} is not a read"
+        # Left in memory, it would be saved together with the next person's change.
+        assert not native.unsaved(self.book.qof), f"{op} changed something without saving it"
+        return result
 
 
 class Client:

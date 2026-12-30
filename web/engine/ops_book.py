@@ -2,14 +2,14 @@ from .book import commodity_name
 from .registry import op
 
 
-@op("book.info")
+@op("book.info", write=False)
 def info(book):
     return {"currency": commodity_name(book.default_currency()),
             "read_only": book.readonly,
             "account_count": len(book.root.get_descendants())}
 
 
-@op("book.currencies")
+@op("book.currencies", write=False)
 def currencies(book):
     space = book.qof.get_table().find_namespace("CURRENCY")
     items = [{"code": c.get_mnemonic(), "name": c.get_fullname(), "fraction": c.get_fraction()}
@@ -25,7 +25,7 @@ def counts(book):
     return {"accounts": len(book.root.get_descendants()), "transactions": len(seen)}
 
 
-@op("book.counts")
+@op("book.counts", write=False)
 def book_counts(book):
     """How much is in the book. Both are zero only in a new one."""
     return counts(book)

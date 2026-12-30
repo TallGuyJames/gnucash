@@ -3,6 +3,7 @@ that matters. Without the engine these fail, unless GNCWEB_TESTS_WITHOUT_ENGINE=
 
 import asyncio
 import importlib.util
+import json
 import os
 import signal
 import socket
@@ -18,6 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from web.api.app import create_app
+from web.api.errors import ApiError
 
 from .conftest import ADMIN, ORIGIN, headers, wait_until
 from .test_worker import running
@@ -182,6 +184,28 @@ def test_retry_after_a_lost_answer_does_not_save_twice(call, accounts, book):
     call.app.state.db.con.execute("UPDATE idempotency SET result = NULL")
     assert call("POST", "/transactions", body, expect=201) == first
     assert saved(book) == 1
+
+
+def test_every_operation_is_marked(call, accounts, book):
+    """Each operation of every domain, with the real engine: one that may change the book is
+    refused outside the write path, before it is sent."""
+    code = (
+        "import json; from web.engine import registry; "
+        "print(json.dumps({name: registry.is_write(name) for name in registry.load_ops()}))"
+    )
+    found = subprocess.run([sys.executable, "-c", code], check=True, cwd=REPO, capture_output=True, text=True)
+    marks = json.loads(found.stdout.splitlines()[-1])
+    assert marks["transactions.create"] and not marks["transactions.list"]
+    worker = call.app.state.worker
+    assert worker.writes == {name for name, write in marks.items() if write}
+    changing = ("create", "update", "delete", "void", "unvoid", "post", "unpost", "process", "apply", "run", "set", "add")
+    assert [n for n, write in marks.items() if not write and n.split(".")[1].split("_")[0] in changing] == []
+    before = saved(book)
+    for name in worker.writes:
+        with pytest.raises(ApiError) as caught:
+            call.client.portal.call(worker.call, name, {}, "admin@example.com")
+        assert caught.value.code == "internal", name
+    assert saved(book) == before
 
 
 def test_whole_server(real, book, tmp_path):

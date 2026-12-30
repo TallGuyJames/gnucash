@@ -44,6 +44,7 @@ HEADERS = {
 }
 
 SAFE = {"GET", "HEAD"}
+ON_TRIAL = "The program is being updated. You can look, but not change anything yet. Try again in a few minutes."
 
 
 class Guard:
@@ -91,6 +92,9 @@ class Guard:
             raise ApiError("no_access", NO_ACCESS)
         if scope["method"] not in SAFE:
             self._check_origin(headers)
+            # If the new release fails, the book from before it comes back. A change made now would be lost.
+            if self.state.settings.trial.exists():
+                raise ApiError("unavailable", ON_TRIAL)
         scope.setdefault("state", {})["user"] = User(email, user["role"])
         return self._limit(headers, receive)
 

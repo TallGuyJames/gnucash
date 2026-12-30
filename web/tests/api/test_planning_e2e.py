@@ -39,11 +39,9 @@ def test_scheduled(call, accounts, book):
                                    "splits": made["splits"]})
     assert changed["auto_create"] is True and changed["splits"] == made["splits"]
     call("PATCH", path, {"version": made["version"], "name": "X"}, expect=409)
-    assert call("POST", "/scheduled/run-automatic")["posted"] == 0
     call("DELETE", f"{path}?version={changed['version']}")
     call("GET", path, expect=404)
-    assert ops(call, "scheduled") == ["scheduled.delete", "scheduled.run_automatic", "scheduled.update",
-                                      "scheduled.process", "scheduled.create"]
+    assert ops(call, "scheduled") == ["scheduled.delete", "scheduled.update", "scheduled.process", "scheduled.create"]
 
 
 def test_budget(call, accounts):
@@ -97,7 +95,7 @@ def test_investments(call, accounts):
 
 
 @pytest.mark.parametrize("method, path", [
-    ("POST", "/scheduled"), ("POST", "/scheduled/process"), ("POST", "/scheduled/run-automatic"),
+    ("POST", "/scheduled"), ("POST", "/scheduled/process"),
     ("PATCH", "/scheduled/{id}"), ("DELETE", "/scheduled/{id}?version=x"), ("POST", "/budgets"),
     ("PATCH", "/budgets/{id}"), ("PUT", "/budgets/{id}/amounts"), ("POST", "/budgets/{id}/fill"),
     ("POST", "/budgets/{id}/copy"), ("DELETE", "/budgets/{id}?version=x"), ("POST", "/securities"),

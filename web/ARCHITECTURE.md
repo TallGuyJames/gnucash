@@ -36,7 +36,7 @@ One instance serves one book. Several businesses means several instances.
 `web/engine/worker.py` is a child process started by the API (`multiprocessing`, spawn).
 Messages are plain dicts: `{"id", "op", "args", "user"}` in, `{"id", "ok", "result"}` or
 `{"id", "ok": false, "error": {"code", "message", "field"}}` out. Operations register with
-`@op("transactions.create")` and take keyword arguments. Each domain has its own module
+`@op("transactions.create", write=True)`, or `write=False` if they only read, and take keyword arguments. Each domain has its own module
 (`ops_accounts.py`, `ops_transactions.py`, ...) so that people can work in parallel.
 
 - Error codes: `invalid` 422, `not_found` 404, `stale` 409, `conflict` 409, `read_only` 403,

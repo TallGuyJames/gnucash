@@ -108,3 +108,33 @@ def test_backup_finishes_while_the_book_keeps_changing(env, db):
     [folder] = saved(env)
     with sqlite3.connect(folder / "book.gnucash") as copy:
         assert copy.execute("SELECT count(*) FROM books").fetchone()[0] > 15000
+
+
+def test_second_folder(env, db, tmp_path):
+    """The copy is checked, and old ones there go too."""
+    second = tmp_path / "elsewhere"
+    env["GNCWEB_BACKUPS_COPY"] = str(second)
+    result = backup(env)  # A disk that is not mounted must not look like a good copy.
+    assert result.returncode != 0 and "elsewhere" in result.stderr
+    assert not second.exists() and len(saved(env)) == 1
+
+    for path in saved(env):  # Names are to the second.
+        path.rename(path.with_name("20200101T000000Z"))
+    for day in (1, 2):
+        (second / f"2020010{day}T000000Z").mkdir(parents=True)
+    result = backup(env)
+    assert result.returncode == 0, result.stderr
+    old, new = sorted(path.name for path in second.iterdir() if path.name[0] != ".")
+    assert (old, new) == ("20200102T000000Z", saved(env)[-1].name)
+    assert subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=second / new).returncode == 0
+
+
+def test_failed_backup_leaves_no_half_copy(env, db, tmp_path):
+    """On a full disk it would take the room that the server needs."""
+    (tmp_path / "bin").mkdir()
+    copy = tmp_path / "bin" / "cp"
+    copy.write_text('#!/bin/sh\necho half >"$5/book.gnucash"\nexit 1\n')
+    copy.chmod(0o755)
+    result = backup({**env, "PATH": f"{copy.parent}:{env['PATH']}"})
+    assert result.returncode == 1
+    assert [path.name for path in Path(env["GNCWEB_BACKUPS"]).iterdir()] == [".lock"]

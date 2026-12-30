@@ -8,8 +8,11 @@ from .errors import OpError, invalid
 _ops = {}
 
 
-def op(name, write=False):
-    """Register `def f(book, *, ...)`. Raise OpError only before changing anything."""
+def op(name, write=True):
+    """Register `def f(book, *, ...)`. Raise OpError only before changing anything.
+
+    Say `write=False` for one that only reads. The API refuses to run any other except through
+    its write path, which keeps the audit log, so a forgotten mark cannot hide a change."""
     def register(function):
         if name in _ops:
             raise RuntimeError(f"operation {name} is registered twice")

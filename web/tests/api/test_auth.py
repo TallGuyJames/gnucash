@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import time
+from pathlib import Path
 
 import httpx
 import jwt
@@ -307,13 +308,13 @@ def test_dev_user_refused_when_served_on_another_address(tmp_path):
         refused(client.get(ME, headers={"Host": "localhost"}))
 
 
-ENV = {"GNCWEB_BOOK": "/b", "GNCWEB_DATA": "/d", "GNCWEB_CF_TEAM": "example", "GNCWEB_CF_AUD": AUD}
+ENV = {"GNCWEB_BOOK": "/b", "GNCWEB_DATA": "/d", "GNCWEB_CF_TEAM": "books", "GNCWEB_CF_AUD": AUD}
 
 
 def test_settings_from_environment():
-    settings = Settings.from_env({**ENV, "GNCWEB_CF_TEAM": "Example.cloudflareaccess.com", "GNCWEB_PORT": "9000", "GNCWEB_ACCENT": "#1A7f5a"})
+    settings = Settings.from_env({**ENV, "GNCWEB_CF_TEAM": "Books.cloudflareaccess.com", "GNCWEB_PORT": "9000", "GNCWEB_ACCENT": "#1A7f5a"})
     assert (settings.name, settings.accent) == ("GnuCash", "#1A7f5a")
-    assert (settings.issuer, settings.port, settings.bind) == (ISSUER, 9000, "127.0.0.1")
+    assert (settings.issuer, settings.port, settings.bind) == ("https://books.cloudflareaccess.com", 9000, "127.0.0.1")
 
 
 @pytest.mark.parametrize(
@@ -323,6 +324,7 @@ def test_settings_from_environment():
         {"GNCWEB_DATA": ""},
         {"GNCWEB_CF_TEAM": ""},
         {"GNCWEB_CF_AUD": ""},
+        {"GNCWEB_CF_AUD": "replace-with-the-application-audience-tag"},
         {"GNCWEB_CF_TEAM": "evil.example/x"},
         {"GNCWEB_PORT": "abc"},
         {"GNCWEB_ACCENT": "red; x"},
@@ -429,3 +431,24 @@ def test_other_kinds_of_route_stop_the_server(kind):
         app.add_route("/api/v1/extra", endpoint)
     with pytest.raises(RuntimeError, match="not an ordinary route"):
         check_roles(app)
+
+
+@pytest.mark.parametrize("name", ["GNCWEB_CF_TEAM", "GNCWEB_CF_AUD", "GNCWEB_ADMIN_EMAIL"])
+def test_each_example_value_is_refused_by_itself(name):
+    lines = (Path(__file__).parents[2] / "deploy" / "gncweb.env.example").read_text().splitlines()
+    [example] = [line.partition("=")[2] for line in lines if line.startswith(f"{name}=")]
+    good = {**ENV, "GNCWEB_ADMIN_EMAIL": "pat@books.test"}
+    Settings.from_env(good)
+    for value in (example, example.upper() if name != "GNCWEB_CF_AUD" else example):
+        with pytest.raises(SettingsError, match=f"{name} still holds the example"):
+            Settings.from_env({**good, name: value})
+
+
+def test_dev_user_refused_in_an_installed_release(tmp_path, monkeypatch):
+    env = {"GNCWEB_BOOK": "/b", "GNCWEB_DATA": "/d", "GNCWEB_DEV_USER": "dev@example.com"}
+    assert Settings.from_env(env).dev_user == "dev@example.com"
+    (tmp_path / "RELEASE").touch()
+    monkeypatch.setattr("web.api.settings.INSTALLED", tmp_path / "RELEASE")
+    with pytest.raises(SettingsError, match="without signing in"):
+        Settings.from_env(env)
+    assert Settings.from_env({**env, "GNCWEB_REHEARSAL": "1"}).dev_user == "dev@example.com"

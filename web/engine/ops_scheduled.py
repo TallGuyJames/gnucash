@@ -201,7 +201,7 @@ def _serialize(book, raw):
     }
 
 
-@op("scheduled.list")
+@op("scheduled.list", write=False)
 def list_scheduled(book):
     items = [_serialize(book, planning.read_scheduled(book, sx))
              for sx in planning.scheduled(book)]
@@ -209,12 +209,12 @@ def list_scheduled(book):
     return {"items": items, "next_cursor": None}
 
 
-@op("scheduled.get")
+@op("scheduled.get", write=False)
 def get(book, *, id):
     return _serialize(book, _find(book, id)[1])
 
 
-@op("scheduled.preview")
+@op("scheduled.preview", write=False)
 def preview(book, *, frequency, start_date, interval=1, days=None, weekend="keep",
             end_date=None, count=None, id=None, dates=6):
     """The next dates of a schedule that is not saved yet. With `id`, those that would follow
@@ -441,14 +441,14 @@ def _occurrences(book, through, today):
     return {"items": items, "next_cursor": None}
 
 
-@op("scheduled.due")
+@op("scheduled.due", write=False)
 def due(book, *, today=None):
     """What there is to post or skip now, and what the engine reminds about."""
     today = _today(today)
     return _occurrences(book, today, today)
 
 
-@op("scheduled.upcoming")
+@op("scheduled.upcoming", write=False)
 def upcoming(book, *, days=30, today=None):
     today = _today(today)
     _whole(days, "days", 0, DAYS_AHEAD, f"Choose from 0 to {DAYS_AHEAD} days.")
@@ -538,11 +538,17 @@ def process(book, *, items, today=None):
 
 
 @op("scheduled.run_automatic", write=True)
-def run_automatic(book, *, today=None):
-    """Post everything due that is set to post by itself. Safe to call at any time."""
+def run_automatic(book, *, id=None, today=None):
+    """Post everything due that is set to post by itself. Safe to call at any time.
+
+    With an id, only that scheduled transaction. The daily job asks for one at a time, so that
+    an engine failure on one does not undo the others."""
     today = _today(today)
+    only = _find(book, id)[0] if id is not None else None
     made, problems = [], []
     for sx, found in planning.instances(book, today):
+        if only is not None and sx != only:
+            continue
         days = [(day, True) for day, state, _ in found if state != planning.REMINDER]
         if not days:
             continue

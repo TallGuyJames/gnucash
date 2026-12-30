@@ -615,17 +615,17 @@ def _register(side):
     """The same operations for invoices.* and bills.*."""
     group = f"{side.document}s"
 
-    @op(f"{group}.list")
+    @op(f"{group}.list", write=False)
     def list_documents(book, *, text=None, status=None, owner_id=None, credit_note=None,
                        date_from=None, date_to=None, limit=100, cursor=None):
         return _list(book, side, text, status, owner_id, credit_note, date_from, date_to,
                      limit, cursor)
 
-    @op(f"{group}.get")
+    @op(f"{group}.get", write=False)
     def get(book, *, id):
         return serialize(book, find_document(book, side, id), side)
 
-    @op(f"{group}.print_data")
+    @op(f"{group}.print_data", write=False)
     def print_data(book, *, id):
         """Everything on the printed page, read at one moment."""
         document = find_document(book, side, id)

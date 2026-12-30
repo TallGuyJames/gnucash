@@ -358,7 +358,7 @@ def work_out_gains(book, *, account_id, gain_account_id):
 
 # Reading
 
-@op("investments.holdings")
+@op("investments.holdings", write=False)
 def holdings(book):
     """Every account that holds shares, with what the shares cost and are worth now."""
     items, totals = [], {}
@@ -421,7 +421,7 @@ def _sum_holdings(book, currency, found):
             else format_amount(value - cost, fraction)}
 
 
-@op("investments.gains")
+@op("investments.gains", write=False)
 def gains(book, *, account_id=None, date_from=None, date_to=None):
     """Sales with their proceeds, cost and gain as the engine recorded them, newest first."""
     first = parse_date(date_from, "date_from") if date_from is not None else datetime.date.min

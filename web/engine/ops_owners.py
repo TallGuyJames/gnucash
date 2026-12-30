@@ -373,11 +373,11 @@ def _register(side):
     """The same operations for customers.* and vendors.*."""
     group = f"{side.owner}s"
 
-    @op(f"{group}.list")
+    @op(f"{group}.list", write=False)
     def list_owners(book, *, text=None, active=None, limit=100, cursor=None):
         return _list(book, side, text, active, limit, cursor)
 
-    @op(f"{group}.get")
+    @op(f"{group}.get", write=False)
     def get(book, *, id):
         return serialize(book, side, find_owner(book, side, id))
 
@@ -389,15 +389,15 @@ def _register(side):
     def update(book, *, id, version, **fields):
         return _update(book, side, id, version, fields)
 
-    @op(f"{group}.open_items")
+    @op(f"{group}.open_items", write=False)
     def open_items(book, *, id):
         return _open_items(book, side, id)
 
-    @op(f"{group}.activity")
+    @op(f"{group}.activity", write=False)
     def activity(book, *, id, limit=100, cursor=None):
         return _activity(book, side, id, limit, cursor)
 
-    @op(f"{group}.aging")
+    @op(f"{group}.aging", write=False)
     def aging(book, *, date=None, based_on="due", owner_id=None):
         return _aging(book, side, date, based_on, owner_id)
 

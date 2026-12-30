@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the GnuCash web maintenance every day, after the backup
+
+[Timer]
+OnCalendar=*-*-* 04:30
+RandomizedDelaySec=15min
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

@@ -69,7 +69,7 @@ def _iso(day):
     return day.isoformat() if day else None
 
 
-@op("reconcile.info")
+@op("reconcile.info", write=False)
 def info(book, *, id):
     account = book.account(id)
     content = {"id": id, "last_date": _iso(_latest(account, _groups(account))),
@@ -87,7 +87,7 @@ def _statement(account, statement_date, ending_balance):
     return day, ending
 
 
-@op("reconcile.status")
+@op("reconcile.status", write=False)
 def status(book, *, id, statement_date, ending_balance, marks=None):
     """Everything that could be on the statement. `marks` says which splits are ticked;
     a split it does not mention is ticked if the book already has it as cleared."""
@@ -129,7 +129,7 @@ def status(book, *, id, statement_date, ending_balance, marks=None):
             "items": items}
 
 
-@op("reconcile.suggest")
+@op("reconcile.suggest", write=False)
 def suggest(book, *, id, statement_date, ending_balance):
     """The one set of splits that reaches the ending balance, found by the engine's
     auto-clear. `split_ids` is null when there is none, or more than one."""
@@ -193,7 +193,7 @@ def finish(book, *, id, statement_date, ending_balance, split_ids, request_id=No
     return result
 
 
-@op("reconcile.history")
+@op("reconcile.history", write=False)
 def history(book, *, id):
     """Newest first. A null date holds splits that were reconciled without one."""
     account = book.account(id)

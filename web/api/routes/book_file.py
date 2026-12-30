@@ -119,7 +119,7 @@ async def import_book(user: Admin, read: Read, db: Db, request: Request, confirm
         if counts["lost_dates"] and not confirm_lost_dates:
             raise ApiError("conflict", _lost_dates(counts["lost_dates"]), "confirm_lost_dates")
         kept = settings.data / "replaced" / datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-        row = db.begin_write(user.email, "book.import", None, None, None, "")
+        row = db.begin_write(user.email, "book.import", None, None, None, "", {"kept_as": kept.name})
         try:
             await worker.replace_book(folder / "new.gnucash", kept, folder / "upload", user.email, NOT_EMPTY)
         except ApiError as error:

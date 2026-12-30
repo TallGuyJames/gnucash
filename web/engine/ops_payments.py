@@ -102,12 +102,12 @@ def serialize(book, transaction):
     return content | {"version": content_version(version)}
 
 
-@op("payments.get")
+@op("payments.get", write=False)
 def get(book, *, id):
     return serialize(book, find_payment(book, id))
 
 
-@op("payments.list")
+@op("payments.list", write=False)
 def list_payments(book, *, owner_id=None, date_from=None, date_to=None, limit=100, cursor=None):
     """Payments and refunds, newest first."""
     parse_limit(limit)

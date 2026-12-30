@@ -28,7 +28,7 @@ NEAR = 4  # days, the desktop importer's limit for "probably the same"
 MAX_ROWS = 5000
 
 
-@op("import.find_account")
+@op("import.find_account", write=False)
 def find_account(book, *, bank_id):
     """The account that the bank's own account number was linked to, here or in the desktop
     program. `bank_id` is a list: bank, branch, account number."""
@@ -176,7 +176,7 @@ def _describe(row, kind, split):
             "description": transaction.GetDescription() or ""}
 
 
-@op("import.prepare")
+@op("import.prepare", write=False)
 def prepare(book, *, id, rows, currency=None, posted=None):
     """For each row: what is already in the book, which account it probably belongs to, and
     any problem that keeps it out, such as an amount the currency cannot hold."""
@@ -206,7 +206,7 @@ def _row_guid(draft_id, row):
     return hashlib.sha256(json.dumps(["import", draft_id, row]).encode()).hexdigest()[:32]
 
 
-@op("import.added")
+@op("import.added", write=False)
 def added(book, *, draft_id, rows):
     """How many of these rows confirm has added. For when its answer was lost."""
     return {"count": sum(book.find_transaction(_row_guid(draft_id, row)) is not None

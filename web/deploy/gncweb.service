@@ -7,9 +7,10 @@ Wants=network-online.target
 Type=exec
 User=gncweb
 Group=gncweb
-WorkingDirectory=/opt/gncweb
+WorkingDirectory=/opt/gncweb/current
 EnvironmentFile=/etc/gncweb/gncweb.env
 Environment=HOME=/var/lib/gncweb PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+Environment=GNUCASH_PREFIX=/opt/gnucash GNCWEB_GNUCASH=/opt/gnucash
 ExecStart=/bin/bash -c '. web/env.sh && exec /usr/bin/python3 -m web.api'
 Restart=on-failure
 RestartSec=3
@@ -18,6 +19,14 @@ RestartSec=3
 # the book. Anything still running after the timeout is killed.
 KillMode=mixed
 TimeoutStopSec=90
+
+# Measured with 20,000 transactions: 250 MB idle, 450 MB while a report or PDF is made, 600 MB for
+# a long ledger. The rest is room for the server, one import at GNCWEB_IMPORT_MEMORY=512 and one PDF
+# at once, so that an import reaches its own limit first and can say so. Above MemoryHigh, work slows.
+MemoryHigh=1200M
+MemoryMax=1500M
+# Past MemoryMax the largest process is killed, normally the report. The server carries on.
+OOMPolicy=continue
 
 StateDirectory=gncweb
 StateDirectoryMode=0700

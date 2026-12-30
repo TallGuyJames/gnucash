@@ -63,14 +63,14 @@ def _changing(book, id, version):
     return budget
 
 
-@op("budgets.list")
+@op("budgets.list", write=False)
 def list_budgets(book):
     items = [_summary(planning.read_budget(b)) for b in planning.budgets(book)]
     items.sort(key=lambda b: (b["name"].casefold(), b["id"]))
     return {"items": items, "next_cursor": None}
 
 
-@op("budgets.get")
+@op("budgets.get", write=False)
 def get(book, *, id):
     return _serialize(book, _find(book, id))
 
@@ -241,7 +241,7 @@ def fill(book, *, id, version, from_date=None, account_ids=None):
     return _serialize(book, budget)
 
 
-@op("budgets.report")
+@op("budgets.report", write=False)
 def report(book, *, id):
     """Budget against actual figures, for accounts with either.
 
