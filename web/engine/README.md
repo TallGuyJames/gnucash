@@ -60,7 +60,9 @@ Put them in `ops_<domain>.py`. The worker imports every such module.
   the book remembers the last 5000 ids given to operations named `*.delete`, so give every
   operation that deletes something such a name and an `id` argument.
 - Closed periods: before entering anything on a date, call `ops_transactions.check_open(book,
-  date)`. The engine itself protects only what is already there.
+  date, field)`, and before changing a transaction,
+  `check_not_closed(book, transaction)`. The engine's own `IsReadonlyByPostedDate` does not
+  know about `closed_through`.
 - `native.py` calls engine functions the bindings do not export, without changing upstream.
 
 ## Operations
@@ -90,8 +92,8 @@ Shapes are in `web/ARCHITECTURE.md`; additions are listed below.
 | `setup.charts` | | list of `{id, title, short_description, description, accounts: [{full_name, type}]}` |
 | `setup.apply_chart` W | `chart, currency?` | list of Account |
 | `setup.opening_balances` W | `date, balances: [{account_id, amount}], request_id?` | list of Transaction |
-| `book.settings` | | `{company: {name, address, contact, phone, fax, email, website, tax_id}, fiscal_year_start, version}` |
-| `book.update_settings` W | `version, company?, fiscal_year_start?` | as `book.settings` |
+| `book.settings` | | `{company: {name, address, contact, phone, fax, email, website, tax_id}, fiscal_year_start, closed_through, version}` |
+| `book.update_settings` W | `version, company?, fiscal_year_start?, closed_through?` | as `book.settings` |
 
 Customers and vendors take the same operations, and so do invoices and bills:
 
@@ -290,7 +292,12 @@ if it fails. Run it as the user the service runs as.
   opening balance already gives `conflict`. Receivables and payables need their real invoices
   and bills, and securities a purchase.
 - `book.settings` are GnuCash's own book options, so its reports and invoices use them.
-  `fiscal_year_start` is `MM-DD`. Fields left out of `company` are kept.
+  `fiscal_year_start` is `MM-DD`. `closed_through` is ours, kept in the book: the last day on
+  which nothing can be entered or changed, or `None`. GnuCash can only close everything older
+  than a number of days, a limit that moves every day, so desktop GnuCash does not enforce
+  this date. If that limit is set too, the later of the two counts. The reconcile operations still work.
+  There is no year-end closing entry: the code for it is part of the desktop dialog. Reports
+  work without one. Fields left out of `company` are kept.
 
 ## Storage
 

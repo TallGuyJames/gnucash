@@ -127,18 +127,19 @@ Guard* guard (GncSqlBackend* backend)
     return backend ? dynamic_cast<Guard*> (backend->*Reach::member) : nullptr;
 }
 
-/* Take the write lock now, waiting up to 2 seconds for another program to finish. Later would
- * be too late: once the operation has read the book, SQLite refuses at once if anyone else has
- * changed it since. The DELETE matches no row; asking is enough to get the lock. */
+bool run (GncSqlConnection* conn, const char* sql)
+{
+    return conn->execute_nonselect_statement (conn->create_statement_from_sql (sql)) >= 0
+        && conn->dberror () == 0;
+}
+
+/* Take the write lock now, waiting for another program to finish (see gncweb_loaded). Later
+ * would be too late: once the operation has read the book, SQLite refuses at once if anyone
+ * else has changed it since. The DELETE matches no row; asking is enough to get the lock. */
 bool begin_writing (GncSqlConnection* conn)
 {
-    auto run = [conn] (const char* sql)
-    {
-        return conn->execute_nonselect_statement (conn->create_statement_from_sql (sql)) >= 0
-            && conn->dberror () == 0;
-    };
-    if (!run ("PRAGMA busy_timeout = 2000") || !conn->begin_transaction ()) return false;
-    if (run ("DELETE FROM gnclock WHERE 0")) return true;
+    if (!conn->begin_transaction ()) return false;
+    if (run (conn, "DELETE FROM gnclock WHERE 0")) return true;
     conn->rollback_transaction ();
     return false;
 }
@@ -222,7 +223,7 @@ const char* gncweb_unsaved (QofBook* book)
 
 /* Loading leaves every line of an invoice open for editing. A later change to it would then
  * close only its own edit, never save, and report nothing. */
-void gncweb_loaded (QofBook* book)
+bool gncweb_loaded (QofBook* book)
 {
     qof_object_foreach_type ([] (QofObject* type, gpointer book)
     {
@@ -232,5 +233,9 @@ void gncweb_loaded (QofBook* book)
             qof_instance_reset_editlevel (inst);
         }, nullptr);
     }, book);
+    // Wait up to 2 seconds for another program's write. The database layer prints a complaint
+    // on standard output about any statement that names no table, so the comment names one.
+    auto backend = sql_backend (book);
+    return backend && run (backend->*Reach::member, "PRAGMA busy_timeout = 2000 /* FROM gnclock */");
 }
 }

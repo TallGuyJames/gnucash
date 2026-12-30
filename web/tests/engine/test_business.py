@@ -5,7 +5,9 @@ and the receivable account equal to what the documents and unused payments add u
 """
 import datetime
 import random
+import signal
 import threading
+import time
 from decimal import Decimal
 from fractions import Fraction
 
@@ -960,6 +962,28 @@ def test_random_life_of_a_business(shop):
     assert steps > 120 and refusals > 20
 
 
+def test_tax_change_does_not_wait_for_the_time_zone(shop, monkeypatch):
+    """The wait for the next second went by local time, and the engine keeps its own zone."""
+    table = shop.tax(("Tax", "5", "percent"))
+    now = shop("tax_tables.get", id=table)
+
+    def too_long(*_):
+        raise TimeoutError
+    old = signal.signal(signal.SIGALRM, too_long)
+    try:
+        monkeypatch.setenv("TZ", "Etc/GMT+12")  # west of the zone the engine started in
+        time.tzset()
+        signal.alarm(10)
+        entries = [now["entries"][0] | {"amount": "6"}]
+        changed = shop("tax_tables.update", id=table, version=now["version"], entries=entries)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+        monkeypatch.undo()
+        time.tzset()
+    assert changed["entries"][0]["amount"] == "6"
+
+
 def test_everything_can_be_changed_after_a_restart(shop):
     """The engine used to leave each loaded invoice line open, and so never save it again."""
     customer, vendor = shop.customer(), shop.vendor()
@@ -1014,3 +1038,31 @@ def test_numbers_with_many_people_at_once(shop, start):
     assert client("invoices.create", owner_id=customer["id"])["number"] == "000061"
     client.stop()
     shop.book = Book.open(path)
+
+
+@pytest.mark.parametrize("kind", ["invoices", "bills"])
+def test_closed_period(shop, kind):
+    def close(date):
+        shop("book.update_settings", version=shop("book.settings")["version"],
+             closed_through=date)
+    owner = shop.customer() if kind == "invoices" else shop.vendor()
+    posted = shop.invoice(owner, "100", kind=kind)
+    paid = shop.invoice(owner, "100", kind=kind)
+    payment = shop.pay(owner, "100", paid, date="2026-01-31")
+    draft = shop.draft(owner, "50", kind=kind)
+    close("2026-01-31")
+    before = shop.balances()
+
+    refused("conflict", "date", shop.post, draft, date="2026-01-31")
+    refused("conflict", "date", shop.pay, owner, "100", posted, date="2026-01-31")
+    refused("conflict", None, shop, f"{kind}.unpost", id=posted["id"], version=posted["version"])
+    key = {"id": payment["id"], "version": payment["version"]}
+    refused("conflict", None, shop, "payments.delete", **key)
+    refused("conflict", None, shop, "payments.unapply", document_id=paid["id"], **key)
+    assert shop.balances() == before
+
+    # What is owed from the closed period can be paid after it.
+    shop.pay(owner, "100", posted, date="2026-02-01")
+    shop.post(draft, date="2026-02-01")
+    close(None)
+    shop("payments.delete", **key)

@@ -20,7 +20,8 @@ from .errors import conflict, invalid, not_found
 from .ops_accounts import BUSINESS
 from .ops_owners import new_number, open_credits
 from .ops_terms import terms_due
-from .ops_transactions import _after, _confirm, _date_range, _has_reconciled
+from .ops_transactions import (_after, _confirm, _date_range, _has_reconciled,
+                               check_not_closed, check_open)
 from .registry import op
 from .values import (UNSET, check_version, content_version, parse_bool, parse_date, parse_limit,
                      parse_text)
@@ -434,6 +435,7 @@ def _duplicate(book, side, id, credit_note, date_opened, request_id):
 def _post(book, side, id, version, date, due_date, account_id, memo, apply_credit):
     document, now = _draft(book, side, id, version, "post")
     day = parse_date(date)
+    check_open(book, day)
     memo = parse_text(memo, "memo")
     parse_bool(apply_credit, "apply_credit")
     if apply_credit and now["credit_note"]:
@@ -516,8 +518,7 @@ def _unpost(book, side, id, version, confirm_reconciled):
             f"This {side.document} has payments or credits on it. Undo them first, then "
             "unpost it.")
     transaction = gnucash.Transaction(instance=c.gncInvoiceGetPostedTxn(document))
-    if transaction.IsReadonlyByPostedDate():
-        raise conflict("This is older than the book allows to be changed.")
+    check_not_closed(book, transaction)
     _confirm(confirm_reconciled, _has_reconciled(transaction))
     if not c.gncInvoiceUnpost(document, True):
         raise RuntimeError("the engine did not unpost the document")

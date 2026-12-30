@@ -518,3 +518,11 @@ def test_backup_of_a_running_book_opens_on_another_machine(sample, start, tmp_pa
         live.backup(plain)  # any other copy is still refused
     with pytest.raises(BookLocked):
         Book.open(tmp_path / "plain.gnucash")
+
+
+def test_opening_and_saving_print_nothing(sample, capfd):
+    """Programs that open a book print their answer, and anything else would spoil it."""
+    with Book.open(sample) as book:
+        for name in "abc":
+            Direct(book)("accounts.create", name=name, type="BANK")
+    assert capfd.readouterr() == ("", "")

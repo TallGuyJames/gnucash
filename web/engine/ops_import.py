@@ -17,7 +17,7 @@ from .book import commodity_name
 from .errors import OpError, invalid
 from .ops_accounts import BUSINESS, account_id
 from .ops_reconcile import exact, show
-from .ops_transactions import _apply_line, _read_lines, split_id
+from .ops_transactions import _apply_line, _read_lines, check_open, split_id
 from .registry import op
 from .values import parse_amount, parse_date, parse_text
 
@@ -256,6 +256,7 @@ def confirm(book, *, id, draft_id, rows, posted=None, bank_id=None, taken=(),
     currency = account.GetCommodity()
     lines = []
     for row in new:
+        check_open(book, row["day"], f"rows.{row['row']}")
         value = row["amount"]
         other = value[1:] if value.startswith("-") else "-" + value.removeprefix("+")
         try:
