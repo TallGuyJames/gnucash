@@ -177,10 +177,15 @@ def tax_entries(table):
             for item in _items(_tax_entries(pointer(table)))]
 
 
+# In seconds. The wrapped function gives local time by the engine's idea of the time zone, and
+# if Python's were different, the wait below could take hours.
+_tax_changed = _declare("gncTaxTableLastModifiedSecs", c_int64, c_void_p)
+
+
 def clear_tax_entries(table):
     # Changes are noticed by a time stamp in whole seconds, so never change a table twice
     # within one, or amounts worked out in between would keep the old rate.
-    while int(time.time()) <= c.gncTaxTableLastModifiedSecs(table).timestamp():
+    while int(time.time()) <= _tax_changed(pointer(table)):
         time.sleep(0.05)
     for item in _items(_tax_entries(pointer(table))):
         _tax_remove(pointer(table), item)

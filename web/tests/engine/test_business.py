@@ -5,10 +5,12 @@ and the receivable account equal to what the documents and unused payments add u
 """
 import datetime
 import random
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from decimal import Decimal
 from fractions import Fraction
 
@@ -1051,6 +1053,28 @@ def test_random_life_of_a_business(shop):
         if step % 20 == 0:
             settled(shop)
     assert steps > 120 and refusals > 20
+
+
+def test_tax_change_does_not_wait_for_the_time_zone(shop, monkeypatch):
+    """The wait for the next second went by local time, and the engine keeps its own zone."""
+    table = shop.tax(("Tax", "5", "percent"))
+    now = shop("tax_tables.get", id=table)
+
+    def too_long(*_):
+        raise TimeoutError
+    old = signal.signal(signal.SIGALRM, too_long)
+    try:
+        monkeypatch.setenv("TZ", "Etc/GMT+12")  # west of the zone the engine started in
+        time.tzset()
+        signal.alarm(10)
+        entries = [now["entries"][0] | {"amount": "6"}]
+        changed = shop("tax_tables.update", id=table, version=now["version"], entries=entries)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+        monkeypatch.undo()
+        time.tzset()
+    assert changed["entries"][0]["amount"] == "6"
 
 
 def test_everything_can_be_changed_after_a_restart(shop):
