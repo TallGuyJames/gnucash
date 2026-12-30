@@ -30,14 +30,14 @@ describe('what each role sees', () => {
   it('editor: can edit, but sees no admin screens and asks for no admin data', async () => {
     const app = renderApp('/users', { role: 'editor' })
     expect(await screen.findByText('Only admins can see this.')).toBeInTheDocument()
-    expect(await menu()).toEqual(['Overview', 'Accounts', 'Search'])
+    expect(await menu()).toEqual(['Overview', 'Accounts', 'Search', 'Reconcile', 'Import'])
     expect(app.calls.some((c) => c.path === '/users')).toBe(false)
   })
 
   it('admin: gets the admin screens', async () => {
     renderApp('/users', { role: 'admin', replies: { 'GET /users': { items: [{ email: 'pat@example.com', role: 'admin' }], next_cursor: null } } })
     expect(await screen.findByRole('combobox', { name: 'Role for pat@example.com' })).toHaveValue('admin')
-    expect(await menu()).toEqual(['Overview', 'Accounts', 'Search', 'People', 'History'])
+    expect(await menu()).toEqual(['Overview', 'Accounts', 'Search', 'Reconcile', 'Import', 'People', 'History', 'Whole book'])
   })
 })
 
