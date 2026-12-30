@@ -23,7 +23,7 @@ export const NAV: NavItem[] = [
   { label: 'Search', to: '/search', icon: Search, group: 'Books', ready: true },
   { label: 'Reconcile', to: '/reconcile', icon: CheckCheck, group: 'Books', needs: 'editor', ready: false },
   { label: 'Import', to: '/import', icon: FileInput, group: 'Books', needs: 'editor', ready: false },
-  { label: 'Reports', to: '/reports', icon: ChartNoAxesColumn, group: 'Books', ready: false },
+  { label: 'Reports', to: '/reports', icon: ChartNoAxesColumn, group: 'Books', ready: true },
   { label: 'Customers', to: '/customers', icon: UserRound, group: 'Sales', ready: false },
   { label: 'Invoices', to: '/invoices', icon: FileText, group: 'Sales', ready: false },
   { label: 'Vendors', to: '/vendors', icon: Store, group: 'Purchases', ready: false },
@@ -34,6 +34,6 @@ export const NAV: NavItem[] = [
   { label: 'Prices', to: '/prices', icon: Coins, group: 'Planning', ready: true },
   { label: 'People', to: '/users', icon: Users, group: 'Admin', needs: 'admin', ready: true },
   { label: 'History', to: '/history', icon: History, group: 'Admin', needs: 'admin', ready: true },
-  { label: 'Settings', to: '/settings', icon: Settings, group: 'Admin', needs: 'admin', ready: false },
+  { label: 'Settings', to: '/settings', icon: Settings, group: 'Admin', needs: 'admin', ready: true },
 ]
 
