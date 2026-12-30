@@ -74,6 +74,7 @@ class Writer:
         try:
             result = await self.worker.call(op, args, user.email, timeout)
         except ApiError as exc:
+            # An engine failure is not a refusal: part of the change may have been saved.
             if not exc.unknown:
                 self.db.abandon_write(audit_id, user.email, request_id, keep_key=retry)
             raise

@@ -10,7 +10,7 @@ Group=gncweb
 WorkingDirectory=/opt/gncweb
 EnvironmentFile=/etc/gncweb/gncweb.env
 Environment=HOME=/var/lib/gncweb PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 -m web.api
+ExecStart=/bin/bash -c '. web/env.sh && exec /usr/bin/python3 -m web.api'
 Restart=on-failure
 RestartSec=3
 

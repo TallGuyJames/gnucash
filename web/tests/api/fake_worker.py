@@ -3,7 +3,7 @@ path, so it survives a crash the way a real book does. Every operation received 
 to <book>.log, which lets tests prove what was sent and how often.
 
 A transaction's description can ask for trouble: "crash before", "crash after", "hang",
-"slow" or "refuse".
+"slow", "refuse" or "engine fault".
 """
 
 import hashlib
@@ -25,12 +25,14 @@ def versioned(item):
 
 
 def handle(state, op, args):
+    if op in ("book.info", "book.currencies"):
+        return {"ok": True, "result": {"op": op}}
     domain, verb = op.split(".")
-    if verb in ("tree", "register", "search"):
+    if verb in ("list", "register"):
         return {"ok": True, "result": {"items": list(state["accounts"].values()), "next_cursor": None, "args": args}}
     table = state[domain]
     if verb == "create":
-        request_id = args.pop("request_id")
+        request_id = args.pop("request_id", None)
         if request_id and request_id in state["requests"]:
             return {"ok": True, "result": table[state["requests"][request_id]]}
         if args.get("description") == "refuse":
@@ -49,7 +51,7 @@ def handle(state, op, args):
         return error("stale", "Someone else changed this.")
     if verb == "delete":
         del table[args["id"]]
-        return {"ok": True, "result": {"id": args["id"]}}
+        return {"ok": True, "result": {"id": args["id"], "deleted": True}}
     changes = {"void": {"void": True, "void_reason": args.get("reason")}, "unvoid": {"void": False}}.get(verb, args)
     table[args["id"]] = versioned({**item, **changes})
     return {"ok": True, "result": table[args["id"]]}
@@ -65,26 +67,27 @@ def main(conn, book):
 
     if Path(book + ".broken").exists():
         note("refused to open")
-        conn.send({"id": None, **error("unavailable", "The book is locked.")})
+        conn.send({"ready": False, "error": error("unavailable", "The book is locked.")["error"]})
         return
     state = json.loads(path.read_text()) if path.exists() else {"accounts": {}, "transactions": {}, "requests": {}}
     note(f"open {os.getpid()}")
-    conn.send({"id": None, "ok": True, "result": {"ready": True}})
-    busy = False
+    conn.send({"ready": True})
     while True:
         try:
             message = conn.recv()
         except EOFError:
             note("closed by eof")
             return
-        op, args = message["op"], message["args"]
-        if op == "shutdown":
+        if message is None:
             note("closed cleanly")
-            conn.send({"id": message["id"], "ok": True, "result": {}})
             return
+        op, args = message["op"], message["args"]
         note(f"{op} {message['user']}")
-        assert not busy
         mood = args.get("description")
+        if mood == "engine fault":
+            conn.send({"id": message["id"], **error("engine", "The engine could not complete this.")})
+            time.sleep(0.1)
+            os._exit(70)
         if mood == "crash before":
             os._exit(1)
         if mood == "hang":

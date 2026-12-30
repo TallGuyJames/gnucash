@@ -20,8 +20,8 @@ BUSY = "The accounting engine is busy. Try again shortly."
 LOST = "The accounting engine stopped before it answered. Check whether your change was saved."
 
 
-def _exchange(conn, message, timeout: float):
-    if message is not None:
+def _exchange(conn, message: dict | None, timeout: float):
+    if message:
         conn.send(message)
     if not conn.poll(timeout):
         raise TimeoutError("no answer in time")
@@ -90,7 +90,12 @@ class Supervisor:
             if reply["ok"]:
                 return reply["result"]
             error = reply["error"]
-            error = ApiError(error["code"], error["message"], error.get("field"))
+            failed = error["code"] == "engine"
+            error = ApiError(error["code"], error["message"], error.get("field"), unknown=failed)
+            if failed:
+                # After a failed write the worker exits, since its memory may be wrong. Give it
+                # a moment, so that the next request does not go to a dying process.
+                await asyncio.to_thread(self.process.join, 0.5)
         except Exception as exc:
             log.error("Lost the worker during %s: %s %s", op, type(exc).__name__, exc)
             self._reap()
@@ -119,7 +124,7 @@ class Supervisor:
             self.process.start()
             child.close()  # Otherwise the pipe stays open when the worker dies.
             reply = await self._send(None, self.start_timeout)
-            if not reply["ok"]:
+            if not reply["ready"]:
                 raise RuntimeError(reply["error"]["message"])
         except BaseException as exc:
             child.close()
@@ -175,9 +180,11 @@ class Supervisor:
         async with self.lock:
             if self.process and self.process.is_alive():
                 try:
-                    await self._send({"id": 0, "op": "shutdown", "args": {}, "user": ""}, self.SHUTDOWN)
-                    await asyncio.to_thread(self.process.join, self.SHUTDOWN)
-                except (OSError, EOFError) as exc:  # TimeoutError is an OSError.
-                    log.error("The worker did not close cleanly: %s", exc)
+                    self.conn.send(None)
+                except OSError:
+                    pass  # It has just died.
+                await asyncio.to_thread(self.process.join, self.SHUTDOWN)
+                if self.process.exitcode != 0:
+                    log.error("The worker did not close cleanly (%s)", self.process.exitcode)
             self._reap()
         self.pool.shutdown()

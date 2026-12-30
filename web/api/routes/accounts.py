@@ -1,10 +1,10 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter
 from pydantic import Field
 
 from ..auth import Editor, Viewer
-from ..deps import Body, Currency, Cursor, Day, Guid, Limit, Name, Read, RequestId, Text, Version, VersionQuery, Write
+from ..deps import Body, Commodity, Cursor, Day, Guid, Limit, Name, Read, RequestId, Text, Version, VersionQuery, Write
 
 router = APIRouter(prefix="/accounts")
 
@@ -16,7 +16,7 @@ class NewAccount(Body):
     name: Name
     type: AccountType
     parent_id: Guid | None = None
-    currency: Currency
+    currency: Commodity = None  # Left out: the same as the parent, or the book.
     code: Text = ""
     description: Text = ""
     placeholder: bool = False
@@ -30,6 +30,7 @@ class AccountChange(Body):
     name: Name = None
     type: AccountType = None
     parent_id: Guid | None = None
+    currency: Commodity = None
     code: Text = None
     description: Text = None
     placeholder: bool = None
@@ -38,12 +39,12 @@ class AccountChange(Body):
 
 @router.get("")
 async def tree(user: Viewer, read: Read):
-    return await read("accounts.tree")
+    return await read("accounts.list")
 
 
 @router.post("", status_code=201)
 async def create(user: Editor, write: Write, body: NewAccount):
-    return await write(user, "accounts.create", body.model_dump())
+    return await write(user, "accounts.create", body.model_dump(exclude_unset=True))
 
 
 @router.get("/{id}")
@@ -72,7 +73,14 @@ async def register(
     date_to: Day | None = None,
     limit: Limit = 100,
     cursor: Cursor = None,
+    order: Literal["asc", "desc"] = "desc",
 ):
     return await read(
-        "accounts.register", id=id, date_from=date_from, date_to=date_to, limit=limit, cursor=cursor
+        "accounts.register",
+        account_id=id,
+        date_from=date_from,
+        date_to=date_to,
+        limit=limit,
+        cursor=cursor,
+        order=order,
     )

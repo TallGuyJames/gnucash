@@ -82,6 +82,19 @@ def test_crash_fails_the_request_and_never_repeats_it(scenario, book, mood, save
     assert len(book.transactions()) == saved + 1
 
 
+def test_engine_failure_is_in_doubt_and_the_worker_is_replaced(scenario, book):
+    async def test(client):
+        response = await client.post(URL, json=transaction("engine fault", request_id=RID))
+        assert response.status_code == 500
+        assert response.json()["error"]["code"] == "engine"
+        assert (await client.post(URL, json=transaction())).status_code == 201
+        assert await outcomes(client) == ["ok", "unknown"]
+
+    scenario(test)
+    assert book.count("open") == 2
+    assert book.count("transactions.create") == 2
+
+
 def test_others_in_the_queue_survive_a_crash(scenario):
     async def test(client):
         moods = ["slow", "crash before", "a", "b"]

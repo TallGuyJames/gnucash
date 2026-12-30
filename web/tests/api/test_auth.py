@@ -205,7 +205,7 @@ def api_routes(app):
 
 def test_every_route_names_a_role(app):
     found = api_routes(app)
-    assert len(found) >= 19
+    assert len(found) >= 21
     for route in found:
         assert route.path.startswith("/api/v1/")
         role = route_role(route)

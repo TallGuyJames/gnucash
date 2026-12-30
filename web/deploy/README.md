@@ -6,7 +6,8 @@ One server owns one book. Cloudflare Access must sit in front of it: the server 
 ## Install
 
 1. Install the packages: `python3-fastapi python3-uvicorn python3-jwt python3-cryptography
-   python3-httpx python3-multipart sqlite3`, and GnuCash with its Python bindings.
+   python3-httpx python3-multipart sqlite3`. Install the engine with
+   `install_engine.sh`.
 2. Create the user: `useradd --system --home-dir /var/lib/gncweb --shell /usr/sbin/nologin gncweb`.
 3. Put this repository's `web` folder, with the built UI in `web/ui/dist`, at `/opt/gncweb/web`.
    It should belong to root.
@@ -14,7 +15,8 @@ One server owns one book. Cloudflare Access must sit in front of it: the server 
 5. Copy the `gncweb*.service` and `gncweb-backup.timer` files to `/etc/systemd/system/`, then
    run `systemctl daemon-reload`.
 6. Put the book at the path in `GNCWEB_BOOK`, owned by `gncweb`. It must be in SQLite format
-   and closed everywhere else.
+   and closed everywhere else. `web/engine/README.md` says how to convert an XML book.
+   Do not rename the machine while the server runs: the lock in the book names the host.
 7. Run `systemctl enable --now gncweb gncweb-backup.timer`.
 
 `curl http://127.0.0.1:8000/healthz` says only that the web server is up. `journalctl -u gncweb`
@@ -22,6 +24,7 @@ says whether the book opened.
 
 ## Development
 
+    . web/env.sh
     GNCWEB_BOOK=/tmp/book.gnucash GNCWEB_DATA=/tmp/gncweb GNCWEB_DEV_USER=dev@example.com \
         python3 -m web.api
 

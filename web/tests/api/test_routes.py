@@ -35,7 +35,7 @@ def test_account_life(call, audit):
     assert call("PATCH", path, {"version": made["version"], "name": "X"}, expect=409)["error"]["code"] == "stale"
     assert call("DELETE", f"{path}?version={made['version']}", expect=409)["error"]["code"] == "stale"
     call("DELETE", path, expect=422)
-    assert call("DELETE", f"{path}?version={changed['version']}") == {"id": made["id"]}
+    assert call("DELETE", f"{path}?version={changed['version']}") == {"id": made["id"], "deleted": True}
     call("GET", path, expect=404)
 
     rows = audit("?op=accounts")
@@ -61,9 +61,10 @@ def test_transaction_life(call, audit):
     made = call("POST", "/transactions", transaction(), expect=201)
     path = f"/transactions/{made['id']}"
     assert made["splits"][0]["value"] == "60.00"
-    changed = call("PUT", path, {**transaction("Dinner"), "version": made["version"]})
+    changed = call("PATCH", path, {"description": "Dinner", "splits": made["splits"], "version": made["version"]})
     assert changed["description"] == "Dinner"
-    call("PUT", path, {**transaction("Late"), "version": made["version"]}, expect=409)
+    call("PATCH", path, {"num": "9", "version": made["version"]}, expect=409)
+    call("PATCH", path, {"currency": "EUR", "version": changed["version"]}, expect=422)
     call("POST", f"{path}/void", {"version": changed["version"], "reason": ""}, expect=422)
     void = call("POST", f"{path}/void", {"version": changed["version"], "reason": "Entered twice"})
     assert (void["void"], void["void_reason"]) == (True, "Entered twice")
@@ -94,7 +95,14 @@ def test_engine_error_keeps_its_field(call):
 def test_register_and_search_pass_filters(call):
     id = "1" * 32
     found = call("GET", f"/accounts/{id}/register?date_from=2026-01-01&limit=5&cursor=abc", role="viewer")
-    assert found["args"] == {"id": id, "date_from": "2026-01-01", "date_to": None, "limit": 5, "cursor": "abc"}
+    assert found["args"] == {
+        "account_id": id,
+        "date_from": "2026-01-01",
+        "date_to": None,
+        "limit": 5,
+        "cursor": "abc",
+        "order": "desc",
+    }
     found = call("GET", "/search?text=a%25b&amount_min=-5.10", role="viewer")
     assert (found["args"]["text"], found["args"]["amount_min"], found["args"]["limit"]) == ("a%b", "-5.10", 50)
     for bad in ("limit=0", "limit=501", "limit=x", "date_from=2026-13-01", "amount_min=1e5", "account_id=x"):
