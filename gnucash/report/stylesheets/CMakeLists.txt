@@ -10,7 +10,7 @@ set(GUILE_DEPENDS
   scm-core-utils
   scm-core-utils
   scm-engine
-  gnc-html
+  scm-gnc-html
   scm-report
   )
 
