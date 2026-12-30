@@ -5,11 +5,12 @@ Like Database, no method awaits, so each one is atomic with respect to other req
 
 import hashlib
 import secrets
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from .db import Database, dump, load, now
 from .errors import ApiError
 
+KEEP_DRAFTS = timedelta(days=30)
 CHANGED = "Someone else changed this after you opened it. Reload and try again."
 
 SAVING = "This import is being saved. Confirm it again to see the result."
@@ -246,6 +247,17 @@ class Imports:
                 (draft["file_id"],),
             )
             self._drop_file(draft["file_id"])
+
+    def expire(self) -> None:
+        """Throw away imports that nobody has touched for a month, with the bank data in them.
+        One that is being saved stays, because its rows may be in the book."""
+        cutoff = (datetime.now(UTC) - KEEP_DRAFTS).isoformat()
+        with self.db.transaction() as con:
+            con.execute("DELETE FROM imports WHERE status IN ('options', 'review') AND updated_at < ?", (cutoff,))
+            con.execute("DELETE FROM import_files WHERE id NOT IN (SELECT file_id FROM imports)")
+            con.execute(
+                "UPDATE import_files SET data = NULL WHERE id NOT IN (SELECT file_id FROM imports WHERE status != 'done')"
+            )
 
     def posted(self, account_id: str, rows: list[dict]) -> dict[str, str]:
         """Splits from earlier statements, around the dates of these rows."""

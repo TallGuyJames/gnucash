@@ -2,6 +2,7 @@
 
 import logging
 import sqlite3
+from decimal import Decimal
 from hashlib import sha256
 from typing import Annotated, Literal
 
@@ -22,6 +23,10 @@ log = logging.getLogger("gncweb.imports")
 
 ADDED = "The rows were added, but the answer was lost."
 AGAIN = "Confirm again to see the result. Nothing is added twice."
+NEW_IDS = (
+    "This bank seems to change its transaction ids with every download. Many rows look like payments that are"
+    " already in the book. Skip the ones that are."
+)
 UNDECIDED = {"near", "changed"}
 
 
@@ -89,7 +94,7 @@ async def _prepare(read: Engine, imports: Imports, statement: dict, account_id: 
             id=account_id,
             rows=good,
             currency=statement["currency"],
-            posted=imports.posted(account_id, good),
+            posted=imports.posted(account_id, rows),
         )
         for row, item in zip(good, found["items"], strict=True):
             row |= {name: item[name] for name in ("match", "suggested_account_id", "problem")}
@@ -112,6 +117,13 @@ async def _card_warning(read, account_id: str, rows: list[dict]) -> list[str]:
     return ["Most rows in this file would lower what you owe on this card. If they are purchases, switch the signs."]
 
 
+def _id_warning(rows: list[dict]) -> list[str]:
+    """For a bank that gives the same payments new ids in every download."""
+    new = [row for row in rows if not (row["match"] and row["match"]["kind"] == "imported")]
+    renamed = sum(bool(row["match"] and row["match"]["other_id"]) for row in new)
+    return [NEW_IDS] if renamed >= 3 and renamed * 2 >= len(new) else []
+
+
 async def _draft(read, imports, parsed, statement, account_id, options) -> dict:
     """Everything a draft holds, from what the reader made of the file."""
     rows = statement.pop("rows")
@@ -119,6 +131,7 @@ async def _draft(read, imports, parsed, statement, account_id, options) -> dict:
     ready = not parsed["needs"]
     if ready:
         rows = await _prepare(read, imports, statement, account_id, rows)
+        shown["warnings"] = [*shown["warnings"], *_id_warning(rows)]
         if account_id and "csv" in parsed and not options.get("negate"):
             shown["warnings"] = [*shown["warnings"], *await _card_warning(read, account_id, rows)]
     else:
@@ -178,6 +191,7 @@ async def upload(
         drafts.append(
             await _draft(read, imports, parsed, statement, account_id if single and account_id else target, options)
         )
+    imports.expire()
     ids = imports.add_file(user.email, filename, data, drafts)
     return {"items": [_view(imports, id) for id in ids], "next_cursor": None}
 
@@ -229,6 +243,8 @@ async def change_rows(user: Editor, db: Db, id: Guid, body: RowChanges):
             raise ApiError("invalid", row["problem"], f"{field}.action")
         if values.get("action") == "match" and not row["match"]:
             raise ApiError("invalid", "There is nothing to match this row to.", f"{field}.action")
+        if values.get("action") == "match" and Decimal(row["match"]["amount"]) != Decimal(row["amount"]):
+            raise ApiError("invalid", "The amount in the book is different. Skip or add this row.", f"{field}.action")
         row |= values
     imports.save(user.email, id, body.version, rows=draft["rows"])
     return _view(imports, id)
@@ -258,7 +274,7 @@ async def confirm(user: Editor, read: Read, write: Write, db: Db, id: Guid, body
         {**{name: row[name] for name in names}, "match_id": row["match"] and row["match"]["split_id"]}
         for row in chosen
     ]
-    posted = imports.posted(draft["account_id"], rows)
+    posted = imports.posted(draft["account_id"], draft["rows"])  # As when they were matched.
     seen = sha256(repr(sorted(posted)).encode()).hexdigest()[:8]
     args = {
         "id": draft["account_id"],
@@ -311,7 +327,10 @@ async def _refresh(user, read, imports, id, version) -> None:
     for row in await _prepare(read, imports, draft["statement"], draft["account_id"], rows):
         if row["match"] != old[row["row"]]["match"]:
             row["action"] = _action(row)
-    imports.save(user.email, id, version, rows=rows)
+    statement = draft["statement"]
+    others = [text for text in statement["warnings"] if text != NEW_IDS]
+    statement = {**statement, "warnings": [*others, *_id_warning(rows)]}
+    imports.save(user.email, id, version, rows=rows, statement=statement)
 
 
 @router.delete("/{id}")
