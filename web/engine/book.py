@@ -141,15 +141,17 @@ def _let_readers_in(path):
 
 
 @contextlib.contextmanager
-def _build(path):
+def build(path):
     """Make a book out of the way, and put it in place only when it is whole."""
     path = os.path.abspath(path)
-    if os.path.exists(path):
+    if os.path.lexists(path):
         raise FileExistsError(path)
     folder, name = os.path.split(path)
     with tempfile.TemporaryDirectory(dir=folder, prefix=f".{name}-") as aside:
         unfinished = os.path.join(aside, name)
         yield unfinished
+        if os.path.exists(f"{unfinished}-wal"):
+            raise EngineFault("The new book was not closed")
         if is_sqlite(unfinished):
             _lock_holders(unfinished)  # raises if anything is missing
         os.link(unfinished, path)  # unlike a rename, never replaces a file made meanwhile
@@ -199,7 +201,7 @@ class Book:
     @classmethod
     def create(cls, path):
         """New empty book. SQLite unless the name ends in .xml. Never overwrites."""
-        with _build(path) as unfinished:
+        with build(path) as unfinished:
             book = cls(unfinished, SessionOpenMode.SESSION_NEW_STORE)
             book._write_all()
             book.close()
@@ -373,7 +375,7 @@ def commodity_name(commodity):
 
 def convert_to_sqlite(source, target):
     """Copy any book the engine can read into a new SQLite book. The source is untouched."""
-    with _build(target) as unfinished, tempfile.TemporaryDirectory() as folder:
+    with build(target) as unfinished, tempfile.TemporaryDirectory() as folder:
         copy = shutil.copy(source, os.path.join(folder, "book"))
         old = Book(copy, SessionOpenMode.SESSION_NORMAL_OPEN)
         new = Book(unfinished, SessionOpenMode.SESSION_NEW_STORE)

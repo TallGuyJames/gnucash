@@ -10,7 +10,7 @@ import sys
 import pytest
 
 from web.engine import native, registry
-from web.engine.book import Book, _build, convert_to_sqlite
+from web.engine.book import Book, build, convert_to_sqlite
 from web.engine.errors import EngineFault, invalid
 
 from .conftest import SAMPLE, Direct, everything, ids, purchase
@@ -236,7 +236,7 @@ Book._write_all = dying
 def test_making_a_book_never_replaces_one(sample):
     before = sample.read_bytes()
     with pytest.raises(FileExistsError):
-        with _build(str(sample) + "2") as unfinished:
+        with build(str(sample) + "2") as unfinished:
             for path in (unfinished, f"{sample}2"):  # another process makes one meanwhile
                 shutil.copy(sample, path)
     with pytest.raises(FileExistsError):
