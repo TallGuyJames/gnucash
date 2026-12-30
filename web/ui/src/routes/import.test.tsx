@@ -246,6 +246,24 @@ describe('whole book', () => {
     await app.user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Import the book' }))
     expect(await screen.findByText(/64 accounts and 2 transactions/)).toBeInTheDocument()
   })
+  it('warns about postponed dates first, and imports without them only when told to', async () => {
+    const app = renderApp('/book-file', {
+      role: 'admin',
+      replies: {
+        'GET /accounts': { items: [], next_cursor: null },
+        'POST /book/import': ({ params }: { params: URLSearchParams }) =>
+          params.get('confirm_lost_dates') ? { accounts: 3, transactions: 0 } : new Refuse(409, 'conflict', 'They will be lost here: Rent on January 5, 2026.', 'confirm_lost_dates'),
+      },
+    })
+    await app.user.upload(await screen.findByLabelText('GnuCash file'), new File(['x'], 'books.gnucash'))
+    await app.user.click(screen.getByRole('button', { name: 'Import the book' }))
+    await app.user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Import the book' }))
+    expect(await screen.findByText(/Rent on January 5, 2026/)).toBeInTheDocument()
+    expect(app.writes()).toHaveLength(1)
+    await app.user.click(screen.getByRole('button', { name: 'Import without these dates' }))
+    expect(await screen.findByText(/3 accounts/)).toBeInTheDocument()
+    expect(app.writes()).toHaveLength(2)
+  })
   it('shows a refused export instead of saving it', async () => {
     const app = renderApp('/book-file', { role: 'admin', replies: { 'GET /book/export': new Refuse(500, 'engine', 'The book could not be exported.') } })
     await app.user.click(await screen.findByRole('button', { name: 'Export the book' }))
