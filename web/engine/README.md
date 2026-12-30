@@ -81,6 +81,35 @@ Shapes are in `web/ARCHITECTURE.md`; additions are listed below.
 | `book.settings` | | `{company: {name, address, contact, phone, fax, email, website, tax_id}, fiscal_year_start, version}` |
 | `book.update_settings` W | `version, company?, fiscal_year_start?` | as `book.settings` |
 
+Customers and vendors take the same operations, and so do invoices and bills:
+
+| Operation | Arguments | Result |
+|---|---|---|
+| `customers.list`, `vendors.list` | `text?, active?, limit?, cursor?` | list of Owner |
+| `customers.get` | `id` | Owner |
+| `customers.create` W | `name, request_id?`, Owner fields | Owner |
+| `customers.update` W | `id, version`, Owner fields; `active=False` deactivates | Owner |
+| `customers.open_items` | `id` | `{owner, documents, credits}` |
+| `customers.activity` | `id, limit?, cursor?` | list of rows with `running_balance`, newest first |
+| `customers.aging` | `date?, based_on?="due", owner_id?` | `{currencies: [{owners, totals, unlinked, ...}]}` |
+| `terms.list`, `.get`, `.create` W, `.update` W | `name, description?, type?, due_days?, discount_days?, discount?, cutoff?` | Terms |
+| `terms.due_date` | `id, date` | `{due_date}` |
+| `tax_tables.list`, `.get`, `.create` W, `.update` W | `name, entries: [{account_id, type?, amount}]` | TaxTable |
+| `invoices.list`, `bills.list` | `text?, status?, owner_id?, credit_note?, date_from?, date_to?, limit?, cursor?` | list of Document, without lines |
+| `invoices.get` | `id` | Document |
+| `invoices.create` W | `owner_id, lines?, date_opened?, number?, terms_id?, reference?, notes?, credit_note?, request_id?` | Document |
+| `invoices.update` W | `id, version, lines?, date_opened?, number?, terms_id?, reference?, notes?` | Document |
+| `invoices.delete` W | `id, version` (drafts only) | `{id, deleted}` |
+| `invoices.duplicate` W | `id, credit_note?, date_opened?, request_id?` | Document, a draft |
+| `invoices.post` W | `id, version, date, due_date?, account_id?, memo?, apply_credit?` | Document |
+| `invoices.apply_credit` W | `id, credit_ids?` | Document |
+| `invoices.unpost` W | `id, version, confirm_reconciled?` | Document |
+| `payments.list` | `owner_id?, date_from?, date_to?, limit?, cursor?` | list of Payment |
+| `payments.get` | `id` | Payment |
+| `payments.create` W | `owner_id, date, amount, account_id, documents?: [{id, amount?}], posted_account_id?, refund?, transfer_amount?, memo?, number?, request_id?` | Payment |
+| `payments.unapply` W | `id, version, document_id` | Payment |
+| `payments.delete` W | `id, version, confirm_reconciled?` | `{id, deleted}` |
+
 W is a write. "List of" means `{"items": [...], "next_cursor": null}`. `limit` is 1 to 1000.
 
 **Accounts.** `parent_id` is null at the top level, and `accounts.update` with
@@ -117,6 +146,30 @@ gives `stale`; start again from the first page.
 **Amounts** must fit the currency (`60.005` USD is refused; `60.000` is fine). Output has at
 least the currency's places. A stored value with no finite decimal form is returned as a
 fraction such as `1/3` instead of being rounded.
+
+## Invoices, bills and payments
+
+- **Documents.** Status is `draft`, `open`, `partly_paid`, `paid`, `overdue`, or `credit` (a
+  credit note with something left to use). Amounts are positive, credit notes included; look at
+  `credit_note` for the direction. Only a draft can be edited or deleted.
+- **Lines.** `discount_type` is `percent` or `amount`; `discount_how` is `before_tax`,
+  `same_time` or `after_tax`. In an update, `lines` is the full new list, kept by `id`. Totals
+  come from the engine and calculated fields sent back are ignored. Bills have no discounts,
+  because the engine has none. Quantity and price take up to six decimal places. If the
+  engine's 64-bit fractions cannot hold a line it is refused, since the engine would leave it
+  out of the total with only a warning.
+- **Currency.** A document uses the currency of its customer or vendor, and so must its line
+  and tax accounts. A payment through an account in another currency needs `transfer_amount`.
+- **Posting** freezes the terms and tax table as they were. Later changes to those affect
+  drafts and future documents only.
+- **Unposting** is refused with `conflict` while a payment or credit is applied. Undo that first.
+- **Payments.** What the documents do not use stays as credit (`unused`). `apply_credit` uses it.
+  `refund` gives credit back. Undo with `payments.delete`, or `payments.unapply` to keep the
+  money as credit. Using a credit note makes a Payment of kind `credit` that moves no money.
+- **Numbers** come from the book's own counters and skip any number already in use.
+- **Aging** comes from the engine's lots, as they stood on `date`. `unlinked` is any amount in
+  receivable or payable accounts that belongs to nobody. It should be zero.
+- `native_business.py` calls the few engine functions the bindings lack or cannot pass.
 
 ## Setting up a book
 

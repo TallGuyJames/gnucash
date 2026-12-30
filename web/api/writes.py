@@ -80,7 +80,7 @@ class Writer:
             if not exc.unknown:
                 self.db.abandon_write(audit_id, user.email, request_id, keep_key=retry)
             raise
-        object_id = args.get("id") or result.get("id") or "book"  # "book": a change to the book as a whole.
+        object_id = result.get("id") or args.get("id") or "book"  # "book": a change to the book as a whole.
         self.db.finish_write(audit_id, user.email, object_id, None if deletes else result, request_id, result)
         return result
 

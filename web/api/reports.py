@@ -41,15 +41,17 @@ class Reports:
 
     async def run(self, email: str, report: str, options: dict) -> str:
         """Run a report. Returns the id under which `page` finds it."""
+        return self._keep(email, (await self.html(report, options)).encode())
+
+    async def html(self, report: str, options: dict) -> str:
         if self.asked >= self.RUNNING + self.WAITING:
             raise ApiError("unavailable", "Several reports are already waiting. Try again shortly.")
         self.asked += 1
         try:
             async with self.slots:
-                html = await self._run(report, options)
+                return await self._run(report, options)
         finally:
             self.asked -= 1
-        return self._keep(email, html.encode())
 
     async def _run(self, report, options) -> str:
         with tempfile.TemporaryDirectory(prefix="gncweb-snapshot-") as folder:
