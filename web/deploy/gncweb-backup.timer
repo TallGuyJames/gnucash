@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the GnuCash web book every night
+
+[Timer]
+OnCalendar=*-*-* 02:30
+RandomizedDelaySec=15min
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

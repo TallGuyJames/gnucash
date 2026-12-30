@@ -18,3 +18,8 @@ standard reports are now built, tested and installed without GTK or WebKit. With
   `(gnucash gnome-utils)`, which are the only GUI modules the reports import. They hold the URL
   builder, a progress call that does nothing, and "is the GUI running" (no). Used only without
   `WITH_GNUCASH`. If upstream adds a URL type to `gnc-html.cpp`, add it to `headless/html.scm`.
+
+## Scheduled transactions, budgets and investments
+
+No upstream file is changed. The Python bindings leave these parts out, so
+`web/engine/planning.cpp` calls the installed libraries directly.

@@ -1,0 +1,17 @@
+from .book import commodity_name
+from .registry import op
+
+
+@op("book.info")
+def info(book):
+    return {"currency": commodity_name(book.default_currency()),
+            "read_only": book.readonly,
+            "account_count": len(book.root.get_descendants())}
+
+
+@op("book.currencies")
+def currencies(book):
+    space = book.qof.get_table().find_namespace("CURRENCY")
+    items = [{"code": c.get_mnemonic(), "name": c.get_fullname(), "fraction": c.get_fraction()}
+             for c in space.get_commodity_list()]
+    return {"items": sorted(items, key=lambda item: item["code"]), "next_cursor": None}

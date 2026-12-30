@@ -1,0 +1,982 @@
+<?xml version="1.0" encoding="utf-8"?>
+<gnc-account-example
+  xmlns="http://www.gnucash.org/XML/"
+  xmlns:act="http://www.gnucash.org/XML/act"
+  xmlns:addr="http://www.gnucash.org/XML/addr"
+  xmlns:bgt="http://www.gnucash.org/XML/bgt"
+  xmlns:billterm="http://www.gnucash.org/XML/billterm"
+  xmlns:book="http://www.gnucash.org/XML/book"
+  xmlns:bt-days="http://www.gnucash.org/XML/bt-days"
+  xmlns:bt-prox="http://www.gnucash.org/XML/bt-prox"
+  xmlns:cd="http://www.gnucash.org/XML/cd"
+  xmlns:cmdty="http://www.gnucash.org/XML/cmdty"
+  xmlns:cust="http://www.gnucash.org/XML/cust"
+  xmlns:employee="http://www.gnucash.org/XML/employee"
+  xmlns:entry="http://www.gnucash.org/XML/entry"
+  xmlns:fs="http://www.gnucash.org/XML/fs"
+  xmlns:gnc="http://www.gnucash.org/XML/gnc"
+  xmlns:gnc-act="http://www.gnucash.org/XML/gnc-act"
+  xmlns:invoice="http://www.gnucash.org/XML/invoice"
+  xmlns:job="http://www.gnucash.org/XML/job"
+  xmlns:lot="http://www.gnucash.org/XML/lot"
+  xmlns:order="http://www.gnucash.org/XML/order"
+  xmlns:owner="http://www.gnucash.org/XML/owner"
+  xmlns:price="http://www.gnucash.org/XML/price"
+  xmlns:recurrence="http://www.gnucash.org/XML/recurrence"
+  xmlns:slot="http://www.gnucash.org/XML/slot"
+  xmlns:split="http://www.gnucash.org/XML/split"
+  xmlns:sx="http://www.gnucash.org/XML/sx"
+  xmlns:taxtable="http://www.gnucash.org/XML/taxtable"
+  xmlns:trn="http://www.gnucash.org/XML/trn"
+  xmlns:ts="http://www.gnucash.org/XML/ts"
+  xmlns:tte="http://www.gnucash.org/XML/tte"
+  xmlns:vendor="http://www.gnucash.org/XML/vendor">
+
+<gnc-act:title>Independent Medical Contractor</gnc-act:title>
+<gnc-act:short-description>Contract work by a clinician, with licensing, insurance and travel.</gnc-act:short-description>
+<gnc-act:long-description>For a doctor, nurse or other clinician who works under contract instead of as an employee. Includes contract income, licenses, malpractice insurance, travel and continuing education.</gnc-act:long-description>
+<gnc-act:exclude-from-select-all>1</gnc-act:exclude-from-select-all>
+
+<gnc:account version="2.0.0">
+  <act:name>Root Account</act:name>
+  <act:id type="new">d0891fd5ca5e5b34635895998afec133</act:id>
+  <act:type>ROOT</act:type>
+  <act:commodity-scu>0</act:commodity-scu>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Assets</act:name>
+  <act:id type="new">cfb561d28e9730be0f49b0c255a6f297</act:id>
+  <act:type>ASSET</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>What the business owns</act:description>
+  <act:parent type="new">d0891fd5ca5e5b34635895998afec133</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Current Assets</act:name>
+  <act:id type="new">55946175bdd1861100c6d37af233d208</act:id>
+  <act:type>ASSET</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Cash and what turns into cash within a year</act:description>
+  <act:parent type="new">cfb561d28e9730be0f49b0c255a6f297</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Checking Account</act:name>
+  <act:id type="new">2daf7600894cc5c7cf16149548998fc7</act:id>
+  <act:type>BANK</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Main business bank account</act:description>
+  <act:parent type="new">55946175bdd1861100c6d37af233d208</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Savings Account</act:name>
+  <act:id type="new">64e376a9acb09d1bb80ace1bb139edf7</act:id>
+  <act:type>BANK</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Money set aside, for example for taxes</act:description>
+  <act:parent type="new">55946175bdd1861100c6d37af233d208</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Accounts Receivable</act:name>
+  <act:id type="new">af466dacb66d422150a570d739d5abb1</act:id>
+  <act:type>RECEIVABLE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Invoices clients have not paid yet</act:description>
+  <act:parent type="new">55946175bdd1861100c6d37af233d208</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Prepaid Insurance</act:name>
+  <act:id type="new">c8fff94cb07f95000382e06879f7a4d6</act:id>
+  <act:type>ASSET</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Premiums paid ahead</act:description>
+  <act:parent type="new">55946175bdd1861100c6d37af233d208</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Fixed Assets</act:name>
+  <act:id type="new">691649940e42a043a09de2ebe818d92a</act:id>
+  <act:type>ASSET</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Things used for more than a year</act:description>
+  <act:parent type="new">cfb561d28e9730be0f49b0c255a6f297</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Medical Equipment</act:name>
+  <act:id type="new">8cd1dea34047ea0ba3b4f0b1423579c4</act:id>
+  <act:type>ASSET</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Medical equipment at cost</act:description>
+  <act:parent type="new">691649940e42a043a09de2ebe818d92a</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Computer Equipment</act:name>
+  <act:id type="new">e2f4fdd1e3004ce1fa0f114ca15076f4</act:id>
+  <act:type>ASSET</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Computers at cost</act:description>
+  <act:parent type="new">691649940e42a043a09de2ebe818d92a</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Accumulated Depreciation</act:name>
+  <act:id type="new">61ded055ffbe7ceef45633fea036808a</act:id>
+  <act:type>ASSET</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Depreciation to date, a negative amount</act:description>
+  <act:parent type="new">691649940e42a043a09de2ebe818d92a</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Liabilities</act:name>
+  <act:id type="new">54aa1ccfb8e6a00b720246c0d23fb99f</act:id>
+  <act:type>LIABILITY</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>What the business owes</act:description>
+  <act:parent type="new">d0891fd5ca5e5b34635895998afec133</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Accounts Payable</act:name>
+  <act:id type="new">ec620bc0b38586dd61d4dd2b2cbf53ec</act:id>
+  <act:type>PAYABLE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Bills not paid yet</act:description>
+  <act:parent type="new">54aa1ccfb8e6a00b720246c0d23fb99f</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Credit Card</act:name>
+  <act:id type="new">36a88a95fdcde7ed474a37d5a064eecf</act:id>
+  <act:type>CREDIT</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Business credit card</act:description>
+  <act:parent type="new">54aa1ccfb8e6a00b720246c0d23fb99f</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Payroll Liabilities</act:name>
+  <act:id type="new">8b82f256af6add434b9297333c74bc35</act:id>
+  <act:type>LIABILITY</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Payroll taxes and deductions to be paid over</act:description>
+  <act:parent type="new">54aa1ccfb8e6a00b720246c0d23fb99f</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Loans</act:name>
+  <act:id type="new">1af6eda1f9d608c77d123e331da6c778</act:id>
+  <act:type>LIABILITY</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Education, equipment and other business loans</act:description>
+  <act:parent type="new">54aa1ccfb8e6a00b720246c0d23fb99f</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Income</act:name>
+  <act:id type="new">d12337debdb51b655340a4ff993f09a7</act:id>
+  <act:type>INCOME</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>What the business earns</act:description>
+  <act:parent type="new">d0891fd5ca5e5b34635895998afec133</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Contract Income</act:name>
+  <act:id type="new">d87738239cd37b3452ca4ffd08c0eb4d</act:id>
+  <act:type>INCOME</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Clinical work under contract</act:description>
+  <act:parent type="new">d12337debdb51b655340a4ff993f09a7</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Shift Income</act:name>
+  <act:id type="new">7fca7f99ded033cef9433dde9af35ded</act:id>
+  <act:type>INCOME</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Shifts paid by the hour or day</act:description>
+  <act:parent type="new">d87738239cd37b3452ca4ffd08c0eb4d</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>On-call Income</act:name>
+  <act:id type="new">c1ac3123ba715442190c278f4bcca374</act:id>
+  <act:type>INCOME</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Pay for being on call</act:description>
+  <act:parent type="new">d87738239cd37b3452ca4ffd08c0eb4d</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Telehealth Income</act:name>
+  <act:id type="new">e531e72430847d947ce857c5fe41f005</act:id>
+  <act:type>INCOME</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Remote visits</act:description>
+  <act:parent type="new">d87738239cd37b3452ca4ffd08c0eb4d</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Medical Director Fees</act:name>
+  <act:id type="new">752a6d0a27907c70afe7eb4c058ef1c1</act:id>
+  <act:type>INCOME</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Oversight and supervision</act:description>
+  <act:parent type="new">d12337debdb51b655340a4ff993f09a7</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Consulting and Teaching</act:name>
+  <act:id type="new">138f9d8896b5a061a3c52f06c689b29d</act:id>
+  <act:type>INCOME</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Expert review, speaking and teaching</act:description>
+  <act:parent type="new">d12337debdb51b655340a4ff993f09a7</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Reimbursed Expenses</act:name>
+  <act:id type="new">e3141b32ec82d9020d2b18cd7eb95a0e</act:id>
+  <act:type>INCOME</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Travel and other costs paid back by clients</act:description>
+  <act:parent type="new">d12337debdb51b655340a4ff993f09a7</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Interest Income</act:name>
+  <act:id type="new">16b84209f776678e67b3921d2f800f9d</act:id>
+  <act:type>INCOME</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Interest from the bank</act:description>
+  <act:parent type="new">d12337debdb51b655340a4ff993f09a7</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Expenses</act:name>
+  <act:id type="new">a2845e6f0be61fe3bc8439054bae9e23</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>What it costs to run the business</act:description>
+  <act:parent type="new">d0891fd5ca5e5b34635895998afec133</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Licenses and Credentials</act:name>
+  <act:id type="new">e6c97d393567feb90570fdf3a821dccc</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Permission to practice</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>State Licenses</act:name>
+  <act:id type="new">f8a7c47b848afacd5777086d5b026c49</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>State license fees and renewals</act:description>
+  <act:parent type="new">e6c97d393567feb90570fdf3a821dccc</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Controlled Substance Registration</act:name>
+  <act:id type="new">782ca160a6f433a9940db73524367817</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Prescribing registration</act:description>
+  <act:parent type="new">e6c97d393567feb90570fdf3a821dccc</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Board Certification</act:name>
+  <act:id type="new">3ff0ccd1169a2f0dd2f2fcf9171c5d71</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Certification, exams and renewals</act:description>
+  <act:parent type="new">e6c97d393567feb90570fdf3a821dccc</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Credentialing Fees</act:name>
+  <act:id type="new">5d0e1e8954d2587ba887c4c1538e62c0</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Hospital and network applications</act:description>
+  <act:parent type="new">e6c97d393567feb90570fdf3a821dccc</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Insurance</act:name>
+  <act:id type="new">fd09b7ebc3e77422ce718851602a7b19</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Business insurance</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Malpractice Insurance</act:name>
+  <act:id type="new">679b062e91402ff3bda16b65d7df540b</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Professional liability cover, including tail cover</act:description>
+  <act:parent type="new">fd09b7ebc3e77422ce718851602a7b19</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Disability Insurance</act:name>
+  <act:id type="new">ecae60b4a88125ce24d2d2e28b112194</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Cover for lost income</act:description>
+  <act:parent type="new">fd09b7ebc3e77422ce718851602a7b19</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Health Insurance</act:name>
+  <act:id type="new">37f81e8301bf347dc080c056ba10e0d6</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Health cover paid by the business</act:description>
+  <act:parent type="new">fd09b7ebc3e77422ce718851602a7b19</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Continuing Education</act:name>
+  <act:id type="new">f4b566bf9010699a533ed48eff09486d</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Keeping up to date</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Courses and Conferences</act:name>
+  <act:id type="new">f6294b798470bc42a1d3d74afdccd892</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Fees for courses and conferences</act:description>
+  <act:parent type="new">f4b566bf9010699a533ed48eff09486d</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Journals and References</act:name>
+  <act:id type="new">1678ac8622eb5e597362bf3ca84d79c9</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Journals, books and reference apps</act:description>
+  <act:parent type="new">f4b566bf9010699a533ed48eff09486d</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Travel</act:name>
+  <act:id type="new">17fa5f08a6e1f8ba676d619bb86faf2c</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Travel to assignments and courses</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Airfare and Transport</act:name>
+  <act:id type="new">4ba938c6e8ab5cd574eee3a587bfc04b</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Flights, rental cars and taxis</act:description>
+  <act:parent type="new">17fa5f08a6e1f8ba676d619bb86faf2c</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Mileage and Fuel</act:name>
+  <act:id type="new">6c63f8cf376f9326ed17d1c964a086a4</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Driving for work</act:description>
+  <act:parent type="new">17fa5f08a6e1f8ba676d619bb86faf2c</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Lodging</act:name>
+  <act:id type="new">bf0529942fe9514ea1e71f79e5935583</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Hotels and short-term housing</act:description>
+  <act:parent type="new">17fa5f08a6e1f8ba676d619bb86faf2c</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Meals</act:name>
+  <act:id type="new">5311344fe833b5e18b10ff00680e2933</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Meals while traveling</act:description>
+  <act:parent type="new">17fa5f08a6e1f8ba676d619bb86faf2c</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Medical Supplies</act:name>
+  <act:id type="new">8afcd6af879e0384db7a73c4728437c5</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Instruments, scrubs and supplies</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Dues and Memberships</act:name>
+  <act:id type="new">1c4f08c9b8fa67d77b24d98d76e70946</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Professional associations</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Agency and Billing Fees</act:name>
+  <act:id type="new">416c66cfe30dcb5dd9b71fd60ff3d7e9</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Staffing agencies and billing services</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Retirement Plan Contributions</act:name>
+  <act:id type="new">d4e6c9eba14cebe68cf6f8846d71f2e1</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Contributions made by the business</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Wages</act:name>
+  <act:id type="new">42e056329a2e1ce769d2860454f03dbe</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Pay of staff</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Professional Fees</act:name>
+  <act:id type="new">059de6cfce89563c7875800082fa77ad</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Outside advisers</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Accounting</act:name>
+  <act:id type="new">6704f40e1a4da20dfb973e754616c588</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Bookkeeping and tax preparation</act:description>
+  <act:parent type="new">059de6cfce89563c7875800082fa77ad</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Legal Fees</act:name>
+  <act:id type="new">b412a9a6ae4f259acca31fb0661746b2</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Lawyers and contract review</act:description>
+  <act:parent type="new">059de6cfce89563c7875800082fa77ad</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Office</act:name>
+  <act:id type="new">39ffaabdbe4a215a9c6725077e514e7b</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Running the office</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Office Supplies</act:name>
+  <act:id type="new">5145fa19c8840d9e8ae50d949d1a2320</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Paper, ink and other supplies</act:description>
+  <act:parent type="new">39ffaabdbe4a215a9c6725077e514e7b</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Postage and Delivery</act:name>
+  <act:id type="new">2853ebce93d7b665a3103e2b537fc71b</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Mail, couriers and shipping</act:description>
+  <act:parent type="new">39ffaabdbe4a215a9c6725077e514e7b</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Rent</act:name>
+  <act:id type="new">ec83e0b09cfb0d071dc87a31a342695e</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Office or workspace rent</act:description>
+  <act:parent type="new">39ffaabdbe4a215a9c6725077e514e7b</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Software and Subscriptions</act:name>
+  <act:id type="new">5e19232acbb0d10f3d3f6c78a977cb86</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Software, online services and data plans</act:description>
+  <act:parent type="new">39ffaabdbe4a215a9c6725077e514e7b</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Telephone and Internet</act:name>
+  <act:id type="new">c5347263cfb14a9c8a6e0791a2fa58ee</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Phone and internet service</act:description>
+  <act:parent type="new">39ffaabdbe4a215a9c6725077e514e7b</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Utilities</act:name>
+  <act:id type="new">07b16ff550f07f77ca2e3a824b6100b3</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Power, water and waste</act:description>
+  <act:parent type="new">39ffaabdbe4a215a9c6725077e514e7b</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Taxes</act:name>
+  <act:id type="new">436ca24c9e7886400fc8476255a86427</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Taxes the business pays</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Payroll Taxes</act:name>
+  <act:id type="new">56a5f94a26efde76af3f69f639f70a9d</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Employer share of payroll taxes</act:description>
+  <act:parent type="new">436ca24c9e7886400fc8476255a86427</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Property Tax</act:name>
+  <act:id type="new">77e5afe9e7dc3a68bbcb0593cdf29f78</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Tax on business property</act:description>
+  <act:parent type="new">436ca24c9e7886400fc8476255a86427</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>State and Local Taxes</act:name>
+  <act:id type="new">e4b78b44b1f224022f1d3377035760eb</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Franchise and other state or local taxes</act:description>
+  <act:parent type="new">436ca24c9e7886400fc8476255a86427</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Bank Fees</act:name>
+  <act:id type="new">1f72371bb2e0c98c82830f5c588ee2a3</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Bank and card processing fees</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Interest Expense</act:name>
+  <act:id type="new">ab646bfbd1b429a193a589dec3f9a6a4</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Interest on loans and cards</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Depreciation</act:name>
+  <act:id type="new">ddffaa4121cc20efde1395f58fa60ae2</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Wear and age of fixed assets</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Bad Debts</act:name>
+  <act:id type="new">3990de3d64a73d68e202b8050280d300</act:id>
+  <act:type>EXPENSE</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Invoices that will never be paid</act:description>
+  <act:parent type="new">a2845e6f0be61fe3bc8439054bae9e23</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Equity</act:name>
+  <act:id type="new">31fcc761e6f4ef48d75fb2bbdf5e87a3</act:id>
+  <act:type>EQUITY</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>The owner's share of the business</act:description>
+  <act:parent type="new">d0891fd5ca5e5b34635895998afec133</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>placeholder</slot:key>
+      <slot:value type="string">true</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Opening Balances</act:name>
+  <act:id type="new">322a95160b1fb7968423ba839e0945ff</act:id>
+  <act:type>EQUITY</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Starting balances when these books began</act:description>
+  <act:parent type="new">31fcc761e6f4ef48d75fb2bbdf5e87a3</act:parent>
+  <act:slots>
+    <slot>
+      <slot:key>equity-type</slot:key>
+      <slot:value type="string">opening-balance</slot:value>
+    </slot>
+  </act:slots>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Owner Contributions</act:name>
+  <act:id type="new">fc55962d8bf6766c441ea86651f91ca3</act:id>
+  <act:type>EQUITY</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Money the owner puts in</act:description>
+  <act:parent type="new">31fcc761e6f4ef48d75fb2bbdf5e87a3</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Owner Draws</act:name>
+  <act:id type="new">4f18afaac76f7271b5827e431e5b349c</act:id>
+  <act:type>EQUITY</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Money the owner takes out</act:description>
+  <act:parent type="new">31fcc761e6f4ef48d75fb2bbdf5e87a3</act:parent>
+</gnc:account>
+<gnc:account version="2.0.0">
+  <act:name>Retained Earnings</act:name>
+  <act:id type="new">d1b7ad8a713b49050c1358231d52665e</act:id>
+  <act:type>EQUITY</act:type>
+  <act:commodity>
+    <cmdty:space>ISO4217</cmdty:space>
+    <cmdty:id>USD</cmdty:id>
+  </act:commodity>
+  <act:commodity-scu>100</act:commodity-scu>
+  <act:description>Profit kept from earlier years</act:description>
+  <act:parent type="new">31fcc761e6f4ef48d75fb2bbdf5e87a3</act:parent>
+</gnc:account>
+</gnc-account-example>
