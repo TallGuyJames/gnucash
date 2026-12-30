@@ -131,7 +131,7 @@ Customers and vendors take the same operations, and so do invoices and bills:
 | `scheduled.due` | `today?` | list of Occurrence |
 | `scheduled.upcoming` | `days?=30, today?` | list of Occurrence, those due included |
 | `scheduled.process` W | `items: [{scheduled_id, date, action: "post" or "skip"}], today?` | `{transactions, posted, skipped}` |
-| `scheduled.run_automatic` W | `today?` | `{transactions, posted, problems: [{scheduled_id, name, problem}]}` |
+| `scheduled.run_automatic` W | `id?, today?` | `{transactions, posted, problems: [{scheduled_id, name, problem}]}` |
 | `budgets.list` | | list of Budget without amounts |
 | `budgets.get` | `id` | Budget |
 | `budgets.create` W | `name, start_date, frequency?="monthly", periods?=12, description?, request_id?` | Budget |
@@ -243,6 +243,7 @@ splits, problem}`. Together, `scheduled_id` and `date` name it. The engine store
 date it dealt with, so for each scheduled transaction the chosen dates have to be the oldest
 ones, without a gap. Anything posted or skipped before gives `conflict`, and then nothing in
 the request happens. `scheduled.run_automatic` is for a daily job and can run at any time.
+Give it an `id` to post one scheduled transaction, so that a failure costs only that one.
 Leave `today` out: it is the server's own date. The engine code is the desktop program's
 "since last run" code. It needs Guile, which starts at the first use.
 
