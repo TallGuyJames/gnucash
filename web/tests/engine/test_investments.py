@@ -327,3 +327,33 @@ def test_worker_restart(tmp_path, start):
     assert sell(client, "2026-02-05", "4", "150", request_id="form-1") == sold
     assert balance(client, "Gains") == "-200.00"
     client.stop()
+
+
+def test_with_trading_accounts(tmp_path):
+    """The numbers of the first test and a stock split, in a book with that option on."""
+    from web.engine import native
+    from .test_setup import _set_option
+    path = tmp_path / "trading.gnucash"
+    with Book.create(path) as book:
+        with book.atomic():
+            _set_option(native.pointer(book.qof), b"options/Accounts/Use Trading Accounts",
+                        b"t")
+        call = Direct(book)
+        call.accounts = setup(call)
+        buy(call, "2026-01-05", "10", "100")
+        buy(call, "2026-02-05", "10", "120")
+        assert sell(call, "2026-03-05", "15", "150")["realised_gain"] == "650.00"
+        split(call, "2026-04-05", 2, 1)
+        assert (holding(call)["quantity"], holding(call)["cost"]) == ("10.0000", "600.00")
+        sold = sell(call, "2026-05-05", "10", "70")
+        assert sold["realised_gain"] == "100.00"
+        assert balance(call, "Gains") == "-750.00"
+        budget = call("budgets.create", name="Plan", start_date="2026-01-01")
+        assert {r["name"] for r in call("budgets.report", id=budget["id"])["items"]} == {
+            "Gains"}
+        change(call, sold, "transactions.delete")
+        assert balance(call, "Gains") == "-650.00"
+        before = call("investments.holdings"), call("accounts.list")
+    with Book.open(path) as book:
+        call = Direct(book)
+        assert (call("investments.holdings"), call("accounts.list")) == before

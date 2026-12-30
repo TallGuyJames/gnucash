@@ -19,13 +19,6 @@ def acme(call, **extra):
                                         "name": "Acme Inc"} | extra)
 
 
-def test_currencies(call):
-    items = {i["code"]: i for i in call("currencies.list")["items"]}
-    assert items["USD"] == {"code": "USD", "name": "US Dollar", "places": 2, "in_use": True}
-    assert (items["JPY"]["places"], items["JPY"]["in_use"]) == (0, False)
-    assert len(items) > 150
-
-
 def test_securities(call):
     made = acme(call, request_id="form-1")
     assert (made["id"], made["places"], made["latest_price"]) == ("NASDAQ::ACME", 4, None)

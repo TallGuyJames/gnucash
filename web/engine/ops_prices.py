@@ -1,4 +1,4 @@
-"""Currencies, securities and their prices."""
+"""Securities, and prices of securities and currencies."""
 import gnucash
 from gnucash import gnucash_core_c as c
 
@@ -22,23 +22,7 @@ def _commodities(book):
             yield from table.get_commodities(space.get_name())
 
 
-def _in_use(book):
-    return {commodity_name(a.GetCommodity()) for a in book.root.get_descendants()
-            if a.GetCommodity()}
-
-
-# Currencies and securities
-
-@op("currencies.list")
-def list_currencies(book):
-    used = _in_use(book)
-    items = [{"code": commodity.get_mnemonic(), "name": commodity.get_fullname() or "",
-              "places": len(str(commodity.get_fraction())) - 1,
-              "in_use": commodity.get_mnemonic() in used}
-             for commodity in _commodities(book) if commodity.is_currency()]
-    items.sort(key=lambda item: item["code"])
-    return {"items": items, "next_cursor": None}
-
+# Securities
 
 def _show_security(book, commodity):
     content = {"id": commodity_name(commodity), "symbol": commodity.get_mnemonic(),

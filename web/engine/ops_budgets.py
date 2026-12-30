@@ -161,6 +161,8 @@ def _budgeted_account(book, id, field):
     account = book.account(id, field)
     if account.GetType() in SECURITIES:
         raise invalid("Accounts that hold shares cannot be budgeted.", field)
+    if account.GetType() == c.ACCT_TYPE_TRADING:
+        raise invalid("GnuCash fills in trading accounts itself.", field)
     return account
 
 
@@ -250,7 +252,7 @@ def report(book, *, id):
     zero = planning.numeric((0, 1))
     rows = []
     for account in book.root.get_descendants_sorted():
-        if account.GetType() in SECURITIES:
+        if account.GetType() in SECURITIES or account.GetType() == c.ACCT_TYPE_TRADING:
             continue
         compared = planning.compare_budget(budget, account)
         flows = account.GetType() in (c.ACCT_TYPE_INCOME, c.ACCT_TYPE_EXPENSE)
