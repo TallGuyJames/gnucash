@@ -5,9 +5,9 @@
 #
 # The release must be built for the prefix /opt/gncweb-rehearsal-engine, so that it cannot
 # touch a real installation. Everything it makes is named gncweb-rehearsal and is removed at
-# the end. Port 8941.
+# the end. Port 8941. For two at once, set NAME and PORT, and build for the prefix /opt/NAME-engine.
 set -euo pipefail
-name=gncweb-rehearsal port=8941 archive=$(realpath "$1")
+name=${NAME:-gncweb-rehearsal} port=${PORT:-8941} archive=$(realpath "$1")
 here=$(dirname "$(readlink -f "$0")")
 installer=$here/../../deploy/install_release.sh
 state=/var/lib/$name backups=/var/backups/$name url=http://127.0.0.1:$port
