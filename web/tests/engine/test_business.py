@@ -5,6 +5,9 @@ and the receivable account equal to what the documents and unused payments add u
 """
 import datetime
 import random
+import subprocess
+import sys
+import tempfile
 import threading
 from decimal import Decimal
 from fractions import Fraction
@@ -482,6 +485,59 @@ def test_printed_note_is_apart_from_private_notes(shop):
     cleared = shop("invoices.update", id=draft["id"], version=draft["version"], printed_note="")
     shop.reopen()
     assert shop.again(draft) == cleared and cleared["printed_note"] == ""
+
+
+def test_new_invoices_start_with_the_default_note(shop):
+    def default(text):
+        now = shop("book.settings")
+        return shop("book.update_settings", version=now["version"], default_printed_note=text)
+
+    assert shop("book.settings")["default_printed_note"] == ""
+    before = default("Pay to Example Bank\né")
+    shop.reopen()
+    assert shop("book.settings") == before
+    customer, vendor = shop.customer(), shop.vendor()
+    first = shop.draft(customer, "1.00")
+    assert first["printed_note"] == "Pay to Example Bank\né" and first["notes"] == ""
+    assert shop.draft(customer, "1.00", printed_note="")["printed_note"] == ""
+    assert shop.draft(customer, "1.00", printed_note="Mine")["printed_note"] == "Mine"
+    assert shop.draft(customer, "1.00", credit_note=True)["printed_note"] == ""
+    assert shop.bill(vendor, "1.00")["printed_note"] == ""
+    assert shop("invoices.duplicate", id=first["id"], credit_note=True)["printed_note"] == ""
+    refused("stale", "version", shop, "book.update_settings", version="old", default_printed_note="x")
+    refused("invalid", "default_printed_note", shop, "book.update_settings",
+            version=before["version"], default_printed_note=5)
+    # A copy, so a later change of the default leaves earlier invoices alone.
+    assert default("")["default_printed_note"] == ""
+    assert shop.again(first) == first and shop.draft(customer, "1.00")["printed_note"] == ""
+
+
+def test_printed_note_works_beside_every_other_module():
+    """Modules that call the same engine function share one declaration of its arguments, and
+    the last one imported wins. So load them all, in both orders."""
+    code = """
+import importlib, pkgutil, sys
+import web.engine
+names = sorted("web.engine." + m.name for m in pkgutil.iter_modules(web.engine.__path__))
+modules = [importlib.import_module(name) for name in names
+           if name.split(".")[2].startswith(("native", "ops_", "planning"))]
+native = [m for m in modules if ".native_" in m.__name__]
+assert len(native) > 1
+for module in native if sys.argv[1] == "up" else native[::-1]:
+    importlib.reload(module)  # declare again, in this order
+from web.engine import native_business as nb
+from gnucash import gnucash_core_c as c, Session, SessionOpenMode
+with Session("xml://" + sys.argv[2], SessionOpenMode.SESSION_NEW_STORE) as session:
+    document = c.gncInvoiceCreate(session.book.instance)
+    c.gncInvoiceBeginEdit(document)
+    for text in ("Pay here", ""):
+        nb.set_slot(document, "gncweb-printed-note", text)
+        assert nb.get_slot(document, "gncweb-printed-note") == text
+    c.gncInvoiceCommitEdit(document)
+"""
+    for order in ("up", "down"):
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run([sys.executable, "-c", code, order, f"{folder}/b.gnucash"], check=True)
 
 
 def test_print_data(shop):
