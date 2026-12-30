@@ -264,7 +264,7 @@ def status_of(document, side):
 
 
 def document_label(document):
-    kind = c.gncInvoiceGetTypeString(document)
+    kind = c.gncInvoiceGetTypeString(document).capitalize()
     return f"{kind} {c.gncInvoiceGetID(document)}"
 
 

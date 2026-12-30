@@ -8,12 +8,11 @@ from pydantic import Field
 
 from ..auth import Editor, Viewer
 from ..deps import (
-    Amount, Body, Cursor, Day, Guid, Limit, Name, Read, RequestId, Text, Version, VersionQuery, Write,
+    Amount, Body, Cursor, Day, Db, Guid, Limit, Name, Read, RequestId, Text, Version, VersionQuery, Write,
 )  # fmt: skip
+from ..printable import page
 
 router = APIRouter()
-
-TOTAL_LABEL = '<td class="total-label-cell" rowspan="1" colspan="1">'
 
 Derived = Annotated[str | None, Field(exclude=True)]
 
@@ -52,7 +51,8 @@ class NewDocument(Body):
     date_opened: Day = None
     terms_id: Guid | None = None  # Left out: the terms of the customer or vendor.
     reference: Text = ""
-    notes: Text = ""
+    notes: Text = ""  # Our own. Never printed.
+    printed_note: Text = ""  # The customer sees this on the PDF. Left out: the default in settings.
     lines: Lines = []
 
 
@@ -65,6 +65,7 @@ class DocumentChange(Body):
     terms_id: Guid | None = None
     reference: Text = None
     notes: Text = None
+    printed_note: Text = None
     lines: Lines = None
 
 
@@ -117,18 +118,13 @@ def _add(group: str, name: str) -> None:
 
     # Before /{id}, which would otherwise take this address.
     @router.get(f"/{group}/{{id}}.pdf")
-    async def pdf(user: Viewer, read: Read, request: Request, id: Guid):
-        document = await read(f"{group}.get", id=id)
-        title = "Credit note" if document["credit_note"] else name.capitalize()
-        html = await request.app.state.reports.html(
-            "invoice", {"invoice": id, "title": title, "notes": "", "show_invoice_notes": bool(document["notes"])}
-        )
-        if document["credit_note"]:  # The report's words would ask the customer to pay it.
-            html = html.replace(f"{TOTAL_LABEL}Amount Due<", f"{TOTAL_LABEL}Credit left<")
+    async def pdf(user: Viewer, read: Read, db: Db, request: Request, id: Guid):
+        data = await read(f"{group}.print_data", id=id)
+        logo = db.logo()
         # Numbers can hold any text, so only plain characters go into the file name.
-        number = "".join(ch for ch in document["number"] if ch.isascii() and (ch.isalnum() or ch in "-_"))
+        number = "".join(ch for ch in data["document"]["number"] if ch.isascii() and (ch.isalnum() or ch in "-_"))
         return Response(
-            await request.app.state.reports.pdf(html),
+            await request.app.state.reports.pdf(page(data, bool(logo)), logo["png"] if logo else b""),
             media_type="application/pdf",
             headers={"Content-Disposition": f'inline; filename="{name}-{number or id}.pdf"'},
         )
