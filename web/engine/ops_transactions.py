@@ -51,9 +51,10 @@ def serialize(transaction):
         # Why the engine will not let this be edited, for example a posted invoice.
         "read_only_reason": transaction.GetReadOnly() or None,
     }
-    # Renaming an account must not make open edits of its transactions stale.
-    own = content | {"splits": [{k: v for k, v in s.items() if k != "account_name"}
-                                for s in content["splits"]]}
+    # Renaming an account must not make open edits of its transactions stale, and neither
+    # must a restart, after which the engine may list the splits in another order.
+    own = content | {"splits": sorted(({k: v for k, v in s.items() if k != "account_name"}
+                                       for s in content["splits"]), key=lambda s: s["id"])}
     return content | {"version": content_version(own)}
 
 
