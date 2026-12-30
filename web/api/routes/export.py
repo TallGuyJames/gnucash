@@ -1,11 +1,12 @@
 """CSV downloads of what the register and search pages show, without paging."""
 
+import asyncio
 import csv
 import io
 import re
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 
 from ..auth import Viewer
@@ -72,6 +73,7 @@ def _writes(db: Db) -> int:
 @router.get("/accounts/{id}/register.csv")
 async def register_csv(
     user: Viewer,
+    request: Request,
     read: Read,
     db: Db,
     id: Guid,
@@ -79,9 +81,11 @@ async def register_csv(
     date_to: Day | None = None,
     order: Literal["asc", "desc"] = "desc",
 ):
-    items = await everything(
-        read, db, "accounts.register", account_id=id, date_from=date_from, date_to=date_to, order=order
-    )
+    # Each page keeps the engine busy, so side by side these would hold up everyone's work.
+    async with request.app.state.exports.turn():
+        items = await everything(
+            read, db, "accounts.register", account_id=id, date_from=date_from, date_to=date_to, order=order
+        )
 
     def rows():
         for item in items:
@@ -93,12 +97,13 @@ async def register_csv(
             )  # fmt: skip
 
     header = ["Date", "Number", "Description", "Transfer", "Memo", "Notes", "Reconciled", "Amount", "Balance"]
-    return csv_response("register.csv", header, rows())
+    return await asyncio.to_thread(csv_response, "register.csv", header, rows())
 
 
 @router.get("/search.csv")
 async def search_csv(
     user: Viewer,
+    request: Request,
     read: Read,
     db: Db,
     text: Annotated[str | None, Query(max_length=200)] = None,
@@ -109,11 +114,12 @@ async def search_csv(
     amount_max: Amount | None = None,
 ):
     """One row for each split, so that every amount and account is there."""
-    items = await everything(
-        read, db, "transactions.list",
-        text=text, account_id=account_id, date_from=date_from, date_to=date_to,
-        amount_min=amount_min, amount_max=amount_max,
-    )  # fmt: skip
+    async with request.app.state.exports.turn():
+        items = await everything(
+            read, db, "transactions.list",
+            text=text, account_id=account_id, date_from=date_from, date_to=date_to,
+            amount_min=amount_min, amount_max=amount_max,
+        )  # fmt: skip
     header = ["Date", "Number", "Description", "Notes", "Account", "Memo", "Action", "Reconciled",
               "Value", "Currency", "Amount", "Void", "Transaction"]  # fmt: skip
     rows = (
@@ -125,4 +131,4 @@ async def search_csv(
         for item in items
         for split in item["splits"]
     )  # fmt: skip
-    return csv_response("search.csv", header, rows)
+    return await asyncio.to_thread(csv_response, "search.csv", header, rows)
