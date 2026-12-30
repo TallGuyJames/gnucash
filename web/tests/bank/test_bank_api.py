@@ -444,6 +444,16 @@ def test_whole_book_refusals(api, real):
     api("POST", "/accounts", {"name": "Still works", "type": "BANK"}, 201)
 
 
+def test_an_import_is_stopped_before_the_worker_when_memory_runs_out():
+    program = """
+from web.engine import convert
+convert.run = lambda *_: {"score": open("/proc/self/oom_score_adj").read().strip()}
+convert.main("import", "", "")
+"""
+    done = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, check=True)
+    assert done.stdout == '{"score": "1000"}\n'
+
+
 def bomb(start):
     """450 MB of blanks, packed small. Packed piece by piece: held whole, it took 900 MB."""
     packer = zlib.compressobj(wbits=31)
