@@ -115,10 +115,14 @@ _COLUMNS_FIXED = (
     ("Commodities", "Common Currency", "bool", True),
     ("General", "Enable dual columns", "bool", False),
     ("General", "Enable chart", "bool", False),
-    # An account in a currency without an exchange rate cannot be converted, so its amount is
-    # listed beside the total. Without this, that is a stray "€0.00" when nothing is in it.
-    ("Display", "Omit zero balance figures", "bool", True),
 )
+
+
+def _omit_zeros(balance_sheet):
+    """On only if an account cannot be converted, which run.scm finds out (note-unpriced!)."""
+    return ("Display", "Omit zero balance figures", "if_unpriced", balance_sheet)
+
+
 _COMPARE = Option("compare", "Compare periods", "choice", "General", "Period duration", "disabled",
                   choices=COMPARE)
 
@@ -164,7 +168,7 @@ REPORTS = {
                    help="Used only when comparing periods. The first date to show, such as 31 December."),
             *_COLUMNS,
         ),
-        _COLUMNS_FIXED + (("General", "Report name", "string", "Balance sheet"),),
+        _COLUMNS_FIXED + (("General", "Report name", "string", "Balance sheet"), _omit_zeros(True)),
     ),
     "income_statement": Report(
         "Profit and loss", "Income, expenses and net income for a period.", "Financial statements",
@@ -173,6 +177,7 @@ REPORTS = {
         _COLUMNS_FIXED + (
             ("General", "Report name", "string", "Profit and loss"),
             ("General", "If more than 1 period column, include overall period?", "bool", True),
+            _omit_zeros(False),
         ),
     ),
     "cash_flow": Report(

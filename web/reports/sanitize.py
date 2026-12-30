@@ -48,6 +48,7 @@ body { padding: 16px; color: #1a1a1a; background: #fff;
 h3 { font-size: 15pt; margin: 0 0 12px; }
 table { border-collapse: collapse; }
 td, th { padding: 3px 8px; }
+.note { padding: 8px 12px; border: 1px solid #b7791f; background: #fffaf0; max-width: 45em; }
 .day { white-space: nowrap; border: 0 !important; padding: 0 !important; }
 .number-cell, .total-number-cell { font-variant-numeric: tabular-nums; }
 @media print {
@@ -217,8 +218,27 @@ class _Cleaner(HTMLParser):
             self.out.append(f"&#{name};")
 
 
-def clean(html, title):
-    """Return a complete, self-contained page with the report in it."""
+def _for_the_web(body):
+    """Drop what only makes sense in the desktop program from GnuCash's "nothing found" page.
+
+    These are whole elements. Text from users never contains a tag, so it cannot match.
+    """
+    body = re.sub(r"<p>Edit report options\s*</p>", "", body)
+    body = body.replace(
+        "<p>No transactions were found that match the time interval and account selection "
+        "specified in the Options panel.</p>",
+        "<p>There are no transactions for the dates and accounts you chose.</p>",
+    )
+    return re.sub(r"(<h3>([^<]*)</h3>\s*)<h3>\2:</h3>", r"\1", body)  # the title again
+
+
+def _only_headings(body):
+    table = body.partition("<table")[1:]
+    return bool(table[0]) and not re.sub(r"<th\b.*?</th>|<[^>]*>", "", "".join(table), flags=re.S).strip()
+
+
+def clean(html, title, note=""):
+    """Return a complete, self-contained page with the report in it, and any note above the table."""
     cleaner = _Cleaner()
     cleaner.feed(html)
     cleaner.close()
@@ -226,10 +246,16 @@ def clean(html, title):
     css = "".join(
         rule for rule in re.split(r"(?<=[};])", "".join(cleaner.css)) if not _CSS_LOADS.search(rule)
     )
+    body = _for_the_web("".join(cleaner.out))
+    if not note and _only_headings(body):
+        note = "There is nothing to show for the dates and accounts you chose."
+    if note:
+        before, table, after = body.partition("<table")
+        body = f'{before}<p class="note">{escape(note)}</p>{table}{after}'
     page = (
         "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         f'<meta http-equiv="Content-Security-Policy" content="{CSP}">'
         f"<title>{escape(title)}</title><style>{css}{STYLE}{_print_style(*cleaner.widest)}</style></head>"
-        f"<body>{''.join(cleaner.out)}</body></html>\n"
+        f"<body>{body}</body></html>\n"
     )
     return page.translate(_DECODE)
