@@ -322,10 +322,11 @@ function DocumentPage({ side, document: d, post }: { side: Side; document: Busin
         <p className="px-4 pt-2 text-ink-soft md:px-0">To use this credit, open the {side.document} it should pay and choose Use credit.</p>
       )}
 
-      {asking === 'post' && <PostDialog document={d} onClose={close} />}
+      {/* These close by themselves when the answer was lost but the work was done. */}
+      {asking === 'post' && draft && <PostDialog document={d} onClose={close} />}
       {asking === 'credit' && <CreditDialog document={d} credits={credits} onClose={close} />}
       <ConfirmDialog
-        open={asking === 'unpost'}
+        open={asking === 'unpost' && !draft}
         onClose={close}
         title={`Unpost ${title.toLowerCase()} ${d.number}?`}
         description="It leaves the accounts and becomes a draft you can change. Post it again when it is right."
@@ -336,7 +337,7 @@ function DocumentPage({ side, document: d, post }: { side: Side; document: Busin
         onConfirm={() => unpost.mutate(false)}
       />
       <ConfirmDialog
-        open={asking === 'reconciled'}
+        open={asking === 'reconciled' && !draft}
         onClose={close}
         title="Unpost a reconciled document?"
         description="It matches a statement you already reconciled. After this the two may no longer agree."

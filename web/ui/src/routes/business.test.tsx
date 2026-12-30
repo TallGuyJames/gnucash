@@ -291,3 +291,16 @@ it('does not turn a payment into credit unseen when somebody else paid the invoi
   await user.click(screen.getByRole('button', { name: 'Save payment' }))
   await waitFor(() => expect(writes()[0]?.body).toMatchObject({ amount: '100.00', documents: [] }))
 })
+
+it('closes the question when the answer was lost but the invoice was posted', async () => {
+  const { user, replies } = editor('/invoices/i1')
+  replies['POST /invoices/i1/post'] = () => {
+    replies['GET /invoices/i1'] = POSTED
+    return LOST
+  }
+  await screen.findByLabelText('Description, line 2')
+  await user.click(screen.getByRole('button', { name: 'Post' }))
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Post' }))
+  expect(await screen.findByRole('link', { name: 'Receive payment' })).toBeVisible()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
