@@ -26,3 +26,9 @@ standard reports are now built, tested and installed without GTK or WebKit. With
   entries (the engine's closing flag, or the report's own text pattern) moved the year's expenses
   through equity and added the same amount to both figures. The web app always turns it on.
 - `gnucash/report/reports/standard/test/test-equity-statement.scm`: three checks with it on.
+
+## Trial balance columns
+
+- `gnucash/report/reports/standard/trial-balance.scm`: the headings and totals left one column per
+  account level, but account rows use one column for the name. Debits had no heading, and credits
+  stood under "Debit". All rows now use one column for the name.

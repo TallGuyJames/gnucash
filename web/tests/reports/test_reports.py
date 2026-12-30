@@ -131,6 +131,45 @@ def assets(facts, day="2025-06-30"):
     return held["checking"] + held["savings"] + held["receivable"] + held["stock"] * 60
 
 
+# Paper
+
+CHROMIUM = os.environ.get("GNCWEB_CHROMIUM") or next(
+    map(str, Path.home().glob(".cache/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell")), None)
+MONTHS = {"date": "2025-12-31", "compare": "MonthDelta"}
+
+
+@pytest.mark.skipif(not (CHROMIUM and shutil.which("pdftotext")), reason="needs Chromium and pdftotext")
+@pytest.mark.parametrize("report, options, wide", [
+    ("balance_sheet", {}, False),
+    ("balance_sheet", MONTHS | {"start": "2025-09-30"}, False),
+    ("balance_sheet", MONTHS | {"start": "2025-01-31"}, True),
+    ("budget_report", {}, True),
+    ("investment_portfolio", {}, True),
+    ("customer_report", {}, False),
+    ("invoice", {}, False),
+])
+def test_nothing_is_cut_off_on_letter_paper(report, options, wide, run, tmp_path):
+    html = run(report, **options)
+    (tmp_path / "page.html").write_text(html, "utf-8")
+    subprocess.run([CHROMIUM, "--no-sandbox", "--no-pdf-header-footer", f"--print-to-pdf={tmp_path}/page.pdf",
+                    f"file://{tmp_path}/page.html"], check=True, capture_output=True, timeout=60)
+    words = subprocess.run(["pdftotext", "-bbox", tmp_path / "page.pdf", "-"],
+                           check=True, capture_output=True, text=True).stdout
+    width, height = map(float, re.search(r'<page width="([\d.]+)" height="([\d.]+)"', words).groups())
+    assert (width, height) == ((792, 612) if wide else (612, 792))
+    assert max(map(float, re.findall(r'xMax="([\d.]+)"', words))) < width - 20
+    money = r"\$[\d,]+\.\d\d"
+    assert re.findall(money, words) and len(re.findall(money, words)) == len(re.findall(money, html))
+
+
+def test_very_wide_and_very_long_text_still_fits():
+    page = clean("<table><tr>" + "<td>$1,234,567.89</td>" * 60 + "</tr></table>", "T")
+    width = int(re.search(r"@page { size: (\d+)pt", page)[1])
+    assert width > 60 * 13 * 5 * 0.45 and "font-size: 5.0pt" in page
+    page = clean(f"<table><tr><td>{'x' * 100}</td><td>2025-06-30</td></tr></table>", "T")
+    assert "size: portrait" in page and page.count("<wbr>") == 3 and '<span class="day">2025-06-30</span>' in page
+
+
 # Safety
 
 
@@ -280,6 +319,15 @@ def test_trial_balance(run, facts):
     assert [cents(text) for text in texts[-2:]] == [debits, credits]
 
 
+def test_trial_balance_amounts_are_under_their_headings(run):
+    rows = [[unescape(re.sub("<[^>]*>", "", cell)).strip() for cell in re.findall("<t[dh].*?</t[dh]>", row, re.S)]
+            for row in re.findall("<tr.*?</tr>", run("trial_balance"), re.S)]
+    head = next(row for row in rows if "Debit" in row)
+    found = {row[0]: row for row in rows}
+    assert cents(found["Checking"][head.index("Debit")]) and not found["Checking"][head.index("Credit")]
+    assert cents(found["Sales"][head.index("Credit")]) and not found["Sales"][head.index("Debit")]
+
+
 def test_general_ledger(run, facts):
     texts = cells(run("general_ledger"))
     held = facts["balances"]["2025-06-30"]
@@ -399,6 +447,19 @@ def test_awkward_profit_ignores_closing_and_void(run_awkward, awkward):
     assert amounts(html, "Total For Income") == [income]
     assert amounts(html, "Total For Expense") == [spent]
     assert amounts(html, "Total For Net Income") == [income - spent]
+
+
+def test_an_empty_account_without_an_exchange_rate_adds_no_line(awkward, tmp_path):
+    book = tmp_path / "book.gnucash"
+    book.write_bytes(awkward[0].read_bytes())
+    with closing(sqlite3.connect(book)) as db:
+        db.execute("DELETE FROM prices")
+        db.commit()
+    # The euro expense account had nothing in it this half year. Euros in the bank still show.
+    html = asyncio.run(run_report(book, "income_statement", PERIOD | {"compare": "QuarterDelta"}))
+    assert "€" not in html[html.index("<body>"):] and amounts(html, "Total For Income")
+    html = asyncio.run(run_report(book, "balance_sheet", DAY | {"start": "2025-03-31", "compare": "MonthDelta"}))
+    assert "€900.00" in html and "€0.00" not in html
 
 
 def test_awkward_equity_leaves_closing_entries_out(run_awkward, awkward):

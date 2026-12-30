@@ -115,6 +115,9 @@ _COLUMNS_FIXED = (
     ("Commodities", "Common Currency", "bool", True),
     ("General", "Enable dual columns", "bool", False),
     ("General", "Enable chart", "bool", False),
+    # An account in a currency without an exchange rate cannot be converted, so its amount is
+    # listed beside the total. Without this, that is a stray "€0.00" when nothing is in it.
+    ("Display", "Omit zero balance figures", "bool", True),
 )
 _COMPARE = Option("compare", "Compare periods", "choice", "General", "Period duration", "disabled",
                   choices=COMPARE)

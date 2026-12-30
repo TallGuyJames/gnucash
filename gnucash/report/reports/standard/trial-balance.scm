@@ -517,8 +517,8 @@
             (gnc:make-html-acct-table/env/accts table-env all-accounts))
 
           (gnc:report-percent-done 80)
-          (let* ((env (gnc:html-acct-table-get-row-env acct-table 0)))
-            (set! account-cols (get-val env 'account-cols)))
+          ;; add-line puts the label in one cell and indents it with spaces.
+          (set! account-cols 1)
 
           (let* ((ncols (+ account-cols (if (eq? report-variant 'work-sheet) 10 2)))
                  (space (make-list ncols (gnc:make-html-table-cell/min-width 60))))
