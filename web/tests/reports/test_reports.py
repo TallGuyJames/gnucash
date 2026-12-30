@@ -10,8 +10,10 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from datetime import date
 from html import unescape
 from html.parser import HTMLParser
@@ -437,6 +439,33 @@ def test_cancelling_stops_the_process(book, monkeypatch):
     asyncio.run(go())
     assert started[0].returncode == -9
     assert not Path(f"/proc/{started[0].pid}").exists()
+
+
+def test_wal_books(book, facts, tmp_path):
+    live = tmp_path / "live.gnucash"
+    live.write_bytes(book[0].read_bytes())
+    folder = tmp_path / "snapshots"
+    folder.mkdir()
+    snapshot = folder / "snapshot.gnucash"
+    with closing(sqlite3.connect(live)) as db:
+        db.execute("PRAGMA journal_mode = WAL")
+        db.execute("UPDATE accounts SET name = 'Main bank' WHERE name = 'Checking'")
+        db.commit()
+        # The live book has changes in its -wal file, so it is refused, not half read.
+        with pytest.raises(ReportError) as caught:
+            asyncio.run(run_report(live, "balance_sheet", DAY))
+        assert caught.value.code == "engine"
+        with closing(sqlite3.connect(snapshot)) as target:
+            db.backup(target)
+    assert snapshot.read_bytes()[18] == 2  # still marked as WAL
+    folder.chmod(0o555)
+    try:
+        html = asyncio.run(run_report(snapshot, "balance_sheet", DAY))
+        assert os.listdir(folder) == [snapshot.name]
+    finally:
+        folder.chmod(0o755)
+    assert "Main bank" in cells(html)
+    assert amounts(html, "Total For Asset") == [assets(facts)]
 
 
 def test_a_missing_or_broken_book_is_reported(tmp_path):

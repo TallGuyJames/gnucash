@@ -36,6 +36,12 @@ def _prepare(book_path, folder, request):
     """Copy the book, make its text safe for HTML, and write the request."""
     copy = folder / "book.gnucash"
     try:
+        # Changes waiting in a WAL file would be missing from the copy, with no sign of it.
+        wal = Path(f"{book_path}-wal")
+        if wal.exists() and wal.stat().st_size:
+            raise ReportError("engine", "The book could not be read.") from ValueError(
+                "not a finished snapshot: it has a -wal file"
+            )
         shutil.copyfile(book_path, copy)
         with closing(sqlite3.connect(copy)) as db:
             db.create_function("html_safe", 1, encode, deterministic=True)
