@@ -239,6 +239,11 @@ def test_cash_flow(run, facts):
     assert amounts(run("cash_flow"), "Difference") == [change(facts, "checking", "savings") + 50000]
 
 
+def test_full_account_names_use_a_colon(run):
+    assert "Assets:Accounts receivable" in cells(run("cash_flow"))
+    assert "Assets:Checking" in cells(run("general_journal"))
+
+
 def test_equity_statement(run, facts):
     html = run("equity_statement")
     held = facts["balances"]["2025-06-30"]

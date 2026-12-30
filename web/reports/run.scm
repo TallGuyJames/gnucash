@@ -39,6 +39,7 @@
   (foreign-library-function engine name #:return-type returns #:arg-types args))
 (define engine-init (c-function "gnc_engine_init" void int '*))
 (define set-date-format (c-function "qof_date_format_set" void int))
+(define set-account-separator (c-function "gnc_set_account_separator" void '*))
 (define current-session (c-function "gnc_get_current_session" '*))
 (define session-begin (c-function "qof_session_begin" void '* '* int))
 (define session-load (c-function "qof_session_load" void '* '*))
@@ -122,6 +123,8 @@
   (debug-set! stack 200000)
   (engine-init 0 %null-pointer)
   (set-date-format QOF-DATE-FORMAT-ISO)
+  ;; The library starts with "."; the desktop and web/engine use ":".
+  (set-account-separator (string->pointer ":"))
   (report-module-loader '((gnucash report stylesheets)))
   (open-book (get "book"))
   (let* ((template (get "template"))
