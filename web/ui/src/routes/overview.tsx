@@ -60,7 +60,7 @@ function Overview() {
                 <Line
                   key={a.id}
                   label={
-                    <Link to="/accounts/$accountId" params={{ accountId: a.id }} className="underline-offset-2 hover:underline">
+                    <Link to="/accounts/$accountId" params={{ accountId: a.id }} className="underline-offset-2 hover:underline pointer-coarse:-my-2 pointer-coarse:block pointer-coarse:py-2">
                       {a.name}
                     </Link>
                   }

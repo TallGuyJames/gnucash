@@ -71,9 +71,9 @@ export function withPlaces(value: Decimal, places: number): Decimal | null {
 /**
  * Read what a person typed: "1,234.50", "$60", "(12.00)", "-5", ".5", "7.".
  * Returns null for anything else, including badly placed commas such as "1,23",
- * which could mean 1.23 to somebody.
+ * which could mean 1.23 to somebody. With a currency, the sign of another one is refused.
  */
-export function parseInput(typed: string): Decimal | null {
+export function parseInput(typed: string, currency?: string): Decimal | null {
   let s = typed.trim().replace(/\u2212/g, '-')
   let negative = false
   const bracketed = /^\((.*)\)$/.exec(s)
@@ -82,15 +82,21 @@ export function parseInput(typed: string): Decimal | null {
     s = (bracketed[1] ?? '').trim()
     if (s.startsWith('-')) return null
   }
-  const lead = /^(-?)\s*[$£€]?\s*(.*)$/.exec(s)
+  const lead = /^(-?)\s*([$£€]?)\s*(.*)$/.exec(s)
   if (!lead) return null
   if (lead[1] === '-') negative = true
-  s = lead[2] ?? ''
+  if (lead[2] && currency && /^[A-Z]{3}$/.test(currency) && lead[2] !== symbolOf(currency)) return null
+  s = lead[3] ?? ''
   if (!/^(\d{1,3}(,\d{3})+|\d+)?(\.\d*)?$/.test(s) || !/\d/.test(s)) return null
   const [whole = '', fraction = ''] = s.replace(/,/g, '').split('.')
   const p = parts(`${whole || '0'}${fraction ? `.${fraction}` : ''}`)
   return text({ units: negative ? -p.units : p.units, scale: p.scale })
 }
+
+const symbolOf = (currency: string): string | undefined =>
+  new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
+    .formatToParts(0)
+    .find((p) => p.type === 'currency')?.value
 
 /** Decimal places normally used by a currency: 2 for USD, 0 for JPY, 3 for KWD. */
 export function currencyPlaces(currency: string | undefined): number {
