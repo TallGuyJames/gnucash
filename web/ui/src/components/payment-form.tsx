@@ -13,7 +13,7 @@ import { AccountPicker } from './account-picker'
 import { DocumentLink } from './business-links'
 import { DateInput } from './date-input'
 import { DateText } from './date-text'
-import { Money, MoneyInput } from './money'
+import { Money, MoneyInput, NamedMoney } from './money'
 import { Notice } from './states'
 import { toast } from './toast'
 import { Button, Field, Input, Tag } from './ui'
@@ -224,7 +224,7 @@ export function PaymentForm({
                   </td>
                   {!refund && <td className="hidden py-2 pr-3 sm:table-cell">{r.due && <DateText date={r.due} />}</td>}
                   <td className="py-2 pr-3 text-right">
-                    <Money value={r.balance} currency={owner.currency} />
+                    <NamedMoney value={r.balance} currency={owner.currency} />
                   </td>
                   <td className="py-1.5">
                     <MoneyInput

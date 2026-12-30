@@ -3,6 +3,7 @@ import { forwardRef, type ComponentProps } from 'react'
 import { unitName } from '@/lib/accounts'
 import { cn } from '@/lib/cn'
 import { currencyPlaces, format, parseInput, sign, withPlaces, type Decimal } from '@/lib/money'
+import { useMe } from '@/lib/queries'
 import { Input } from './ui'
 
 /** An amount on screen. Negative is red and carries a minus sign, so colour is never the only clue. */
@@ -25,6 +26,12 @@ export function Money({
       {showCurrency && currency && <span className="ml-1 text-ink-soft">{unitName(currency)}</span>}
     </span>
   )
+}
+
+/** An amount that names its currency whenever that is not the book's main one. For lists and sentences where nothing else says it. */
+export function NamedMoney(props: Omit<ComponentProps<typeof Money>, 'showCurrency'>) {
+  const main = useMe().data?.currency
+  return <Money {...props} showCurrency={Boolean(main) && props.currency !== main} />
 }
 
 type MoneyInputProps = Omit<ComponentProps<'input'>, 'value' | 'onChange' | 'type'> & {

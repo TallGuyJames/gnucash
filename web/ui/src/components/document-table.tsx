@@ -1,15 +1,13 @@
 import { documentTitle, signed, type Side } from '@/lib/business'
 import type { DocumentSummary } from '@/lib/business-types'
-import { useMe } from '@/lib/queries'
 import { DocumentLink, OwnerLink, StatusTag } from './business-links'
 import { DataTable, type Column } from './data-table'
 import { DateText } from './date-text'
-import { Money } from './money'
+import { NamedMoney } from './money'
 import { Tag } from './ui'
 
 /** Invoices or bills. A credit note counts the other way, so it carries a minus sign. */
 export function DocumentTable({ side, rows, label, showOwner = true }: { side: Side; rows: DocumentSummary[]; label: string; showOwner?: boolean }) {
-  const main = useMe().data?.currency
   const link = (d: DocumentSummary) => (
     <span className="whitespace-nowrap">
       <DocumentLink kind={d.kind} id={d.id}>
@@ -22,7 +20,7 @@ export function DocumentTable({ side, rows, label, showOwner = true }: { side: S
       )}
     </span>
   )
-  const amount = (d: DocumentSummary, value: string) => <Money value={signed(d, value)} currency={d.currency} showCurrency={Boolean(main) && d.currency !== main} />
+  const amount = (d: DocumentSummary, value: string) => <NamedMoney value={signed(d, value)} currency={d.currency} />
   const columns: Column<DocumentSummary>[] = [
     { key: 'date', header: 'Date', cell: (d) => <DateText date={d.date_posted ?? d.date_opened} />, className: 'w-28' },
     { key: 'number', header: 'Number', cell: link, className: 'w-44' },
