@@ -5,6 +5,7 @@ import io
 import os
 import random
 import re
+import shutil
 import signal
 import socket
 import sqlite3
@@ -12,17 +13,21 @@ import struct
 import subprocess
 import zlib
 from contextlib import closing
+from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
 
 from web.api import pdf as api_pdf
 from web.api import reports as api_reports
+from web.api.app import create_app
 from web.api.errors import ApiError
 
-from .conftest import ADMIN, PEOPLE, headers, wait_until
+from .conftest import ADMIN, ORIGIN, PEOPLE, headers, wait_until
 from .test_engine_e2e import call, real  # noqa: F401  (fixtures)
 from .test_reports import needs_reports
 
@@ -406,9 +411,11 @@ def test_no_report_shows_private_notes(shop):
 
 def test_pdf_totals_against_an_independent_sum(shop, tmp_path):
     """Worked out here with exact fractions, then compared with each labelled row of the PDF."""
-    rng, rates = random.Random(4), {"One": "8.875", "Two": "19"}
+    rng, rates = random.Random(4), {"One": {"Tax": "8.875"}, "Two": {"Tax": "7", "County": "2.375"}}
+    shop.id["County"] = shop("POST", "/accounts", {"name": "County", "type": "LIABILITY"})["id"]
     tables = {name: shop("POST", "/tax_tables", {"name": name, "entries": [
-        {"account_id": shop.id["Tax"], "amount": rate}]})["id"] for name, rate in rates.items()}  # fmt: skip
+        {"account_id": shop.id[to], "amount": rate} for to, rate in parts.items()]})["id"]
+        for name, parts in rates.items()}  # fmt: skip
     vendor = shop("POST", "/vendors", {"name": "Synthetic Vendor"})
 
     def cents(value):
@@ -418,13 +425,14 @@ def test_pdf_totals_against_an_independent_sum(shop, tmp_path):
 
     for number in range(16):
         kind, credit = ("invoices", "bills")[number % 3 == 2], number % 4 == 3
-        lines, amounts, tax = [], [], Fraction(0)
+        lines, amounts, taxes = [], [], {"Tax": Fraction(0), "County": Fraction(0)}
         while len(lines) < rng.randint(2, 6):
             name, included, taxable = rng.choice(("One", "Two")), rng.random() < 0.5, rng.random() < 0.8
             quantity, price = rng.choice(("1", "3", "2.25", "0.333", "120")), rng.choice(
                 ("9.99", "19.95", "33.33", "1234.56", "47.115"))  # fmt: skip
             off = rng.choice(("0", "2.5", "10")) if kind == "invoices" else "0"
-            rate = Fraction(rates[name]) / 100 if taxable else Fraction(0)
+            parts = {to: Fraction(rate) / 100 for to, rate in rates[name].items()} if taxable else {}
+            rate = sum(parts.values())
             net = Fraction(quantity) * Fraction(price)
             net = (net / (1 + rate) if included else net) * (1 - Fraction(off) / 100)
             if net * 100 % 1 == Fraction(1, 2):
@@ -434,8 +442,9 @@ def test_pdf_totals_against_an_independent_sum(shop, tmp_path):
                     "description": f"Line {len(lines)}."}  # fmt: skip
             lines.append(line | ({"discount": off} if kind == "invoices" else {}))
             amounts.append(cents(net))
-            tax += net * rate
-        total = sum(amounts) + cents(tax)
+            for to in parts:
+                taxes[to] += net * parts[to]
+        total = sum(amounts) + sum(cents(tax) for tax in taxes.values())
         made = shop("POST", f"/{kind}", {"owner_id": shop.customer["id"] if kind == "invoices" else vendor["id"],
                                          "credit_note": credit, "lines": lines})  # fmt: skip
         drawn = " ".join(pages(shop, made, tmp_path, kind))
@@ -444,8 +453,23 @@ def test_pdf_totals_against_an_independent_sum(shop, tmp_path):
         drawn = " ".join(pages(shop, made, tmp_path, kind))
         assert [row(drawn, f"Line {n}.") for n in range(len(lines))] == amounts
         assert row(drawn, "Subtotal") == sum(amounts) and row(drawn, "Total") == total
-        assert row(drawn, "Tax") == (cents(tax) if tax else None)
+        for to, tax in taxes.items():  # each tax in a row of its own
+            assert row(drawn, to) == (cents(tax) if tax else None)
         assert row(drawn, "Credit left" if credit else "Amount due", last=True) == total
+        if credit or total < 10:
+            continue
+        owner = {"owner_id": shop.customer["id"] if kind == "invoices" else vendor["id"]}
+        shop("POST", "/payments", owner | {"date": "2026-04-01", "amount": "3.21", "account_id": shop.id["Bank"],
+                                           "documents": [{"id": made["id"]}]})  # fmt: skip
+        note = shop("POST", f"/{kind}", owner | {"credit_note": True, "lines": [
+            {"account_id": lines[0]["account_id"], "price": "4.56", "taxable": False}]})  # fmt: skip
+        shop("POST", f"/{kind}/{note['id']}/post", {"version": note["version"], "date": "2026-04-02"})
+        shop("POST", f"/{kind}/{made['id']}/apply_credit", {"credit_ids": [note["id"]]})
+        drawn = " ".join(pages(shop, made, tmp_path, kind))
+        assert (row(drawn, "Payment"), row(drawn, "Credit note")) == (Decimal("3.21"), Decimal("4.56"))
+        assert (row(drawn, "Total"), row(drawn, "Amount due", last=True)) == (total, total - Decimal("7.77"))
+        drawn = " ".join(pages(shop, note, tmp_path, kind))
+        assert (row(drawn, "Used on"), row(drawn, "Credit left", last=True)) == (Decimal("4.56"), 0)
 
 
 def row(text, label, last=False):
@@ -454,6 +478,33 @@ def row(text, label, last=False):
     if not found:
         return None
     return Decimal(re.findall(r"\$([0-9,]+\.[0-9]{2})", found[-1 if last else 0])[-1].replace(",", ""))
+
+
+def test_logo_and_notes_survive_a_backup_and_restore(shop, real, cloudflare, tmp_path):
+    """Copied while the server runs, then opened by another server."""
+    assert send_logo(shop, picture(size=(640, 200))).status_code == 200
+    made = part_paid(shop, notes="PRIVATE", printed_note="Pay to Example Bank")
+    path = f"{V1}/invoices/{made['id']}"
+
+    def seen(client):
+        pdf = client.get(f"{path}.pdf", headers=headers()).content
+        logo = client.get(f"{V1}/settings/logo", headers=headers()).content
+        return pdf_text(pdf, tmp_path), b"/Image" in pdf, logo, client.get(path, headers=headers()).json()
+
+    before = seen(shop.client)
+    copies = tmp_path / "copies"
+    env = {**os.environ, "GNCWEB_BOOK": str(real.book), "GNCWEB_DATA": str(real.data), "GNCWEB_BACKUPS": str(copies)}
+    subprocess.run([Path(__file__).parents[2] / "deploy" / "backup.sh"], env=env, check=True, capture_output=True)
+    send_logo(shop, picture(size=(10, 10)))  # after the backup, so it must not come back
+    (saved,) = copies.glob("*Z")
+    other = tmp_path / "other"
+    (other / "data").mkdir(parents=True)
+    shutil.copy(saved / "book.gnucash", other)
+    shutil.copy(saved / "app.db", other / "data")
+    settings = replace(real, book=type(real.book)(other / "book.gnucash"), data=type(real.data)(other / "data"))
+    with TestClient(create_app(settings, cloudflare), base_url=ORIGIN) as client:
+        assert seen(client) == before
+    assert before[1] and "Pay to Example Bank" in before[0] and "PRIVATE" not in before[0]
 
 
 def test_hostile_logos(shop):
