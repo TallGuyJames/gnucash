@@ -173,7 +173,7 @@ async def run_report(book_path, report, options=None, *, timeout=TIMEOUT, memory
     build_request(report, options or {})  # refuse a bad request before opening the book
     year_start = await asyncio.to_thread(_fiscal_year_start, book_path)
     request = build_request(report, options or {}, fiscal_year_start=year_start)
-    html = await _run(book_path, request, timeout, memory)
+    html, note = await _run(book_path, request, timeout, memory)
     # Refuse the whole page. A shortened list would look complete and be wrong.
     if len(re.findall("<t[dh][ >]", html)) > MAX_CELLS:
         lines = len(re.findall("<tr[ >]", html))
@@ -181,7 +181,7 @@ async def run_report(book_path, report, options=None, *, timeout=TIMEOUT, memory
             "invalid",
             f"This report is too long to show ({lines:,} lines). Try a shorter period or fewer accounts.",
         )
-    return await asyncio.to_thread(clean, html, request["title"])
+    return await asyncio.to_thread(clean, html, request["title"], note)
 
 
 async def _run(book_path, request, timeout, memory):
@@ -210,4 +210,14 @@ async def _run(book_path, request, timeout, memory):
             error = ReportError("engine", message)
             error.details = stderr[-4000:]
             raise error
-        return result.read_text("utf-8")
+        return result.read_text("utf-8"), _unpriced_note(folder / "unpriced.json")
+
+
+def _unpriced_note(path):
+    currency, *others = json.loads(path.read_text("utf-8")) if path.exists() else [None]
+    if not others:
+        return ""
+    return (
+        f"Amounts in {', '.join(others)} could not be converted to {currency}, because an exchange "
+        f"rate or price is missing. They are listed separately and are not in the {currency} totals."
+    )

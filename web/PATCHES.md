@@ -31,3 +31,9 @@ standard reports are now built, tested and installed without GTK or WebKit. With
 
 No upstream file is changed. The Python bindings leave these parts out, so
 `web/engine/planning.cpp` calls the installed libraries directly.
+
+## Trial balance columns
+
+- `gnucash/report/reports/standard/trial-balance.scm`: the headings and totals left one column per
+  account level, but account rows use one column for the name. Debits had no heading, and credits
+  stood under "Debit". All rows now use one column for the name.
