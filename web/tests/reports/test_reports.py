@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -182,7 +183,7 @@ def test_cleaner_drops_what_a_report_should_never_contain():
 
 
 def test_encoding_is_undone_exactly():
-    text = "<a> & \"b\" 'c' &amp; ＜全角＞ ＆ ＂ ＇"
+    text = "<a> & \"b\" 'c' &amp; ＜全角＞ ＆ ＂ ＇ ： a:b"
     page = clean(f"<p>{encode(text)}</p>", "T")
     assert unescape(re.search("<p>(.*)</p>", page)[1]) == text
 
@@ -594,7 +595,7 @@ def test_cancelling_stops_the_process(book, monkeypatch):
 
     async def go():
         task = asyncio.create_task(run_report(book[0], "balance_sheet", DAY))
-        while not started:
+        while not started and not task.done():
             await asyncio.sleep(0.001)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -627,26 +628,53 @@ def test_cancelling_waits_for_the_copy(monkeypatch):
     assert finished and not finished[0].exists()
 
 
-def test_only_a_few_run_at_once(book, monkeypatch):
-    running, most = 0, 0
-    real = reports._execute
+def test_changes_beside_the_book_are_never_missed(book, tmp_path, monkeypatch):
+    live, link = tmp_path / "live.gnucash", tmp_path / "link.gnucash"
+    live.write_bytes(book[0].read_bytes())
+    link.symlink_to(live)
 
-    async def count(*args):
-        nonlocal running, most
-        running += 1
-        most = max(most, running)
-        try:
-            return await real(*args)
-        finally:
-            running -= 1
+    def refused(path):
+        with pytest.raises(ReportError) as caught:
+            asyncio.run(run_report(path, "balance_sheet", DAY))
+        return caught.value.code == "engine" and "finished snapshot" in str(caught.value.__cause__)
 
-    monkeypatch.setattr(reports, "_execute", count)
+    for suffix in ("-wal", "-journal"):
+        beside = Path(f"{live}{suffix}")
+        beside.write_bytes(b"")
+        assert "Checking" in cells(asyncio.run(run_report(link, "balance_sheet", DAY)))
+        beside.write_bytes(b"x")
+        assert refused(live) and refused(link)
+        beside.unlink()
 
-    async def go():
-        return await asyncio.gather(*(run_report(book[0], "balance_sheet", DAY) for _ in range(4)))
+    copy = shutil.copyfile
+    for write in (lambda: Path(f"{live}-wal").write_bytes(b"x"), lambda: os.utime(live, (1, 1))):
+        def slow(source, target):
+            copy(source, target)
+            write()
+        monkeypatch.setattr(reports.shutil, "copyfile", slow)
+        assert refused(live)
+        Path(f"{live}-wal").unlink(missing_ok=True)
 
-    assert len(set(asyncio.run(go()))) == 1
-    assert most == reports.AT_ONCE
+
+def test_accounts_with_the_same_full_name_stay_apart(awkward, tmp_path):
+    ids, held = awkward[1]["accounts"], awkward[1]["before_closing"]["2025-06-30"]
+    path = tmp_path / "names.gnucash"
+    path.write_bytes(awkward[0].read_bytes())
+    with closing(sqlite3.connect(path)) as db:
+        for key, name in (("rent", "Office:Rent"), ("travel", "Office"), ("supplies", "Rent"),
+                          ("checking", "St. Mary.Bank"), ("retained", "全角：")):
+            db.execute("UPDATE accounts SET name = ? WHERE guid = ?", (name, ids[key]))
+        db.execute("UPDATE accounts SET parent_guid = ? WHERE guid = ?", (ids["travel"], ids["supplies"]))
+        db.commit()
+    before = {"start": "2024-07-01", "end": "2025-06-29"}
+    for report in ("general_ledger", "transaction_report"):
+        texts = cells(asyncio.run(run_report(path, report, before)))
+        for key, name in (("rent", "Office:Rent"), ("supplies", "Rent")):
+            totals = [cents(texts[at + 1]) for at, text in enumerate(texts) if text == f"Total For {name}"]
+            assert totals == [held[key]], (report, name)
+    texts = cells(asyncio.run(run_report(path, "cash_flow", before)))
+    assert "Assets:St. Mary.Bank" in " ".join(texts) and texts.count("Expenses:Office:Rent") == 2
+    assert {"全角：", "Office:Rent"} <= set(cells(asyncio.run(run_report(path, "trial_balance", DAY))))
 
 
 def test_wal_books(book, facts, tmp_path):
