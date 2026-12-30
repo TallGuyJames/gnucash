@@ -1,11 +1,13 @@
 import ctypes
+import datetime
 
 import gnucash
 import pytest
 
 from web.engine import native
+from web.engine.book import Book
 
-from .conftest import everything, ids, purchase
+from .conftest import Direct, everything, ids, purchase
 from .test_accounts import refused
 
 CHECKING = "Assets:Current Assets:Checking Account"
@@ -339,3 +341,92 @@ def test_too_many_splits(call):
     split = {"account_id": ids(call)[CHECKING], "value": "0"}
     refused(call, "invalid", "transactions.create", "splits", date="2026-01-01",
             splits=[split] * 1001)
+
+
+def close_period(book, days):
+    """What the desktop program's book options do for "Day Threshold for Read-Only"."""
+    qof, ptr = native.pointer(book.qof), ctypes.c_void_p
+    native._declare("qof_book_begin_edit", None, ptr)(qof)
+    native._declare("qof_instance_set", None, ptr, ctypes.c_char_p, ctypes.c_double, ptr)(
+        qof, b"autoreadonly-days", days, None)
+    native._declare("qof_book_commit_edit", None, ptr)(qof)
+
+
+def set_closed(call, date):
+    return call("book.update_settings", version=call("book.settings")["version"],
+                closed_through=date)
+
+
+@pytest.mark.parametrize("how", ["date", "days"])
+def test_closed_period(call, how):
+    accounts, book = ids(call), call.book
+    today = datetime.date.today()
+    first = today - datetime.timedelta(30)
+    before = str(first - datetime.timedelta(1))
+
+    def enter(date):
+        return call("transactions.create", **purchase(accounts, date=str(date)))
+    old, void, edge = enter(before), enter(before), enter(first)
+    void = call("transactions.void", id=void["id"], version=void["version"], reason="x")
+    empty = call("accounts.create", name="Late", type="BANK")
+    if how == "date":
+        assert set_closed(call, before)["closed_through"] == before
+    else:
+        close_period(book, 30)
+
+    key = {"id": old["id"], "version": old["version"]}
+    refused(call, "conflict", "transactions.update", num="1", **key)
+    refused(call, "conflict", "transactions.update", "date", date=before,
+            id=edge["id"], version=edge["version"])
+    refused(call, "conflict", "transactions.delete", **key)
+    refused(call, "conflict", "transactions.void", reason="x", **key)
+    refused(call, "conflict", "transactions.unvoid", id=void["id"], version=void["version"])
+    refused(call, "conflict", "transactions.create", "date", **purchase(accounts, date=before))
+    refused(call, "conflict", "setup.opening_balances", "date", date=before,
+            balances=[{"account_id": empty["id"], "amount": "5"}])
+
+    # The first open day is open, and so is everything once the rule is off again.
+    edge = call("transactions.update", id=edge["id"], version=edge["version"], num="1")
+    enter(first)
+    if how == "date":
+        assert set_closed(call, None)["closed_through"] is None
+    else:
+        close_period(book, 0)
+    call("transactions.update", num="1", **key)
+    call("transactions.update", id=edge["id"], version=edge["version"], date=before)
+
+
+def test_the_later_limit_counts(call):
+    today = datetime.date.today()
+    day = [str(today - datetime.timedelta(n)) for n in range(40)]
+    accounts = ids(call)
+    close_period(call.book, 30)
+    for ours, first_open in ((35, 30), (10, 9)):
+        set_closed(call, day[ours])
+        refused(call, "conflict", "transactions.create", "date",
+                **purchase(accounts, date=day[first_open + 1]))
+        call("transactions.create", **purchase(accounts, date=day[first_open]))
+
+
+def test_closing_dates_that_are_refused(call):
+    version = call("book.settings")["version"]
+    tomorrow = str(datetime.date.today() + datetime.timedelta(1))
+    for bad in (tomorrow, "2026-02-30", "", 5):
+        refused(call, "invalid", "book.update_settings", "closed_through", version=version,
+                closed_through=bad)
+    assert call("book.settings")["version"] == version
+
+
+@pytest.mark.parametrize("how", ["date", "days"])
+def test_closed_period_is_kept_in_the_book(sample, how):
+    with Book.open(sample) as book:
+        call = Direct(book)
+        old = call("transactions.create", **purchase(ids(call), date="2020-01-01"))
+        if how == "date":
+            set_closed(call, "2020-12-31")
+        else:
+            with book.atomic():
+                close_period(book, 30)
+    with Book.open(sample) as book:
+        refused(Direct(book), "conflict", "transactions.delete", id=old["id"],
+                version=old["version"])

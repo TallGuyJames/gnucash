@@ -22,6 +22,8 @@ _sx_users = _declare("gnc_sx_get_sxes_referencing_account", _ptr, _ptr, _ptr)
 _referrers = _declare("qof_instance_get_referring_object_list", _ptr, _ptr)
 disable_transaction_log = _declare("xaccLogDisable", None)
 _mark_dirty = _declare("qof_book_mark_session_dirty", None, _ptr)
+_get_text = _declare("qof_book_get_string_option", ctypes.c_char_p, _ptr, ctypes.c_char_p)
+_set_text = _declare("qof_book_set_string_option", None, _ptr, ctypes.c_char_p, ctypes.c_char_p)
 _fix_budget_signs = _declare("gnc_maybe_scrub_all_budget_signs", ctypes.c_int, _ptr)
 _sort_dirty = _declare("gnc_account_set_sort_dirty", None, _ptr)
 _sort_splits = _declare("xaccAccountSortSplits", None, _ptr, ctypes.c_int)
@@ -29,7 +31,7 @@ _recompute = _declare("xaccAccountRecomputeBalance", None, _ptr)
 _begin, _commit, _rollback, _changed = (
     _declare(name, ctypes.c_bool, _ptr, library=_extra)
     for name in ("gncweb_begin", "gncweb_commit", "gncweb_rollback", "gncweb_changed"))
-_loaded = _declare("gncweb_loaded", None, _ptr, library=_extra)
+_loaded = _declare("gncweb_loaded", ctypes.c_bool, _ptr, library=_extra)
 _unsaved = _declare("gncweb_unsaved", ctypes.c_char_p, _ptr, library=_extra)
 
 # The engine rolls back an object it could not save, and says so only through this callback.
@@ -64,8 +66,8 @@ def changed(qof_book):
 
 
 def loaded(qof_book):
-    """Close the edits that reading a book left open."""
-    _loaded(pointer(qof_book))
+    """Close the edits that reading a book left open, and wait for other writers from now on."""
+    return _loaded(pointer(qof_book))
 
 
 def unsaved(qof_book):
@@ -82,6 +84,15 @@ def pointer(obj):
 def mark_unsaved(qof_book):
     """Make the next save write a new book out in full."""
     _mark_dirty(pointer(qof_book))
+
+
+def get_book_text(qof_book, name):
+    """A text setting kept in the book, or an empty string."""
+    return (_get_text(pointer(qof_book), name.encode()) or b"").decode()
+
+
+def set_book_text(qof_book, name, value):
+    _set_text(pointer(qof_book), name.encode(), value.encode())
 
 
 def fix_budget_signs(qof_book):
