@@ -297,7 +297,7 @@ function DocumentPage({ side, document: d, post }: { side: Side; document: Busin
           )}
           {canEdit && (
             <RowMenu
-              label={`More for ${documentName(d)}`}
+              label={`Actions for ${documentName(d)}`}
               actions={[
                 { label: 'Duplicate', run: () => copy.mutate(false) },
                 d.credit_note || draft ? null : { label: 'Create credit note', run: () => copy.mutate(true) },

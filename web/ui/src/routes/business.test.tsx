@@ -150,7 +150,7 @@ it('has no discount on a bill', async () => {
 
 it('says why a paid invoice cannot be unposted', async () => {
   const { user } = editor('/invoices/i1', { 'GET /invoices/i1': POSTED, 'POST /invoices/i1/unpost': new Refuse(409, 'conflict', 'This invoice has payments or credits on it.') })
-  await user.click(await screen.findByRole('button', { name: /^More for/ }))
+  await user.click(await screen.findByRole('button', { name: /^Actions for/ }))
   await user.click(await screen.findByRole('menuitem', { name: 'Unpost' }))
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Unpost' }))
   expect(await screen.findByText('This invoice has payments or credits on it.')).toBeVisible()

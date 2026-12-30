@@ -5,6 +5,7 @@ import { canPost } from '@/lib/accounts'
 import { api, ApiError, useRequestId } from '@/lib/api'
 import { short, useTaxTables, useTerms } from '@/lib/business'
 import type { TaxTable, Terms } from '@/lib/business-types'
+import { patch } from '@/lib/landed'
 import { isZero, parseInput } from '@/lib/money'
 import { useWrite } from '@/lib/queries'
 import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
@@ -106,10 +107,10 @@ function TermsDialog({ terms, onClose }: { terms: Terms | null; onClose: () => v
   const save = useWrite(
     (body: Record<string, unknown>) =>
       terms
-        ? api<Terms>('PATCH', `/terms/${terms.id}`, { body: { ...body, version: terms.version } })
+        ? patch<Terms>(`/terms/${terms.id}`, terms.version, body)
         : api<Terms>('POST', '/terms', { body: { ...body, request_id: requestId.idFor(body) } }),
     {
-      onSuccess: (saved) => (toast(`${saved.name} saved`), onClose()),
+      onSuccess: (saved) => (toast(`${saved.name} ${terms ? 'saved' : 'added'}`), onClose()),
       onError: (error) => {
         refresh(error)
         if (error instanceof ApiError && error.field) setProblem({ [error.field]: error.message })
@@ -168,10 +169,10 @@ function TaxDialog({ tax, onClose }: { tax: TaxTable | null; onClose: () => void
   const save = useWrite(
     (body: Record<string, unknown>) =>
       tax
-        ? api<TaxTable>('PATCH', `/tax_tables/${tax.id}`, { body: { ...body, version: tax.version } })
+        ? patch<TaxTable>(`/tax_tables/${tax.id}`, tax.version, body)
         : api<TaxTable>('POST', '/tax_tables', { body: { ...body, request_id: requestId.idFor(body) } }),
     {
-      onSuccess: (saved) => (toast(`${saved.name} saved`), onClose()),
+      onSuccess: (saved) => (toast(`${saved.name} ${tax ? 'saved' : 'added'}`), onClose()),
       onError: (error) => {
         refresh(error)
         if (!(error instanceof ApiError) || !error.field) return

@@ -94,7 +94,7 @@ export function AccountDialog({ account, parent, onClose }: { account?: Account;
       open
       onClose={onClose}
       title={base ? `Edit ${base.name}` : 'New account'}
-      submitLabel={base ? 'Save changes' : 'Create account'}
+      submitLabel={base ? 'Save changes' : 'Add account'}
       busy={save.isPending}
       onSubmit={() => !stale && void form.handleSubmit((values) => save.mutate(values))()}
       error={

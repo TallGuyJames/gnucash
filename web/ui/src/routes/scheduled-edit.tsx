@@ -96,7 +96,7 @@ function Editor({ scheduled, currency }: { scheduled?: Scheduled; currency: stri
       onSuccess: (s) => {
         requestId.done()
         setDone(true)
-        toast(`${s.name} saved`)
+        toast(`${s.name} ${base ? 'saved' : 'added'}`)
       },
       onError: (error) => isStale(error) && setStale(true),
     },
@@ -255,7 +255,7 @@ function Editor({ scheduled, currency }: { scheduled?: Scheduled; currency: stri
         {canEdit && (
           <div className="flex gap-2">
             <Button type="submit" variant="primary" busy={save.isPending} disabled={stale || Boolean(base && !dirty)}>
-              {base ? 'Save changes' : 'Create schedule'}
+              {base ? 'Save changes' : 'Add schedule'}
             </Button>
             <Button onClick={() => void navigate({ to: '/scheduled' })}>Cancel</Button>
           </div>

@@ -49,7 +49,7 @@ export function Modal({ open, onClose, title, description, children, wide }: Mod
 
 type FormDialogProps = ModalProps & {
   onSubmit: (event: FormEvent) => void
-  /** Says exactly what happens, such as "Create account". */
+  /** Says exactly what happens, such as "Add account". */
   submitLabel: string
   busy?: boolean
   /** A problem with the whole form. Problems with one field go on the field. */

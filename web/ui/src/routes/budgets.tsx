@@ -20,6 +20,7 @@ import type { Budget, BudgetFrequency, BudgetSummary } from '@/lib/budgets'
 import { cn } from '@/lib/cn'
 import { today } from '@/lib/dates'
 import { placeError } from '@/lib/form-errors'
+import { patch } from '@/lib/landed'
 import { usePaged, useWrite } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
 import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
@@ -130,7 +131,7 @@ function NewBudget({ onClose, onDone }: { onClose: () => void; onDone: (b: Budge
       const body = { name: form.name.trim(), frequency: form.frequency, start_date: form.start_date, periods }
       return api<Budget>('POST', '/budgets', { body: { ...body, request_id: requestId.idFor(body) } })
     },
-    { onSuccess: (b) => (requestId.done(), toast(`${b.name} created`), onClose(), onDone(b)) },
+    { onSuccess: (b) => (requestId.done(), toast(`${b.name} added`), onClose(), onDone(b)) },
   )
   const error = placeError(create.error, ['name', 'start_date', 'periods'])
   const at = (field: keyof typeof problems) => (checked ? problems[field] : undefined) ?? error.at(field)
@@ -139,7 +140,7 @@ function NewBudget({ onClose, onDone }: { onClose: () => void; onDone: (b: Budge
       open
       onClose={onClose}
       title="New budget"
-      submitLabel="Create budget"
+      submitLabel="Add budget"
       busy={create.isPending}
       error={error.rest}
       onSubmit={() => (setChecked(true), Object.values(problems).every((p) => !p) && create.mutate(undefined))}
@@ -176,9 +177,9 @@ function NameDialog({ budget, copy, onClose, onCopied }: { budget: BudgetSummary
       const body = { name: name.trim() }
       return copy
         ? api<Budget>('POST', `/budgets/${budget.id}/copy`, { body: { ...body, request_id: requestId.idFor(body) } })
-        : api<Budget>('PATCH', `/budgets/${budget.id}`, { body: { ...body, description: description.trim(), version: budget.version } })
+        : patch<Budget>(`/budgets/${budget.id}`, budget.version, { ...body, description: description.trim() })
     },
-    { onSuccess: (b) => (requestId.done(), toast(copy ? `${b.name} created` : `${b.name} saved`), onClose(), copy && onCopied(b)), onError: refresh },
+    { onSuccess: (b) => (requestId.done(), toast(copy ? `${b.name} added` : `${b.name} saved`), onClose(), copy && onCopied(b)), onError: refresh },
   )
   const error = placeError(save.error, ['name'])
   return (
@@ -187,7 +188,7 @@ function NameDialog({ budget, copy, onClose, onCopied }: { budget: BudgetSummary
       onClose={onClose}
       title={copy ? `Copy ${budget.name}` : `Rename ${budget.name}`}
       description={copy ? 'The copy has the same dates and amounts.' : undefined}
-      submitLabel={copy ? 'Create copy' : 'Save changes'}
+      submitLabel={copy ? 'Add copy' : 'Save changes'}
       busy={save.isPending}
       error={error.rest && outdatedMessage(save.error)}
       onSubmit={() => name.trim() && save.mutate(undefined)}

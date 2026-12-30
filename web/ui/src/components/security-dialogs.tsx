@@ -6,6 +6,7 @@ import { today } from '@/lib/dates'
 import { placeError } from '@/lib/form-errors'
 import { useCurrencies, useSecurities } from '@/lib/investment-queries'
 import { canHoldShares, type Price, type Security } from '@/lib/investments'
+import { patch } from '@/lib/landed'
 import { parseInput, sign } from '@/lib/money'
 import { useMe, useWrite } from '@/lib/queries'
 import type { Account } from '@/lib/types'
@@ -55,10 +56,10 @@ export function SecurityDialog({ security, onClose }: { security?: Security; onC
     () => {
       const body = bodyOf(form)
       return security
-        ? api<Security>('PATCH', `/securities/${encodeURIComponent(security.id)}`, { body: { name: body.name, code: body.code, version: security.version } })
+        ? patch<Security>(`/securities/${encodeURIComponent(security.id)}`, security.version, { name: body.name, code: body.code })
         : api<Security>('POST', '/securities', { body: { ...body, request_id: requestId.idFor(body) } })
     },
-    { onSuccess: (s) => (requestId.done(), toast(`${s.symbol} saved`), onClose()), onError: refresh },
+    { onSuccess: (s) => (requestId.done(), toast(`${s.symbol} ${security ? 'saved' : 'added'}`), onClose()), onError: refresh },
   )
   const error = placeError(save.error, ['symbol', 'exchange', 'name', 'code'])
   const at = (field: string) => (checked ? problems[field] : undefined) ?? error.at(field)
@@ -69,7 +70,7 @@ export function SecurityDialog({ security, onClose }: { security?: Security; onC
       onClose={onClose}
       title={security ? `Edit ${security.symbol}` : 'New stock or fund'}
       description={security ? undefined : 'This adds it to the list of prices. To own shares of it, add an account under Investments.'}
-      submitLabel={security ? 'Save changes' : 'Add to the list'}
+      submitLabel={security ? 'Save changes' : 'Add stock or fund'}
       busy={save.isPending}
       error={error.rest && outdatedMessage(save.error)}
       onSubmit={() => (setChecked(true), Object.values(problems).every((p) => !p) && save.mutate(undefined))}
@@ -203,7 +204,7 @@ export function StockAccountDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       title="New investment account"
       description="Each stock or fund you own has its own account, which counts the shares."
-      submitLabel="Create account"
+      submitLabel="Add account"
       busy={save.isPending}
       error={error.rest}
       onSubmit={() => (setChecked(true), Object.values(problems).every((p) => !p) && save.mutate(undefined))}
