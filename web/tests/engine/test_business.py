@@ -960,6 +960,21 @@ def test_random_life_of_a_business(shop):
     assert steps > 120 and refusals > 20
 
 
+def test_everything_can_be_changed_after_a_restart(shop):
+    """The engine used to leave each loaded invoice line open, and so never save it again."""
+    customer, vendor = shop.customer(), shop.vendor()
+    posted, draft = shop.invoice(customer, "10.00", "5.00"), shop.draft(customer, "7.00")
+    shop.bill(vendor, "3.00")
+    shop.reopen()
+    shop("accounts.create", name="New", type="EXPENSE")
+    shop.pay(customer, "4.00", posted)
+    shop.reopen()
+    shop("invoices.update", id=draft["id"], version=draft["version"], lines=[
+        draft["lines"][0] | {"price": "8.00"}])
+    shop.reopen()
+    assert shop.post(shop.again(draft))["total"] == "8.00"
+
+
 def test_repeated_requests_make_one_object(shop):
     customer = shop.customer(request_id="customer-1")
     assert shop.customer(request_id="customer-1") == customer

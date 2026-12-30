@@ -171,6 +171,9 @@ fraction such as `1/3` instead of being rounded.
 - **Payments.** What the documents do not use stays as credit (`unused`). `apply_credit` uses it.
   `refund` gives credit back. Undo with `payments.delete`, or `payments.unapply` to keep the
   money as credit. Using a credit note makes a Payment of kind `credit` that moves no money.
+  A refund can only be deleted, not unapplied.
+- A credit note cannot use a tax table with a fixed-amount tax: the engine would charge that tax
+  again. A fixed-amount discount on a credit note comes off the credit.
 - **Dashboard.** `{currency, cash, receivables, receivables_overdue, payables, payables_overdue,
   month, fiscal_year, recent}`. What is owed is positive, on open invoices or bills; unused
   credit is not taken off, so it can differ from the account's balance. `month` and
