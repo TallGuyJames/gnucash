@@ -5,7 +5,7 @@ The bindings export the names, but cannot pass a list of words or read a GError.
 import ctypes
 from ctypes import POINTER, byref, c_char_p, c_double, c_int64, c_uint, c_void_p
 
-from .native import _declare, _engine, _ptr, pointer
+from .native import _declare, _ptr, pointer
 
 _app = ctypes.CDLL("libgnc-app-utils.so")
 _glib = ctypes.CDLL("libglib-2.0.so.0")
@@ -30,8 +30,8 @@ _get_guid = _declare("qof_instance_get_guid", _ptr, _ptr)
 _set_dirty = _declare("qof_instance_set_dirty", None, _ptr)
 _imap_find = _declare("gnc_account_imap_find_account_bayes", _ptr, _ptr, _ptr)
 _imap_add = _declare("gnc_account_imap_add_account_bayes", None, _ptr, _ptr, _ptr)
-_set_kvp = _engine.qof_instance_set_kvp  # variable arguments: the fixed ones come first
-_set_kvp.restype, _set_kvp.argtypes = None, [_ptr, _ptr, c_uint]
+# Variable arguments: the fixed ones come first.
+_set_kvp = _declare("qof_instance_set_kvp", None, _ptr, _ptr, c_uint)
 
 
 def guid(address):
