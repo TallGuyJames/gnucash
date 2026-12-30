@@ -381,3 +381,25 @@ def test_hostile_token_is_refused_and_cannot_forge_a_log_line(client, caplog):
         refused(ask(client, value))
     assert len(caplog.records) >= 3
     assert not any("\n" in record.getMessage() for record in caplog.records)
+
+
+def test_requests_waiting_for_a_slow_failure_share_it():
+    clock = [0.0]
+
+    class Slow(httpx.AsyncBaseTransport):
+        fetches = 0
+
+        async def handle_async_request(self, request):
+            self.fetches += 1
+            await asyncio.sleep(0)
+            clock[0] += 10
+            raise httpx.ConnectTimeout("no answer")
+
+    async def scenario():
+        slow = Slow()
+        keys = auth.Keys("https://keys.example.com", slow, clock=lambda: clock[0])
+        found = await asyncio.gather(*(keys.get("one") for _ in range(5)), return_exceptions=True)
+        assert [error.code for error in found] == ["unavailable"] * 5
+        assert slow.fetches == 1
+
+    asyncio.run(scenario())

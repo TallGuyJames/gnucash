@@ -63,7 +63,6 @@ class Keys:
             return self.keys.get(kid)
 
     async def _fetch(self) -> None:
-        self.tried = self.clock()
         try:
             response = await self.client.get(self.url)
             response.raise_for_status()
@@ -76,6 +75,9 @@ class Keys:
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError, jwt.PyJWTError) as exc:
             log.error("Could not fetch the sign-in keys: %s", exc)
             raise ApiError("unavailable", "Sign-in cannot be checked right now. Try again shortly.") from None
+        finally:
+            # Counted from the end: requests that waited for a slow failure must not each repeat it.
+            self.tried = self.clock()
         self.keys = keys
         self.fetched = self.clock()
 
