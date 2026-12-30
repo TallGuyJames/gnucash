@@ -15,7 +15,8 @@ work=$(mktemp -d)
 
 clean() {
     systemctl disable --quiet --now $name.service $name-backup.timer $name-maintenance.timer 2>/dev/null || true
-    rm -rf "/opt/${name:?}" "/etc/${name:?}" "${state:?}" /etc/systemd/system/$name{,-backup,-maintenance}.{service,timer}
+    rm -rf "/opt/${name:?}" "/etc/${name:?}" "${state:?}" /etc/systemd/system/$name{,-backup,-maintenance}.{service,timer} \
+        /etc/systemd/system/$name-failed@.service{,.d}
     rm -f /opt/$name-engine "/run/$name-install.lock"
     systemctl daemon-reload
     systemctl reset-failed "$name*" 2>/dev/null || true
@@ -102,6 +103,20 @@ systemctl start $name-backup.service $name-maintenance.service
 is "daily job" "$(ask 'audit?email=maintenance' | grep -c scheduled.run_automatic)" 1
 is "timers" "$(systemctl is-active $name-backup.timer $name-maintenance.timer | tr '\n' ' ')" "active active "
 is "stops cleanly" "$(systemctl stop $name && sqlite3 $state/book.gnucash 'SELECT count(*) FROM gnclock')" 0
+# shellcheck disable=SC2016  # Expanded when the unit fails.
+echo 'GNCWEB_ON_FAILURE=echo "$GNCWEB_FAILED" >>$GNCWEB_BACKUPS/../alerts' >>/etc/$name/gncweb.env
+mkdir -p /etc/systemd/system/$name-failed@.service.d
+printf '[Service]\nReadWritePaths=%s\n' $state >/etc/systemd/system/$name-failed@.service.d/test.conf
+systemctl daemon-reload
 if systemctl start $name-maintenance.service 2>/dev/null; then bad "the daily job must fail while the server is down"; fi
 pass "daily job reports a stopped server"
+mkdir $state/second
+echo GNCWEB_BACKUPS_COPY=$state/second >>/etc/$name/gncweb.env
+if systemctl start $name-backup.service 2>/dev/null; then bad "the service user cannot write there yet"; fi
+chown $name $state/second
+sleep 1.1  # Backups are named to the second.
+systemctl start $name-backup.service
+is "second backup folder" "$(find $state/second -name book.gnucash | wc -l)" 1
+for _ in {1..50}; do [[ $(wc -l <$state/alerts || true) != 2 ]] || break; sleep 0.1; done
+is "failures run the command" "$(sort $state/alerts | tr '\n' ' ')" "$name-backup $name-maintenance "
 echo "All good."
