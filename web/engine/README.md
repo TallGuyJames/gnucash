@@ -143,6 +143,12 @@ if it fails. Run it as the user the service runs as.
 
 ## Storage
 
+A new or converted book is built in a hidden folder beside its place and linked in only when
+whole, so a crash leaves no half-made book. Opening refuses a file that lacks a table, its
+book row or its root account: the engine would show it as an empty book. After each write
+operation, an object left open for editing, or a transaction or other record left unsaved, is
+a fault.
+
 Opening a book for writing switches it to SQLite's write-ahead log, which is stored in the
 file. The engine never waits for a lock, so without this a report or backup reading the book
 would make a save fail. While the worker runs, copy the book only with SQLite's online backup
