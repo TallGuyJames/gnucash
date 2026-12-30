@@ -46,6 +46,8 @@ export function CompanyForm({
   const [base, setBase] = useState(settings)
   const [form, setForm] = useState(() => formOf(settings))
   const [stale, setStale] = useState(false)
+  // Another part of the settings was saved. Nothing on this form differs, so it is no clash.
+  if (settings.version !== base.version && JSON.stringify(formOf(settings)) === JSON.stringify(formOf(base))) setBase(settings)
   const client = useQueryClient()
   const [month = '01', day = '01'] = form.fiscal_year_start.split('-')
   const days = MONTHS.find((m) => m.value === month)?.days ?? 31

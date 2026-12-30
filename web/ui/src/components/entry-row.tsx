@@ -5,7 +5,7 @@ import { api, ApiError, messageOf, useRequestId } from '@/lib/api'
 import { today } from '@/lib/dates'
 import { useUnsavedWarning } from '@/lib/hooks'
 import { useAccounts, useWrite } from '@/lib/queries'
-import { blankLine, finish, type Draft, type Problems } from '@/lib/splits'
+import { blankLine, finish, movesNothing, type Draft, type Problems } from '@/lib/splits'
 import type { Account, RegisterRow, Transaction } from '@/lib/types'
 import { AccountPicker } from './account-picker'
 import { DateInput } from './date-input'
@@ -78,6 +78,10 @@ function useQuickEntry({ account, recent, onSplit }: Props) {
     const [here, there] = d.lines
     // Two currencies need two amounts, and only the full editor has room for both.
     if (there && found.lines[there.key]?.amount) return onSplit(d)
+    if (body && movesNothing(body)) {
+      setProblems({ lines: { here: { value: 'Enter an amount above zero.' } } })
+      return
+    }
     setProblems({ ...found, lines: { here: found.lines[here!.key] ?? {}, there: found.lines[there!.key] ?? {} } })
     if (body) add.mutate(d)
   }

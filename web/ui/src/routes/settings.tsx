@@ -1,6 +1,7 @@
 import { createRoute, Link } from '@tanstack/react-router'
 
 import { rootRoute } from '@/app/root'
+import { ClosedThrough } from '@/components/closed-through'
 import { CompanyForm } from '@/components/company-form'
 import { Page, Sheet } from '@/components/page'
 import { QueryState } from '@/components/states'
@@ -36,6 +37,14 @@ function Settings() {
             The name and colour in the menu ({me?.instance_name}) are set on the server, not here. The main currency is {me?.currency ?? 'not known yet'}.
           </p>
         </section>
+        {settings.data?.closed_through !== undefined && (
+          <section>
+            <h2 className="px-4 pb-2 font-semibold md:px-0">Closed periods</h2>
+            <Sheet>
+              <ClosedThrough settings={{ ...settings.data, closed_through: settings.data.closed_through }} />
+            </Sheet>
+          </section>
+        )}
         <TermsAndTaxes />
         <section>
           <h2 className="px-4 pb-2 font-semibold md:px-0">People</h2>

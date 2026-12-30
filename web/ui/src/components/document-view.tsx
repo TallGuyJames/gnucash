@@ -141,7 +141,7 @@ export function DocumentView({ document: d }: { document: BusinessDocument }) {
       )}
       {d.notes && (
         <dl>
-          <Fact label="Private notes">
+          <Fact label="Internal, never printed">
             <span className="block max-w-prose whitespace-pre-wrap">{d.notes}</span>
           </Fact>
         </dl>

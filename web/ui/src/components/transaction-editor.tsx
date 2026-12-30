@@ -5,12 +5,12 @@ import { unitName } from '@/lib/accounts'
 import { api, ApiError, isStale, messageOf, useRequestId } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { today } from '@/lib/dates'
-import { useUnsavedWarning } from '@/lib/hooks'
+import { askToLeave, useUnsavedWarning } from '@/lib/hooks'
 import { absolute, add, equal, isZero, parseInput, sign } from '@/lib/money'
 import { fetchTransaction, useAccounts, useWrite } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
 import {
-  absorb, blankLine, draftFrom, finish, imbalance, isBlank, lineValue, touchesReconciled, type Draft, type Line, type Problems,
+  absorb, alreadyHolds, blankLine, draftFrom, finish, imbalance, isBlank, lineValue, movesNothing, touchesReconciled, type Draft, type Line, type Problems,
 } from '@/lib/splits'
 import type { Transaction } from '@/lib/types'
 import { AccountPicker } from './account-picker'
@@ -163,7 +163,12 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
         // The currency of an existing transaction is fixed, so it is not sent.
         const { currency: _currency, ...fields } = body
         const change = { ...fields, version: base.version, ...(confirmed ? { confirm_reconciled: true } : {}) }
-        return api<Transaction>('PATCH', `/transactions/${base.id}`, { body: change })
+        return api<Transaction>('PATCH', `/transactions/${base.id}`, { body: change }).catch(async (error: unknown) => {
+          if (!isStale(error)) throw error
+          const now = await fetchTransaction(base.id).catch(() => null)
+          if (now && alreadyHolds(now, fields)) return now
+          throw error
+        })
       }
       return api<Transaction>('POST', '/transactions', { body: { ...body, request_id: requestId.idFor(body) } })
     },
@@ -208,12 +213,20 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
     if (!done) return
     if (remove.isSuccess) (onDeleted ?? onCancel)()
     else if (saved) onSaved(saved)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the write lands
+    else onCancel()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, on a landed write or Cancel
   }, [done])
+
+  const cancel = () => {
+    if (!dirty || askToLeave()) setDone(true)
+  }
 
   const submit = () => {
     const result = finish(draft, byId)
-    setProblems(result.problems)
+    // An entry without an amount is nearly always a slip. One that is already in the book can still be edited.
+    const nothing = !base && result.body && movesNothing(result.body)
+    setProblems(nothing ? { ...result.problems, form: 'Enter an amount. Every line is zero.' } : result.problems)
+    if (nothing) return
     if (!result.body) {
       requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
       return
@@ -242,7 +255,7 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
           submit()
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && !dirty) onCancel()
+          if (e.key === 'Escape' && !dirty) cancel()
         }}
       >
         {reconciled && (
@@ -403,7 +416,7 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
           <Button type="submit" variant="primary" busy={save.isPending} disabled={!balanced || stale}>
             {base ? 'Save changes' : 'Add transaction'}
           </Button>
-          <Button onClick={onCancel} disabled={save.isPending}>
+          <Button onClick={cancel} disabled={save.isPending}>
             Cancel
           </Button>
           {base && (

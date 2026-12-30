@@ -54,6 +54,7 @@ function Register({ account }: { account: Account }) {
   const [held, setHeld] = useState<Held | null>(null)
   const [adding, setAdding] = useState<Draft | 'quick' | null>(null)
   const [editing, setEditing] = useState(false)
+  const [more, setMore] = useState(false)
   const range = { date_from: isIsoDate(from) ? from : undefined, date_to: isIsoDate(to) ? to : undefined }
   const query = useRegister(account.id, range)
   const rows = held?.rows ?? query.items
@@ -137,26 +138,35 @@ function Register({ account }: { account: Account }) {
       }
       actions={
         <>
-          <div className="flex w-full items-center gap-2 sm:w-auto">
-            <DateInput aria-label="From date" title="From date" className="sm:w-[8.75rem]" value={from} onChange={setFrom} />
-            <span className="text-ink-soft">to</span>
-            <DateInput aria-label="To date" title="To date" className="sm:w-[8.75rem]" value={to} onChange={setTo} />
-          </div>
-          <Button asChild>
-            <Link to="/search" search={{ account_id: account.id }}>
-              Search this account
-            </Link>
-          </Button>
-          <Button asChild>
-            <a download href={downloadUrl(`/accounts/${account.id}/register.csv`, range)}>
-              Download CSV
-            </a>
-          </Button>
-          {canEdit && <Button onClick={() => setEditing(true)}>Edit account</Button>}
           {isPhone && quick && adding === null && (
-            <Button variant="primary" className="w-full" onClick={() => setAdding('quick')}>
+            <Button variant="primary" onClick={() => setAdding('quick')}>
               Add transaction
             </Button>
+          )}
+          {isPhone && (
+            <Button aria-expanded={more} onClick={() => setMore(!more)}>
+              {from || to ? 'Filter and more (dates set)' : 'Filter and more'}
+            </Button>
+          )}
+          {(!isPhone || more) && (
+            <>
+              <div className="flex w-full items-center gap-2 sm:w-auto">
+                <DateInput aria-label="From date" title="From date" className="sm:w-[8.75rem]" value={from} onChange={setFrom} />
+                <span className="text-ink-soft">to</span>
+                <DateInput aria-label="To date" title="To date" className="sm:w-[8.75rem]" value={to} onChange={setTo} />
+              </div>
+              <Button asChild>
+                <Link to="/search" search={{ account_id: account.id }}>
+                  Search this account
+                </Link>
+              </Button>
+              <Button asChild>
+                <a download href={downloadUrl(`/accounts/${account.id}/register.csv`, range)}>
+                  Download CSV
+                </a>
+              </Button>
+              {canEdit && <Button onClick={() => setEditing(true)}>Edit account</Button>}
+            </>
           )}
         </>
       }
