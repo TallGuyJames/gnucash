@@ -174,6 +174,20 @@ def test_converter_that_dies_changes_nothing(api, monkeypatch):
     assert api("GET", "/accounts")["items"] == []
 
 
+def test_a_book_that_needs_too_much_memory(real, cloudflare):
+    """Four million bytes of tiny tags need about 330 MB. Within the usual limit they are read."""
+    data = gzip.compress(sample().replace(b"</gnc:book>", b"<a/>" * 1_000_000 + b"</gnc:book>"))
+    said = {}
+    for memory in (256, real.import_memory):
+        app = create_app(replace(real, import_memory=memory), cloudflare)
+        with TestClient(app, base_url=ORIGIN) as client:
+            api = Api(client, app)
+            said[memory] = api.upload(data, expect=422, role="admin", path="/book/import")["error"]
+            assert api("GET", "/accounts", role="admin")["items"] == []
+    assert "GNCWEB_IMPORT_MEMORY" in said[256]["message"] and said[256]["field"] == "file"
+    assert "no accounts" in said[real.import_memory]["message"]
+
+
 def test_engine_lost_just_before_the_swap(api, monkeypatch):
     worker = api.app.state.worker
     request = worker._request

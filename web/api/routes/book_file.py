@@ -103,7 +103,7 @@ async def import_book(user: Admin, read: Read, db: Db, request: Request):
     folder = Path(tempfile.mkdtemp(prefix=_prefix(settings), dir=settings.book.absolute().parent))
     try:
         await asyncio.to_thread(_write, folder / "upload", data)
-        counts = await convert_book("import", folder / "upload", folder / "new.gnucash")
+        counts = await convert_book("import", folder / "upload", folder / "new.gnucash", settings.import_memory)
         kept = settings.data / "replaced" / datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
         row = db.begin_write(user.email, "book.import", None, None, None, "")
         try:
