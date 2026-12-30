@@ -100,3 +100,31 @@ export type Dashboard = {
   payables?: Decimal | null
   recent?: Transaction[] | null
 }
+
+export type Book = { currency: string; read_only: boolean; account_count: number }
+export type Currency = { code: string; name: string; fraction: number }
+
+export type ReportOption = {
+  id: string
+  label: string
+  type: 'date' | 'choice' | 'bool' | 'text' | 'account' | 'accounts' | 'currency' | 'customer' | 'vendor' | 'invoice' | 'budget'
+  required: boolean
+  default: string | boolean | string[] | null
+  choices: { value: string; label: string }[]
+  help: string
+}
+export type Report = { id: string; title: string; description: string; group: string; options: ReportOption[] }
+export type ReportValues = Record<string, string | boolean | string[]>
+
+export type Company = {
+  name: string
+  address: string
+  contact: string
+  phone: string
+  fax: string
+  email: string
+  website: string
+  tax_id: string
+}
+export type BookSettings = { company: Company; /** "MM-DD" */ fiscal_year_start: string; version: string }
+export type Chart = { id: string; title: string; short_description: string; description: string; accounts: { full_name: string; type: AccountType }[] }
