@@ -41,16 +41,14 @@ class Reports:
 
     async def run(self, email: str, report: str, options: dict) -> str:
         """Run a report. Returns the id under which `page` finds it."""
-        return self._keep(email, (await self.html(report, options)).encode())
-
-    async def html(self, report: str, options: dict) -> str:
         async with self.turns.turn():
-            return await self._run(report, options)
+            html = await self._run(report, options)
+        return self._keep(email, html.encode())
 
-    async def pdf(self, html: str) -> bytes:
+    async def pdf(self, html: str, logo: bytes = b"") -> bytes:
         """Making a PDF needs much memory too, so it waits for its turn like a report."""
         async with self.turns.turn():
-            return await to_pdf(html)
+            return await to_pdf(html, logo)
 
     async def _run(self, report, options) -> str:
         with tempfile.TemporaryDirectory(prefix="gncweb-snapshot-") as folder:

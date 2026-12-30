@@ -6,8 +6,8 @@ from gnucash import GncNumeric, gnucash_core_c as c
 
 from . import native_business as nb
 from .book import commodity_name
-from .business import (CUSTOMER, VENDOR, document_side, due_day, find_all, is_posted, money,
-                       remaining)
+from .business import (CUSTOMER, VENDOR, document_side, due_day, find_all, is_posted,
+                       lot_balance, lot_document, lots_of, money, owner_accounts, remaining)
 from .ops_setup import _fiscal_year_start
 from .ops_transactions import list_transactions
 from .registry import op
@@ -36,6 +36,23 @@ def _total(book, amounts, now):
             return None  # the engine answers zero when it has no price
         total += converted
     return total
+
+
+def _credit(book, side):
+    """Payments and credit notes not used yet, as (engine number, commodity). What is owed on
+    documents, less this, is the balance of the receivable or payable accounts."""
+    found = []
+    for account in owner_accounts(book, side):
+        for lot in lots_of(account):
+            owner, document = nb.lot_owner(lot), lot_document(lot)
+            if owner is None or owner[0] != side.owner_type or (
+                    document is not None and not c.gncInvoiceGetIsCreditNote(document)):
+                continue
+            left = -side.sign * lot_balance(lot)
+            if left:
+                found.append((GncNumeric(left.numerator, left.denominator),
+                              account.GetCommodity()))
+    return found
 
 
 def _text(value, book):
@@ -88,8 +105,10 @@ def get(book):
                                     if a.GetType() in CASH], now), book),
         "receivables": owed_text(CUSTOMER, False),
         "receivables_overdue": owed_text(CUSTOMER, True),
+        "customer_credit": _text(_total(book, _credit(book, CUSTOMER), now), book),
         "payables": owed_text(VENDOR, False),
         "payables_overdue": owed_text(VENDOR, True),
+        "vendor_credit": _text(_total(book, _credit(book, VENDOR), now), book),
         "month": _period(book, accounts, today.replace(day=1), today, now),
         "fiscal_year": _period(book, accounts, year, today, now),
         "recent": list_transactions(book, limit=RECENT)["items"],

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import gnucash
 from gnucash import gnucash_core_c as c
 
-from . import native, native_business as nb
+from . import native, native_business as nb, ops_owners, ops_setup
 from .book import commodity_name
 from .business import (CUSTOMER, VENDOR, day_of, document_direction,
                        document_label, document_owner, document_side, find_all, find_owner,
@@ -28,6 +28,7 @@ from .values import (UNSET, check_version, content_version, parse_bool, parse_da
 
 STATUSES = ("draft", "open", "partly_paid", "paid", "overdue", "credit")
 MAX_LINES = 500
+PRINTED_NOTE = "gncweb-printed-note"  # the slot for text the customer sees
 _DISCOUNT_TYPES = {"percent": c.GNC_AMT_TYPE_PERCENT, "amount": c.GNC_AMT_TYPE_VALUE}
 _DISCOUNT_HOW = {"before_tax": c.GNC_DISC_PRETAX, "same_time": c.GNC_DISC_SAMETIME,
                  "after_tax": c.GNC_DISC_POSTTAX}
@@ -119,6 +120,7 @@ def serialize(book, document, side):
         "terms_id": nb.guid(terms),
         "terms_name": (c.gncBillTermGetName(terms) or "") if terms is not None else "",
         "notes": c.gncInvoiceGetNotes(document) or "",
+        "printed_note": nb.get_slot(document, PRINTED_NOTE),
         "lines": [_serialize_line(book, document, side, e, fraction) for e in _entries(document)],
         "subtotal": money(nb.exact(c.gncInvoiceGetTotalSubtotal(document)), fraction),
         "tax": money(nb.exact(c.gncInvoiceGetTotalTax(document)), fraction),
@@ -350,6 +352,9 @@ def _read_header(book, side, own_id, given):
 
 def _apply_header(document, values):
     for field, value in values.items():
+        if field == "printed_note":
+            nb.set_slot(document, PRINTED_NOTE, value)
+            continue
         if field == "date_opened":
             value = nb.day_time(value)
         name = {"number": "ID", "date_opened": "DateOpened", "terms_id": "Terms",
@@ -357,15 +362,18 @@ def _apply_header(document, values):
         getattr(c, f"gncInvoiceSet{name}")(document, value)
 
 
-def _create(book, side, owner_id, date_opened, number, terms_id, reference, notes, credit_note,
-            lines, request_id):
+def _create(book, side, owner_id, date_opened, number, terms_id, reference, notes, printed_note,
+            credit_note, lines, request_id):
     guid = book.request_guid(f"{side.document}s.create", request_id)
     if guid and (existing := seek(book, guid, c.gncInvoiceLookup)) is not None:
         return serialize(book, existing, side)
     owner = find_owner(book, side, owner_id, "owner_id")
     parse_bool(credit_note, "credit_note")
+    if printed_note is UNSET:
+        printed_note = (ops_setup.default_printed_note(book)
+                        if side.is_customer and not credit_note else "")
     given = {"date_opened": date_opened or datetime.date.today().isoformat(),
-             "reference": reference, "notes": notes,
+             "reference": reference, "notes": notes, "printed_note": printed_note,
              "terms_id": nb.guid(original_terms(side.get(owner, "Terms")))
              if terms_id is UNSET else terms_id}
     if number is not None:
@@ -426,8 +434,10 @@ def _duplicate(book, side, id, credit_note, date_opened, request_id):
              for line in source["lines"]]
     credit = source["credit_note"] if credit_note is None else credit_note
     reference = source["number"] if credit and not source["credit_note"] else source["reference"]
+    # How to pay an invoice does not belong on its credit note.
+    printed = source["printed_note"] if credit == source["credit_note"] else ""
     return _create(book, side, source["owner_id"], day, None, source["terms_id"], reference,
-                   source["notes"], credit, lines, request_id)
+                   source["notes"], printed, credit, lines, request_id)
 
 
 # Posting
@@ -581,17 +591,32 @@ def _register(side):
     def get(book, *, id):
         return serialize(book, find_document(book, side, id), side)
 
+    @op(f"{group}.print_data", write=False)
+    def print_data(book, *, id):
+        """Everything on the printed page, read at one moment."""
+        document = find_document(book, side, id)
+        shown = serialize(book, document, side)
+        owner = find_owner(book, side, shown["owner_id"])
+        terms = c.gncInvoiceGetTerms(document)
+        for tax in shown["taxes"]:  # the full name would show how the accounts are arranged
+            account = book.find_account(tax["account_id"])
+            tax["account_name"] = account.GetName() if account else ""
+        return {"document": shown, "owner": ops_owners.serialize(book, side, owner),
+                "company": ops_setup.settings(book)["company"],
+                "terms": (c.gncBillTermGetDescription(terms) or c.gncBillTermGetName(terms) or "")
+                if terms is not None else ""}
+
     @op(f"{group}.create", write=True)
     def create(book, *, owner_id, lines=(), date_opened=None, number=None, terms_id=UNSET,
-               reference="", notes="", credit_note=False, request_id=None):
+               reference="", notes="", printed_note=UNSET, credit_note=False, request_id=None):
         return _create(book, side, owner_id, date_opened, number, terms_id, reference, notes,
-                       credit_note, list(lines) if lines == () else lines, request_id)
+                       printed_note, credit_note, list(lines) if lines == () else lines, request_id)
 
     @op(f"{group}.update", write=True)
     def update(book, *, id, version, date_opened=UNSET, number=UNSET, terms_id=UNSET,
-               reference=UNSET, notes=UNSET, lines=UNSET):
+               reference=UNSET, notes=UNSET, printed_note=UNSET, lines=UNSET):
         given = {"date_opened": date_opened, "number": number, "terms_id": terms_id,
-                 "reference": reference, "notes": notes}
+                 "reference": reference, "notes": notes, "printed_note": printed_note}
         return _update(book, side, id, version, given, lines)
 
     @op(f"{group}.delete", write=True)
