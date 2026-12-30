@@ -19,6 +19,7 @@
 #include <qofbook.h>
 #include <qofinstance-p.h>
 #include <qofobject.h>
+#include <qofsession.h>
 
 namespace
 {
@@ -26,6 +27,14 @@ class Guard final : public GncSqlConnection
 {
 public:
     Guard (QofBackend* backend, GncSqlConnection* real) : m_backend{backend}, real{real} {}
+    ~Guard () override
+    {
+        if (!real) return;  // the usual end, see leave()
+        // The engine closes the book, after a failed load for instance. Nothing is kept, and
+        // the lock on the book can be cleared only outside the transaction.
+        while (real->rollback_transaction ());
+        delete real;
+    }
 
     GncSqlResultPtr execute_select_statement (const GncSqlStatementPtr& stmt) noexcept override
     {
@@ -36,7 +45,8 @@ public:
     int execute_nonselect_statement (const GncSqlStatementPtr& stmt) noexcept override
     {
         if (!check (!m_failed)) return -1;
-        changed = m_wrote = true;
+        ++writes;
+        m_wrote = true;
         auto rows = real->execute_nonselect_statement (stmt);
         check (rows >= 0 && real->dberror () == 0);
         return m_failed ? -1 : rows;
@@ -86,6 +96,7 @@ public:
 
     /* Part of the operation is gone, so the rest must go too. */
     void fail () noexcept { check (false); }
+    bool failed () const noexcept { return m_failed; }
 
 private:
     /* Always tell the engine too: some of its callers ignore the returned value. */
@@ -98,7 +109,7 @@ private:
     }
     bool ddl (bool ok) const noexcept
     {
-        changed = true;
+        ++writes;
         return check (ok && real->dberror () == 0);
     }
 
@@ -108,7 +119,7 @@ private:
 
 public:
     GncSqlConnection* real;
-    mutable bool changed = false;  // something was written, or an attempt was made
+    mutable int writes = 0;        // tried, not only done
     int depth = 0;                 // web operations open, not the engine's own nesting
 };
 
@@ -148,6 +159,7 @@ void leave (GncSqlBackend* backend, Guard* conn)
 {
     if (--conn->depth) return;
     backend->*Reach::member = conn->real;
+    conn->real = nullptr;
     delete conn;
 }
 }
@@ -164,6 +176,19 @@ bool gncweb_begin (QofBook* book)
     auto ok = conn->depth++ ? conn->begin_transaction () : begin_writing (conn->real);
     if (!ok) leave (backend, conn);
     return ok;
+}
+
+/* For a session that has begun and not yet loaded its book: put the load in a transaction too.
+ * The engine writes while it loads. It adds what an older file lacks, and "repairs" what it
+ * finds wrong, which after a failed read is only what it did not get. */
+bool gncweb_begin_loading (QofSession* session)
+{
+    auto backend = dynamic_cast<GncSqlBackend*> (qof_session_get_backend (session));
+    if (!backend || !(backend->*Reach::member)) return false;
+    auto conn = new Guard (backend, backend->*Reach::member);
+    backend->*Reach::member = conn;
+    conn->depth = 1;
+    return conn->begin_transaction ();
 }
 
 /* After false, call gncweb_rollback. */
@@ -190,11 +215,12 @@ bool gncweb_rollback (QofBook* book)
     return ok;
 }
 
-/* Has the open operation written anything? */
-bool gncweb_changed (QofBook* book)
+/* How many times the open operation has written, or tried to. -1 if anything failed: the
+ * engine does not pass on every error that it meets while loading. */
+int gncweb_writes (QofBook* book)
 {
     auto conn = guard (sql_backend (book));
-    return conn && conn->changed;
+    return !conn ? 0 : conn->failed () ? -1 : conn->writes;
 }
 
 /* The type of some object still open for editing, or changed but not saved, or null. The

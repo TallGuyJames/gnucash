@@ -35,9 +35,10 @@ _fix_budget_signs = _declare("gnc_maybe_scrub_all_budget_signs", ctypes.c_int, _
 _sort_dirty = _declare("gnc_account_set_sort_dirty", None, _ptr)
 _sort_splits = _declare("xaccAccountSortSplits", None, _ptr, ctypes.c_int)
 _recompute = _declare("xaccAccountRecomputeBalance", None, _ptr)
-_begin, _commit, _rollback, _changed = (
+_begin, _commit, _rollback, _begin_loading = (
     _declare(name, ctypes.c_bool, _ptr, library=_extra)
-    for name in ("gncweb_begin", "gncweb_commit", "gncweb_rollback", "gncweb_changed"))
+    for name in ("gncweb_begin", "gncweb_commit", "gncweb_rollback", "gncweb_begin_loading"))
+_writes = _declare("gncweb_writes", ctypes.c_int, _ptr, library=_extra)
 _loaded = _declare("gncweb_loaded", ctypes.c_bool, _ptr, library=_extra)
 _unsaved = _declare("gncweb_unsaved", ctypes.c_char_p, _ptr, library=_extra)
 
@@ -67,9 +68,14 @@ def rollback(qof_book):
     return _rollback(pointer(qof_book))
 
 
-def changed(qof_book):
-    """Has the open operation written anything to the database?"""
-    return _changed(pointer(qof_book))
+def begin_loading(session):
+    """Undo with `rollback`, keep with `commit`, or just end the session: nothing is kept then."""
+    return _begin_loading(pointer(session))
+
+
+def writes(qof_book):
+    """How many times the open transaction has written, or tried to. -1 if anything failed."""
+    return _writes(pointer(qof_book))
 
 
 def stop_when_out_of_memory():

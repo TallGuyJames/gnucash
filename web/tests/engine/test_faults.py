@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 
+import gnucash
 import pytest
 from gnucash import gnucash_business as business
 
@@ -349,3 +350,54 @@ def test_counting_a_file_agrees_with_the_engine(sample):
         said = call("book.counts")
     with contextlib.closing(sqlite3.connect(sample)) as connection:
         assert count_file(connection) == said == {"accounts": 64, "transactions": 3}
+
+
+def content(path):
+    """Everything in the book, but not the engine's lock."""
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        return {name: sorted(map(repr, connection.execute(f"SELECT * FROM {name}")))
+                for name, in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'gnclock'")}
+
+
+def test_opening_never_changes_a_book_that_it_cannot_read(tmp_path):
+    """The engine "repairs" while it loads. After a failed read it repaired what it had not got:
+    it made new accounts, moved splits to them and dropped the book's settings."""
+    path = tmp_path / "shop.gnucash"
+    with Book.create(path) as book:
+        call = Direct(book)
+        accounts = {name: call("accounts.create", name=name, type=kind)["id"] for name, kind in
+                    {"Bank": "BANK", "Receivable": "RECEIVABLE", "Sales": "INCOME"}.items()}
+        customer = call("customers.create", name="Synthetic")["id"]
+        invoice = call("invoices.create", owner_id=customer, date_opened="2026-01-05",
+                       lines=[{"account_id": accounts["Sales"], "price": "100"}])
+        call("invoices.post", id=invoice["id"], version=invoice["version"], date="2026-01-05")
+        call("payments.create", owner_id=customer, date="2026-01-06", amount="100",
+             account_id=accounts["Bank"], documents=[{"id": invoice["id"]}])
+    before, whole = content(path), path.read_bytes()
+    size = int.from_bytes(whole[16:18], "big")
+    refused = 0
+    for start in range(size, len(whole), size):
+        path.write_bytes(whole[:start] + b"\xff" * 100 + whole[start + 100:])
+        try:
+            Book.open(path).close()
+        except (EngineFault, gnucash.GnuCashBackendException, sqlite3.DatabaseError):
+            refused += 1
+        with open(path, "r+b") as file:  # make the page good again
+            file.seek(start)
+            file.write(whole[start:start + 100])
+        assert content(path) == before, start // size + 1
+    assert refused > 10
+
+
+def test_opening_changes_a_book_only_when_it_must(sample, monkeypatch):
+    seen, writes = [], native.writes
+    monkeypatch.setattr(native, "writes", lambda book: seen.append(writes(book)) or seen[-1])
+    sql(sample, "DROP TABLE budgets; DELETE FROM versions WHERE table_name = 'budgets'")
+    Book.open(sample).close()
+    needed, again = seen
+    assert needed == again > 0 and "budgets" in content(sample)
+    seen.clear()
+    before = content(sample)
+    Book.open(sample).close()
+    assert seen == [0] and content(sample) == before

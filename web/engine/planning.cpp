@@ -22,6 +22,9 @@
 #include <libguile.h>
 #include <qofinstance-p.h>
 
+/* Reports load this library too, for sql_transaction.cpp, in a process without Python. */
+#pragma weak _Py_NoneStruct
+
 namespace
 {
 /* The instance model looks up the book through the engine's "current session". */
