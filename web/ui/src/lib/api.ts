@@ -1,0 +1,89 @@
+import { useRef } from 'react'
+
+const BASE = '/api/v1'
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly field: string | null = null,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+  }
+
+  /** The write may or may not have landed: the answer never arrived. */
+  get unconfirmed() {
+    return this.code === 'network' || (this.status >= 502 && this.status <= 504)
+  }
+}
+
+export const isStale = (error: unknown): boolean => error instanceof ApiError && error.code === 'stale'
+
+export const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : 'Something went wrong. Try again.'
+
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+type Params = Record<string, string | boolean | null | undefined>
+
+export async function api<T>(method: Method, path: string, options: { params?: Params; body?: unknown } = {}): Promise<T> {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(options.params ?? {})) {
+    if (value !== null && value !== undefined && value !== '') query.set(key, `${value}`)
+  }
+  const search = query.size ? `?${query}` : ''
+
+  let response: Response
+  try {
+    response = await fetch(`${BASE}${path}${search}`, {
+      method,
+      headers: options.body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      credentials: 'same-origin',
+      // A redirect here is always the sign-in page, which a fetch cannot follow.
+      redirect: 'manual',
+    })
+  } catch {
+    throw new ApiError(0, 'network', 'Could not reach the server. Check your connection and try again.')
+  }
+
+  if (response.type === 'opaqueredirect' || response.status === 401) {
+    throw new ApiError(
+      401,
+      'signed_out',
+      'You have been signed out. Open this site in another tab to sign in, then come back and try again.',
+    )
+  }
+  if (response.status === 204) return undefined as T
+
+  const data: unknown = await response.json().catch(() => null)
+  if (response.ok && data !== null) return data as T
+
+  const error = (data as { error?: { code?: string; message?: string; field?: string | null } } | null)?.error
+  throw new ApiError(
+    response.status,
+    error?.code ?? 'unexpected',
+    error?.message ?? 'The server sent an answer this page could not read. Try again.',
+    error?.field ?? null,
+  )
+}
+
+/**
+ * One id per distinct payload. Sending the same thing again after a lost answer reuses
+ * the id, so the server returns the first result and nothing is entered twice.
+ */
+export function useRequestId() {
+  const last = useRef<{ key: string; id: string } | null>(null)
+  return {
+    idFor(payload: unknown): string {
+      const key = JSON.stringify(payload)
+      if (last.current?.key !== key) last.current = { key, id: crypto.randomUUID() }
+      return last.current.id
+    },
+    /** Call after success, so that entering the same thing again on purpose works. */
+    done() {
+      last.current = null
+    },
+  }
+}
