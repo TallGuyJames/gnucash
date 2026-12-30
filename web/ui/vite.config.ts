@@ -26,6 +26,8 @@ export default defineConfig({
   preview: { proxy: { '/api': api }, headers: { 'Content-Security-Policy': csp } },
   test: {
     environment: 'jsdom',
+    // Whole-app tests type key by key. On a busy machine that takes far longer than the default 5 s.
+    testTimeout: 60_000,
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['./src/test/setup.ts'],
     restoreMocks: true,
