@@ -156,6 +156,14 @@ def test_snapshot_includes_the_write_ahead_log(tmp_path):
     assert sqlite3.connect(tmp_path / "copy").execute("SELECT x FROM t").fetchall() == [(1,)]
 
 
+def test_forms_start_at_the_fiscal_year(call):  # noqa: F811
+    version = call("GET", "/settings")["version"]
+    call("PATCH", "/settings", {"version": version, "fiscal_year_start": "04-06"})
+    reports = {item["id"]: item for item in call("GET", "/reports")["items"]}
+    start = next(o for o in reports["income_statement"]["options"] if o["id"] == "start")
+    assert start["default"].endswith("-04-06")
+
+
 @needs_reports
 def test_real_report_of_a_live_book(call, accounts, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))  # Others may be running reports in /tmp.
@@ -196,6 +204,23 @@ def test_no_report_of_a_damaged_book(call, accounts, real, index):  # noqa: F811
     assert call.client.get("/api/v1/accounts", headers=headers("admin")).status_code >= 500  # A new one refuses it.
     assert call.app.state.worker.process is None
     refused()
+
+
+@needs_reports
+def test_portfolio_agrees_with_the_investments_screen(call, accounts):  # noqa: F811
+    call("POST", "/securities", {"symbol": "ACME", "exchange": "NYSE", "name": "Acme"}, expect=201)
+    shares = call("POST", "/accounts", {"name": "Shares", "type": "STOCK", "currency": "NYSE::ACME"}, expect=201)["id"]
+    gains = call("POST", "/accounts", {"name": "Gains", "type": "INCOME", "currency": "USD"}, expect=201)["id"]
+    trade = {"account_id": shares, "cash_account_id": accounts[0]}
+    call("POST", "/investments/buy", {**trade, "date": "2026-01-05", "shares": "10", "price": "50"}, expect=201)
+    call("POST", "/investments/buy", {**trade, "date": "2026-01-06", "shares": "10", "price": "60"}, expect=201)
+    sale = {**trade, "date": "2026-01-07", "shares": "5", "price": "70", "gain_account_id": gains}
+    assert call("POST", "/investments/sell", sale, expect=201)["realised_gain"] == "100.00"
+    held, = call("GET", "/investments/holdings")["items"]
+    assert held["cost"] == "850.00"  # 5 x 50 and 10 x 60, not the average
+    made = call("POST", "/reports/investment_portfolio/run", {"options": {"date": "2026-01-31"}})
+    html = call.app.state.reports.page("admin@example.com", made["id"]).decode()
+    assert "$850.00" in html and "$100.00" in html
 
 
 def test_the_api_never_loads_the_engine():

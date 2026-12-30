@@ -125,7 +125,8 @@ export function DocumentEditor({ side, document, creditNote, printedNote = '', o
     {
       onSuccess: (saved, { post }) => {
         requestId.done()
-        toast(base ? 'Draft saved' : `${creditNote ? 'Credit note' : side.documentTitle} ${saved.number} saved as a draft`)
+        // When posting follows, its question says enough, and its button must stay free on a phone.
+        if (!post) toast(base ? 'Draft saved' : `${creditNote ? 'Credit note' : side.documentTitle} ${saved.number} saved as a draft`)
         setProblems({ fields: {}, lines: {} })
         if (base) {
           const next = draftFrom(saved, owner)
