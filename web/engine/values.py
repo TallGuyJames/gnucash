@@ -11,7 +11,7 @@ from .errors import OpError, invalid
 _DECIMAL = re.compile(r"([+-]?)([0-9]{1,18})(?:\.([0-9]{1,18}))?")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
-_MAX = 10 ** 17  # leaves room to add up many amounts inside the engine's 64 bits
+MAX_UNITS = 10 ** 17  # leaves room to add up many amounts inside the engine's 64 bits
 
 
 class _Unset:
@@ -41,7 +41,7 @@ def parse_amount(text, fraction, field=None):
     scaled, rest = divmod(number * fraction, denom)
     if rest:
         raise invalid(f"Use steps of {format_ratio(1, fraction)} or larger.", field)
-    if abs(scaled) >= _MAX:
+    if abs(scaled) >= MAX_UNITS:
         raise invalid("That amount is too large.", field)
     return GncNumeric(scaled, fraction)
 
@@ -49,7 +49,7 @@ def parse_amount(text, fraction, field=None):
 def parse_decimal(text, field=None):
     """Exact GncNumeric with whatever precision was typed (prices, search limits)."""
     number, denom = _split_decimal(text, field)
-    if abs(number) >= _MAX:
+    if abs(number) >= MAX_UNITS:
         raise invalid("That number is too large.", field)
     return GncNumeric(number, denom)
 

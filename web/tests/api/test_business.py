@@ -131,6 +131,15 @@ def test_owner_terms_and_tax_changes(shop):
     assert len(shop("GET", "/terms")["items"]) == len(shop("GET", "/tax_tables")["items"]) == 1
 
 
+def test_dashboard(shop):
+    made = shop("POST", "/invoices", draft(shop))
+    posted = shop("POST", f"/invoices/{made['id']}/post", {"version": made["version"], "date": "2026-01-06"})
+    found = shop("GET", "/dashboard", role="viewer")
+    assert (found["currency"], found["cash"], found["payables"]) == ("USD", "0.00", "0.00")
+    assert found["receivables"] == found["receivables_overdue"] == "97.41"
+    assert [t["id"] for t in found["recent"]] == [posted["transaction_id"]]
+
+
 def test_bad_requests(shop):
     for body in (draft(shop, total="5.00"), draft(shop, owner_id="x"), draft(shop, date_opened="2026-02-30"),
                  draft(shop, lines=[{"account_id": shop.id["Sales"], "price": 5}]), {}):  # fmt: skip
@@ -146,7 +155,7 @@ def test_roles(shop):
     made = shop("POST", "/invoices", draft(shop))
     posted = shop("POST", f"/invoices/{made['id']}/post", {"version": made["version"], "date": "2026-01-05"})
     owner, id = shop.customer["id"], posted["id"]
-    for path in ("/customers", "/vendors", "/terms", "/tax_tables", "/invoices", "/bills", "/payments",
+    for path in ("/dashboard", "/customers", "/vendors", "/terms", "/tax_tables", "/invoices", "/bills", "/payments",
                  "/customers/aging", "/vendors/aging", f"/customers/{owner}", f"/customers/{owner}/open_items",
                  f"/customers/{owner}/activity", f"/invoices/{id}"):  # fmt: skip
         shop("GET", path, role="viewer")

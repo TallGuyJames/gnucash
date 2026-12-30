@@ -9,7 +9,7 @@ The only code that imports `gnucash`. It runs inside the worker process.
 
 `web/deploy/install_engine.sh SOURCE BUILD` (as root) installs the engine, including the
 settings schemas the headless build leaves out and `libgncweb.so`, built from
-`sql_transaction.cpp`. `/opt/gnucash` can be copied to another
+`sql_transaction.cpp`. Run it again after `sql_transaction.cpp` changes. `/opt/gnucash` can be copied to another
 machine with the same Debian release and run-time packages.
 
 ## Starting the worker
@@ -42,8 +42,12 @@ Put them in `ops_<domain>.py`. The worker imports every such module.
   changing anything. Any other exception in a write restarts the worker.
 - Each write operation is one database transaction: a crash or failure anywhere inside it,
   even across many engine commits, leaves the file as it was. The engine alone does not give
-  this. It saves a transaction and each split separately, and drops some save errors, which
-  `Book.atomic` also catches. Outside an operation, use `with book.atomic():` yourself.
+  this. It saves a transaction and each split separately, and drops some save errors. After
+  the first failure of any kind, the rest of the operation is refused and undone (see
+  `sql_transaction.cpp`). Outside an operation, use `with book.atomic():` yourself.
+- An `OpError` raised after something was saved counts as a fault: the file is undone but
+  memory is not, so the worker answers `engine` and exits. The same goes for an inner
+  `book.atomic()` that failed, even if the operation catches the error.
 - Money: `parse_amount(text, fraction, field)` and `format_amount(numeric, fraction)`.
 - Versions: `content_version(dict)` over the object's own fields, `check_version(given, now)`.
 - Safe repeats: `guid = book.request_guid(op, request_id)`; if an object with that GUID exists,
@@ -104,6 +108,7 @@ Customers and vendors take the same operations, and so do invoices and bills:
 | `invoices.post` W | `id, version, date, due_date?, account_id?, memo?, apply_credit?` | Document |
 | `invoices.apply_credit` W | `id, credit_ids?` | Document |
 | `invoices.unpost` W | `id, version, confirm_reconciled?` | Document |
+| `dashboard.get` | | see below |
 | `payments.list` | `owner_id?, date_from?, date_to?, limit?, cursor?` | list of Payment |
 | `payments.get` | `id` | Payment |
 | `payments.create` W | `owner_id, date, amount, account_id, documents?: [{id, amount?}], posted_account_id?, refund?, transfer_amount?, memo?, number?, request_id?` | Payment |
@@ -166,6 +171,12 @@ fraction such as `1/3` instead of being rounded.
 - **Payments.** What the documents do not use stays as credit (`unused`). `apply_credit` uses it.
   `refund` gives credit back. Undo with `payments.delete`, or `payments.unapply` to keep the
   money as credit. Using a credit note makes a Payment of kind `credit` that moves no money.
+- **Dashboard.** `{currency, cash, receivables, receivables_overdue, payables, payables_overdue,
+  month, fiscal_year, recent}`. What is owed is positive, on open invoices or bills; unused
+  credit is not taken off, so it can differ from the account's balance. `month` and
+  `fiscal_year` are `{date_from, date_to, income, expense, net}` up to today. `cash` is the
+  balance of BANK and CASH accounts. A figure is null if part of it has no price in the
+  book's currency. `recent` is up to 15 of Transaction.
 - **Numbers** come from the book's own counters and skip any number already in use.
 - **Aging** comes from the engine's lots, as they stood on `date`. `unlinked` is any amount in
   receivable or payable accounts that belongs to nobody. It should be zero.

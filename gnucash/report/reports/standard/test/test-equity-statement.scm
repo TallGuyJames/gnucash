@@ -109,4 +109,19 @@
 
       (test-equal "capital end"
         '("Capital, 2005-01-01" "$3,115.00")
-        (sxml->table-row-col sxml 1 8 #f)))))
+        (sxml->table-row-col sxml 1 8 #f)))
+
+    (set-option options "Entries"
+                "Leave closing entries out of investments and withdrawals" #t)
+    (let ((sxml (options->sxml options "without closing entries")))
+      (test-equal "investments without closing entries"
+        '("Investments for Period" "$2,500.00")
+        (sxml->table-row-col sxml 1 4 #f))
+
+      (test-equal "withdrawals without closing entries"
+        '("Withdrawals for Period" "$33.00")
+        (sxml->table-row-col sxml 1 5 #f))
+
+      (test-equal "inc/dec in capital without closing entries"
+        '("Increase in capital" "$3,086.00")
+        (sxml->table-row-col sxml 1 7 #f)))))

@@ -16,7 +16,7 @@ import gnucash
 from gnucash import GnuCashBackendException, SessionOpenMode, gnucash_core_c as c
 
 from . import native
-from .errors import BookLocked, EngineFault, invalid, not_found
+from .errors import BookLocked, EngineFault, OpError, invalid, not_found
 
 c.gnc_set_account_separator(":")  # the desktop program's default; the library's is "."
 _GUID = re.compile(r"[0-9a-f]{32}")
@@ -144,6 +144,7 @@ class Book:
                         raise BookLocked("The book is open in another program.")
                     mode = SessionOpenMode.SESSION_BREAK_LOCK
                 _let_readers_in(self.path)
+            native.disable_transaction_log()  # or loading writes a .log file beside the book
             scheme = "sqlite3" if self.sqlite else "xml"
             self.session = gnucash.Session(f"{scheme}://{self.path}", mode)
         except BaseException as error:
@@ -155,7 +156,7 @@ class Book:
             raise
         if self._guard:
             self._guard.record()
-        native.disable_transaction_log()  # loading turns it back on
+        native.disable_transaction_log()  # loading turned it back on
 
     @classmethod
     def open(cls, path, readonly=False):
@@ -224,8 +225,11 @@ class Book:
         try:
             yield
             self.check()
-        except BaseException:
-            native.rollback(self.qof)
+        except BaseException as error:
+            changed = native.changed(self.qof)
+            undone = native.rollback(self.qof)
+            if isinstance(error, OpError) and (changed or not undone):
+                raise EngineFault("An operation was refused after it had begun to save") from error
             raise
         if not native.commit(self.qof):
             native.rollback(self.qof)
