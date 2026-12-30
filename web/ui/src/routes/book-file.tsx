@@ -57,7 +57,8 @@ function Import() {
   const [file, setFile] = useState<File | null>(null)
   const [asking, setAsking] = useState(false)
   const run = useMutation({
-    mutationFn: (chosen: File) => api<{ accounts: number; transactions: number }>('POST', '/book/import', { body: chosen }),
+    mutationFn: ({ chosen, loseDates }: { chosen: File; loseDates: boolean }) =>
+      api<{ accounts: number; transactions: number }>('POST', '/book/import', { body: chosen, params: loseDates ? { confirm_lost_dates: true } : {} }),
     // Everything is different now, the currency included.
     onSuccess: () => client.invalidateQueries(),
     onSettled: () => setAsking(false),
@@ -97,7 +98,17 @@ function Import() {
               onChange={(e) => (run.reset(), setFile(e.target.files?.[0] ?? null))}
             />
           </Field>
-          {run.error && (
+          {losesDates(run.error) ? (
+            <Notice
+              actions={
+                <Button size="sm" onClick={() => file && run.mutate({ chosen: file, loseDates: true })}>
+                  Import without these dates
+                </Button>
+              }
+            >
+              {messageOf(run.error)}
+            </Notice>
+          ) : run.error && (
             <Notice tone="danger" actions={unsure(run.error) && <Button size="sm" onClick={() => void client.invalidateQueries()}>Check the book</Button>}>
               {unsure(run.error) && !run.error.explained ? 'The answer did not arrive, so the book may or may not be imported. Check before you try again.' : messageOf(run.error)}
             </Notice>
@@ -115,10 +126,12 @@ function Import() {
         description={`${file?.name ?? ''} becomes this book for everyone who uses it. Anyone working here now is interrupted for a moment.`}
         confirmLabel="Import the book"
         busy={run.isPending}
-        onConfirm={() => file && !run.isPending && run.mutate(file)}
+        onConfirm={() => file && !run.isPending && run.mutate({ chosen: file, loseDates: false })}
       />
     </Sheet>
   )
 }
 
+/** The file has postponed dates that cannot be kept. Nothing was imported yet. */
+const losesDates = (error: unknown): boolean => error instanceof ApiError && error.field === 'confirm_lost_dates'
 const unsure = (error: unknown): error is ApiError => error instanceof ApiError && error.unconfirmed
