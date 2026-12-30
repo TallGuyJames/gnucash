@@ -57,9 +57,9 @@ Put them in `ops_<domain>.py`. The worker imports every such module.
   If the object was deleted since, `request_guid` raises `conflict` on `request_id`. For that,
   the book remembers the last 5000 ids given to operations named `*.delete`, so give every
   operation that deletes something such a name and an `id` argument.
-- Closed periods: before entering anything on a date, call `ops_transactions.check_open(book,
-  date, field)`, and before changing a transaction,
-  `check_not_closed(book, transaction)`. The engine's own `IsReadonlyByPostedDate` does not
+- Closed periods (`closing.py`): before entering anything on a date, call `check_open(book,
+  date, field)`, and before changing a transaction, `check_not_closed(book, transaction)`.
+  Moving a split to another lot changes the aging of its own date too: see `any_closed`. The engine's own `IsReadonlyByPostedDate` does not
   know about `closed_through`.
 - `native.py` calls engine functions the bindings do not export, without changing upstream.
 
@@ -300,6 +300,12 @@ if it fails. Run it as the user the service runs as.
   which nothing can be entered or changed, or `None`. GnuCash can only close everything older
   than a number of days, a limit that moves every day, so desktop GnuCash does not enforce
   this date. If that limit is set too, the later of the two counts. The reconcile operations still work.
+  An unused payment from a closed period cannot be used or refunded until the period is open
+  again: that would change its aging. An unused credit note can, unless part of it was used
+  before. Accounts can still move to another parent, which changes subtotals of old reports
+  but no entry or total. A price dated after the period can still change the value of
+  shares or foreign money in old reports, because GnuCash takes the closest price, and the
+  morning after counts as closer than the same day. No entry or account balance changes.
   There is no year-end closing entry: the code for it is part of the desktop dialog. Reports
   work without one. Fields left out of `company` are kept.
 

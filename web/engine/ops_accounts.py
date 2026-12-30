@@ -3,6 +3,7 @@ from gnucash import gnucash_core_c as c
 
 from . import native
 from .book import commodity_name
+from .closing import any_closed, closed_through
 from .errors import conflict, invalid
 from .registry import op
 from .values import (UNSET, check_version, content_version, format_amount, parse_bool,
@@ -14,6 +15,9 @@ TYPES = {c.xaccAccountTypeEnumAsString(number): number for number in (
     c.ACCT_TYPE_EXPENSE, c.ACCT_TYPE_EQUITY, c.ACCT_TYPE_RECEIVABLE, c.ACCT_TYPE_PAYABLE,
     c.ACCT_TYPE_TRADING)}
 SECURITIES = {c.ACCT_TYPE_STOCK, c.ACCT_TYPE_MUTUAL}
+# Types that reports show in the same place.
+ALIKE = ({c.ACCT_TYPE_BANK, c.ACCT_TYPE_CASH, c.ACCT_TYPE_ASSET},
+         {c.ACCT_TYPE_CREDIT, c.ACCT_TYPE_LIABILITY})
 BUSINESS = {c.ACCT_TYPE_RECEIVABLE, c.ACCT_TYPE_PAYABLE}
 
 
@@ -161,6 +165,10 @@ def update(book, *, id, version, name=UNSET, type=UNSET, parent_id=UNSET, curren
         if in_use and (new_type in special or account.GetType() in special):
             raise conflict("The type cannot change because the account has transactions.",
                            "type")
+        if (not any({new_type, account.GetType()} <= kinds for kinds in ALIKE)
+                and any_closed(book, account.GetSplitList())):
+            raise conflict("The type cannot change because the account has transactions in the "
+                           f"closed period, through {closed_through(book)}.", "type")
     if recurrencied and in_use:
         raise conflict("The currency cannot change because the account has transactions.",
                        "currency")

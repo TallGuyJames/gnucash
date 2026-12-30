@@ -9,11 +9,12 @@ from gnucash import GncNumeric, Split, gnucash_core_c as c
 
 from . import planning
 from .book import commodity_name
+from .closing import check_open
 from .errors import EngineFault, conflict, invalid
 from .ops_accounts import SECURITIES, account_id as id_of
 from .ops_prices import _latest, _show_price, add_price
-from .ops_transactions import (check_open, create as create_transaction,
-                               serialize as show_transaction, sort_accounts)
+from .ops_transactions import (create as create_transaction, serialize as show_transaction,
+                               sort_accounts)
 from .registry import op
 from .values import format_amount, parse_amount, parse_date, parse_decimal, parse_text
 

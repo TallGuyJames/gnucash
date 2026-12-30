@@ -3,9 +3,9 @@ import datetime
 
 from . import native, planning
 from .book import commodity_name
+from .closing import check_open, closed_through
 from .errors import EngineFault, OpError, conflict, invalid, not_found
-from .ops_transactions import (_pick_currency, _read_lines, check_open, closed_through,
-                               serialize as show_transaction,
+from .ops_transactions import (_pick_currency, _read_lines, serialize as show_transaction,
                                sort_accounts)
 from .registry import op
 from .values import (UNSET, check_version, content_version, format_amount, parse_bool,
