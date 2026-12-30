@@ -17,6 +17,9 @@ export default {
       '2xl': ['1.75rem', '2.125rem'],
     },
     extend: {
+      // From here up there is room for the side bar and a full register. Below it, rows are stacked.
+      // Keep in step with useIsPhone.
+      screens: { md: '1120px' },
       colors: {
         page: c('page'),
         sheet: c('sheet'),

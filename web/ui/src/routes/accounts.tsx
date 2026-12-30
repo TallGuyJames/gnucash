@@ -66,7 +66,7 @@ function Accounts() {
         <Link
           to="/accounts/$accountId"
           params={{ accountId: a.id }}
-          className={cn('underline-offset-2 hover:underline', (depth === 0 || hasChildren) && 'font-semibold', a.hidden && 'text-ink-soft')}
+          className={cn('underline-offset-2 hover:underline pointer-coarse:-my-2 pointer-coarse:inline-block pointer-coarse:py-2', (depth === 0 || hasChildren) && 'font-semibold', a.hidden && 'text-ink-soft')}
         >
           {a.name}
         </Link>
@@ -140,7 +140,7 @@ function Accounts() {
                 columns={[
                   { key: 'name', header: 'Account', cell: name, className: 'w-[38%]' },
                   { key: 'code', header: 'Code', cell: (r) => <span className="figures">{r.account.code}</span> },
-                  { key: 'type', header: 'Type', cell: (r) => typeInfo(r.account.type).label },
+                  { key: 'type', header: 'Type', className: 'whitespace-nowrap', cell: (r) => typeInfo(r.account.type).label },
                   {
                     key: 'description',
                     header: 'Description',

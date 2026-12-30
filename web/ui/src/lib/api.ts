@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useSyncExternalStore } from 'react'
 
 const BASE = '/api/v1'
 
@@ -23,6 +23,20 @@ export const isStale = (error: unknown): boolean => error instanceof ApiError &&
 
 export const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : 'Something went wrong. Try again.'
+
+let signedOut = false
+const watchers = new Set<() => void>()
+function setSignedOut(value: boolean) {
+  if (value === signedOut) return
+  signedOut = value
+  watchers.forEach((run) => run())
+}
+const watch = (run: () => void) => {
+  watchers.add(run)
+  return () => void watchers.delete(run)
+}
+/** True from the first request that was sent to the sign-in page until one gets through again. */
+export const useSignedOut = () => useSyncExternalStore(watch, () => signedOut)
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 type Params = Record<string, string | boolean | null | undefined>
@@ -58,12 +72,10 @@ export async function api<T>(method: Method, path: string, options: { params?: P
   }
 
   if (response.type === 'opaqueredirect' || response.status === 401) {
-    throw new ApiError(
-      401,
-      'signed_out',
-      'You have been signed out. Open this site in another tab to sign in, then come back and try again.',
-    )
+    setSignedOut(true)
+    throw new ApiError(401, 'signed_out', 'You have been signed out. Sign in again in another tab, then come back and try again.')
   }
+  setSignedOut(false)
   if (response.status === 204) return undefined as T
 
   const data: unknown = await response.json().catch(() => null)

@@ -7,7 +7,7 @@ from gnucash import GncNumeric, gnucash_core_c as c
 from . import native
 from .book import commodity_name
 from .errors import OpError, conflict, invalid
-from .ops_accounts import BUSINESS, account_id
+from .ops_accounts import BUSINESS, SECURITIES, account_id
 from .registry import op
 from .values import (MAX_UNITS, UNSET, check_version, content_version, format_amount, parse_amount,
                      parse_bool, parse_date, parse_decimal, parse_limit, parse_text)
@@ -165,6 +165,12 @@ def _apply_line(book, transaction, line):
         split.SetReconcile(line.reconcile)
 
 
+def sort_accounts(transaction):
+    """The engine files a new split before it knows when the transaction was entered."""
+    for split in transaction.GetSplitList():
+        native.sort_splits(split.GetAccount())
+
+
 def _pick_currency(book, currency, splits):
     if currency is not None:
         return book.currency(currency)
@@ -202,6 +208,7 @@ def create(book, *, date, splits, description="", num="", notes="", currency=Non
     for line in lines:
         _apply_line(book, transaction, line)
     transaction.CommitEdit()
+    sort_accounts(transaction)
     return serialize(transaction)
 
 
@@ -234,6 +241,49 @@ def _confirm(confirm_reconciled, touched):
     if touched and not confirm_reconciled:
         raise conflict("This changes a reconciled split. Confirm to continue.",
                        "confirm_reconciled")
+
+
+def _check_shares(transaction, deleting=False):
+    """Refuse changes that would leave recorded gains wrong.
+
+    Sales are matched with the shares held at the time, and the engine does not match them
+    again after a change. It does remove the gain of a sale that is deleted.
+    """
+    for split in transaction.GetSplitList():
+        if split.GetAccount().GetType() not in SECURITIES:
+            continue
+        if c.xaccSplitGetGainsSourceSplit(split.instance):
+            raise conflict("This is the gain of a sale. Change or delete the sale instead.")
+        is_stock_split = c.xaccSplitIsStockSplit(split.instance)
+        amount, lot = split.GetAmount().num(), split.GetLot()
+        if not amount or not (lot or is_stock_split or split.GetAccount().HasStockSplit()):
+            continue
+        siblings = split.GetAccount().GetSplitList()
+        place = [split_id(s) for s in siblings].index(split_id(split))
+        later = [s for s in siblings[place + 1:]
+                 if s.GetParent().GetGUID().to_string()
+                 != transaction.GetGUID().to_string()]
+        if amount > 0 and not is_stock_split:
+            matched = lot and any(
+                c.xaccSplitGetAmount(s).num < 0
+                for s in c.gnc_lot_get_split_list(getattr(lot, "instance", lot)))
+            if matched or any(c.xaccSplitIsStockSplit(s.instance) for s in later):
+                raise conflict("Some of these shares were sold or split later. Delete the "
+                               "later sales and stock splits first.")
+        elif lot or is_stock_split:
+            if not deleting:
+                raise conflict("Delete this and enter it again to change its shares, "
+                               "amounts or date.")
+            if any(c.xaccSplitIsStockSplit(s.instance)
+                   or s.GetAmount().num() < 0 and s.GetLot() for s in later):
+                raise conflict("Delete the later sales and stock splits first.")
+
+
+def _changes_money(lines, removed):
+    return bool(removed) or any(
+        line.split is None or account_id(line.split.GetAccount()) != account_id(line.account)
+        or not line.split.GetValue().equal(line.value)
+        or not line.split.GetAmount().equal(line.amount) for line in lines)
 
 
 def _has_reconciled(transaction):
@@ -270,6 +320,9 @@ def update(book, *, id, version, date=UNSET, description=UNSET, num=UNSET, notes
                 touched = True
                 line.reconcile = "n"  # it no longer matches the statement
             touched = touched or line.reconcile != old.GetReconcile()
+    if _changes_money(lines, removed) or (
+            date is not UNSET and date != transaction.GetDate().date()):
+        _check_shares(transaction)
     _confirm(confirm_reconciled, touched)
 
     transaction.BeginEdit()
@@ -286,6 +339,7 @@ def update(book, *, id, version, date=UNSET, description=UNSET, num=UNSET, notes
     for line in lines:
         _apply_line(book, transaction, line)
     transaction.CommitEdit()
+    sort_accounts(transaction)
     return serialize(transaction)
 
 
@@ -294,6 +348,7 @@ def delete(book, *, id, version, confirm_reconciled=False):
     transaction = book.transaction(id)
     check_version(version, serialize(transaction)["version"])
     _check_editable(transaction)
+    _check_shares(transaction, deleting=True)
     _confirm(confirm_reconciled, _has_reconciled(transaction))
     transaction.Destroy()
     return {"id": id, "deleted": True}
@@ -304,9 +359,11 @@ def void(book, *, id, version, reason, confirm_reconciled=False):
     transaction = book.transaction(id)
     check_version(version, serialize(transaction)["version"])
     _check_editable(transaction)
+    _check_shares(transaction)
     reason = parse_text(reason, "reason", required=True)
     _confirm(confirm_reconciled, _has_reconciled(transaction))
     transaction.Void(reason)
+    sort_accounts(transaction)
     return serialize(transaction)
 
 
@@ -319,6 +376,7 @@ def unvoid(book, *, id, version):
         raise conflict("This transaction is not void.")
     _check_not_closed(transaction)
     transaction.Unvoid()
+    sort_accounts(transaction)
     return serialize(transaction)
 
 

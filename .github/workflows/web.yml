@@ -121,7 +121,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [engine, api, reports]
+        group: [engine, api, bank, reports]
     runs-on: ubuntu-24.04
     container: debian:trixie
     timeout-minutes: 30

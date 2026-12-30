@@ -116,3 +116,13 @@ describe('format', () => {
     for (const v of ['0.01', '-0.01', '1234567.89', '-1000.00']) expect(parseInput(format(v))).toBe(v)
   })
 })
+
+describe('parseInput with a currency', () => {
+  it('refuses the sign of another currency instead of dropping it', () => {
+    expect(parseInput('€12', 'USD')).toBeNull()
+    expect(parseInput('$12', 'EUR')).toBeNull()
+    expect(parseInput('€12', 'EUR')).toBe('12')
+    expect(parseInput('-$12.50', 'CAD')).toBe('-12.50')
+    expect(parseInput('12', 'NASDAQ::ACME')).toBe('12')
+  })
+})

@@ -99,6 +99,12 @@ is "settings are untouched" "$(sha256sum /etc/$name/gncweb.env)" "$settings"
 
 id=$(ask reports/balance_sheet/run -d '{}' | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
 is "a report" "$(ask "reports/pages/$id" | grep -c '<title>Balance sheet</title>')" 1
+made() { python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])'; }
+sales=$(ask accounts -d '{"name": "Sales", "type": "INCOME"}' | made)
+customer=$(ask customers -d '{"name": "Example Customer"}' | made)
+id=$(ask invoices -d "{\"owner_id\": \"$customer\", \"date_opened\": \"2026-01-05\",
+    \"lines\": [{\"account_id\": \"$sales\", \"description\": \"Work\", \"price\": \"20.00\"}]}" | made)
+is "an invoice as PDF" "$(ask "invoices/$id.pdf" | head -c 5)" "%PDF-"
 systemctl start $name-backup.service $name-maintenance.service
 is "daily job" "$(ask 'audit?email=maintenance' | grep -c scheduled.run_automatic)" 1
 is "timers" "$(systemctl is-active $name-backup.timer $name-maintenance.timer | tr '\n' ' ')" "active active "
