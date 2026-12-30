@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { api } from './api'
 import type { BusinessDocument, DocumentLine, DocumentStatus, DocumentSummary, OpenItems, Owner, Payment, SideName, TaxTable, Terms } from './business-types'
-import { add, compare, isZero, multiply, negate, parseInput, sign, subtract, type Decimal } from './money'
+import { absolute, add, compare, isZero, multiply, negate, parseInput, sign, subtract, type Decimal } from './money'
 import { fetchAll, usePaged } from './queries'
 
 /** Everything that differs between selling and buying. One set of screens reads its words and addresses from here. */
@@ -131,9 +131,12 @@ export function parseDiscount(typed: string, currency?: string): { discount: Dec
   return { discount, discount_type: percent || !text ? 'percent' : 'amount' }
 }
 
+/** A currency sign here means the price went into the wrong field. */
+const parseQuantity = (typed: string): Decimal | null => (/[$£€]/.test(typed) ? null : parseInput(typed))
+
 /** Quantity times price, exactly, before any discount or tax. Null until both can be read. */
 export function gross(l: LineDraft, currency?: string): Decimal | null {
-  const quantity = parseInput(l.quantity)
+  const quantity = parseQuantity(l.quantity)
   const price = parseInput(l.price, currency)
   return quantity === null || price === null ? null : multiply(quantity, price)
 }
@@ -145,13 +148,15 @@ export function readLines(side: Side, lines: LineDraft[], taxIncluded: boolean |
   for (const l of lines) {
     if (isBlankLine(l)) continue
     const wrong: LineProblems = {}
-    const quantity = parseInput(l.quantity)
+    const quantity = parseQuantity(l.quantity)
     const price = parseInput(l.price, currency)
     const discount = parseDiscount(l.discount, currency)
     if (!l.account_id) wrong.account_id = 'Choose an account.'
-    if (quantity === null) wrong.quantity = 'Enter a quantity.'
-    if (price === null) wrong.price = 'Enter a price.'
+    if (quantity === null) wrong.quantity = l.quantity.trim() ? 'Enter the quantity as a number, such as 2.5.' : 'Enter a quantity.'
+    if (price === null) wrong.price = l.price.trim() ? `Enter the price like 1,250.00${currency ? `, in ${currency}` : ''}.` : 'Enter a price.'
     if (side.name === 'customer' && !discount) wrong.discount = 'Enter a discount such as 10% or 5.00.'
+    else if (discount?.discount_type === 'amount' && quantity && price && compare(discount.discount, absolute(multiply(quantity, price))) > 0)
+      wrong.discount = 'The discount is more than the line itself.'
     if (Object.keys(wrong).length) {
       problems[l.key] = wrong
       continue
