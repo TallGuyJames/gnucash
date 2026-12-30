@@ -18,6 +18,6 @@ export function useRefreshWhenOutdated() {
 export function outdatedMessage(error: unknown): string | undefined {
   if (!error) return undefined
   if (isStale(error)) return 'Someone else changed this first. Close this, check it, and try again.'
-  if (isGone(error)) return 'Someone else has already deleted this.'
+  if (isGone(error)) return 'This is no longer here. Someone else changed or deleted it first.'
   return messageOf(error)
 }
