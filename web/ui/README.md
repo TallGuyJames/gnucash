@@ -69,7 +69,8 @@ Copy `account-dialog.tsx` for a form with react-hook-form, zod, clashes and fiel
 - `useUnsavedWarning(dirty)` guards long forms.
 - A list that opens an editor in place calls `mayCloseEditor()` before it opens another row, so typed work is
   never dropped unseen.
-- Ignore typing while a save is on its way (see `edit` in `transaction-editor.tsx`), and when a form clears itself
+- `FormDialog` locks its fields while `busy`, because it closes when the save works. A form of your own must do the same
+  (`<fieldset disabled>`) or ignore typing (see `edit` in `transaction-editor.tsx`). When a form clears itself
   after a save, move the focus first: leaving a money field writes its tidied text back.
 - `useSaveQueue(send)` saves many small changes as they are made, one request at a time: ticks when
   reconciling, choices when importing. What is not saved yet stays in `pending`, also after a failure.
@@ -113,7 +114,10 @@ server and records every call.
 ## Customers, vendors, invoices, bills and payments
 
 - Both sides share one set of screens. `SIDES` in `lib/business.ts` holds the words and addresses that differ.
-- The server works out every total. While a draft has unsaved changes, only quantity times price is shown per line.
+- The server works out every total. While a draft has unsaved changes, each line shows quantity times price, less its
+  discount when that needs no tax rules (`lineTotal`).
+- A new invoice starts with `default_printed_note` from the settings and always sends `printed_note`, so an emptied one
+  stays empty. Bills and credit notes do not take it.
 - Terms and tax left alone are not sent, so the server applies the customer's or vendor's usual ones.
 - Fields of a line that the screen does not show go back exactly as they came. Bills have no discount.
 - A payment amount that was typed is never changed by the rows below it, nor the other way round. What is left stays as credit.

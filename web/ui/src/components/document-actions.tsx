@@ -76,7 +76,8 @@ export function PostDialog({ document: d, onClose }: { document: BusinessDocumen
       submitLabel="Post"
       busy={post.isPending}
       onSubmit={submit}
-      error={field === 'date' || field === 'due_date' || field === 'account_id' ? undefined : outdatedMessage(post.error)}
+      // A field that is not on screen cannot show its own problem, such as no account in this currency.
+      error={field === 'date' || (field === 'due_date' && !d.credit_note) || (field === 'account_id' && accounts.length > 1) ? undefined : outdatedMessage(post.error)}
     >
       <div className="grid grid-cols-2 gap-3">
         <Field label="Date" error={at('date')}>

@@ -269,3 +269,13 @@ describe('account picker', () => {
     expect(await box('Account, line 1')).toHaveValue('nonsense')
   })
 })
+
+it('puts a refused date on the date, such as one in a closed period', async () => {
+  const app = renderApp('/transactions/new', { replies: { 'POST /transactions': new Refuse(409, 'conflict', 'The book is closed through 2026-03-31. Use a later date.', 'date') } })
+  await pick(app, 'Account, line 1', 'sales')
+  await put(app, 'Debit, line 1', '5')
+  await pick(app, 'Account, line 2', 'checking')
+  await app.user.click(screen.getByRole('button', { name: 'Add transaction' }))
+  expect(await screen.findByText(/The book is closed through/)).toBeVisible()
+  expect(screen.getByLabelText('Date')).toBeInvalid()
+})

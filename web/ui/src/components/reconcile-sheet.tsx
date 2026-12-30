@@ -311,7 +311,7 @@ function StatementDialog({ account, view, onClose }: { account: Account; view: R
       open
       onClose={onClose}
       title="Change the statement"
-      submitLabel="Save"
+      submitLabel="Save changes"
       busy={save.isPending}
       error={form.problem(save.error)}
       onSubmit={() => {

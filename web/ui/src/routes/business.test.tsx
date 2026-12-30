@@ -415,3 +415,10 @@ it('does not take changes to a payment while it is being saved', async () => {
   await waitFor(() => expect(writes()).toHaveLength(1))
   expect(amount).toBeDisabled()
 })
+
+it('says why an invoice cannot be posted when the account for its currency is missing', async () => {
+  const { user } = editor('/invoices/i1', { 'POST /invoices/i1/post': new Refuse(422, 'invalid', 'Add a receivable account in EUR first.', 'account_id') })
+  await user.click(await screen.findByRole('button', { name: 'Post' }))
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Post' }))
+  expect(await screen.findByText('Add a receivable account in EUR first.')).toBeVisible()
+})

@@ -175,6 +175,7 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
       },
       onError: (error) => {
         onError(error)
+        if (error instanceof ApiError && error.field === 'date') setProblems({ date: error.message, lines: {} })
         // "splits.2.account_id" is the third line that was sent.
         const at = error instanceof ApiError && /^splits\.(\d+)(?:\.(\w+))?/.exec(error.field ?? '')
         const line = at && draft.lines.filter((l) => !isBlank(l))[+at[1]!]
@@ -230,7 +231,7 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
     save.mutate({ confirmed: false })
   }
 
-  const saveError = save.error && !isStale(save.error) && !needsConfirming(save.error) ? save.error : null
+  const saveError = save.error && !isStale(save.error) && !needsConfirming(save.error) && !(save.error instanceof ApiError && save.error.field === 'date') ? save.error : null
   const removeError = remove.error && !isStale(remove.error) ? remove.error : null
   const total = add(...draft.lines.map((l) => (l.debit.trim() && parseInput(l.debit, draft.currency)) || '0'))
   const totalCredit = add(...draft.lines.map((l) => (l.credit.trim() && parseInput(l.credit, draft.currency)) || '0'))
