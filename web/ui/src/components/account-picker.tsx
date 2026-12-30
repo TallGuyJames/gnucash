@@ -118,6 +118,8 @@ export const AccountPicker = forwardRef<HTMLInputElement, Props>(function Accoun
       </Popover.Anchor>
       <Popover.Portal>
         <Popover.Content
+          // Only a frame. The list inside is what a screen reader should announce.
+          role="presentation"
           align="start"
           sideOffset={2}
           collisionPadding={8}
