@@ -69,22 +69,25 @@ export function PaymentForm({
   const other = accountId ? byId.get(accountId)?.currency : undefined
   const foreign = other !== undefined && other !== owner.currency
 
+  // Read as the field shows it: places depend on the currency.
+  const read = (text: string) => parseInput(text, owner.currency)
+
   const changeAmount = (text: string) => {
     setAmount(text)
     setTyped((t) => ({ ...t, amount: text.trim() !== '' }))
     if (typed.rows || refund) return
     // The document this started from comes first, then the oldest.
-    setShares(spread(parseInput(text) ?? '0', first ? [first, ...rows.filter((r) => r !== first)] : rows))
+    setShares(spread(read(text) ?? '0', first ? [first, ...rows.filter((r) => r !== first)] : rows))
   }
   const changeShare = (id: string, text: string) => {
     const next = { ...shares, [id]: text }
     setShares(next)
     setTyped((t) => ({ ...t, rows: true }))
-    if (!typed.amount) setAmount(sum(Object.values(next).map(parseInput)))
+    if (!typed.amount) setAmount(sum(Object.values(next).map(read)))
   }
 
-  const total = parseInput(amount)
-  const used = sum(Object.values(shares).map(parseInput))
+  const total = read(amount)
+  const used = sum(Object.values(shares).map(read))
   const left = total === null ? null : subtract(total, used)
 
   const save = useWrite(
@@ -109,15 +112,15 @@ export function PaymentForm({
     if (!isIsoDate(date)) wrong.date = 'Enter a date.'
     if (total === null || sign(total) <= 0) wrong.amount = 'Enter an amount above zero.'
     if (!accountId) wrong.account_id = 'Choose the account the money moved through.'
-    if (foreign && !(parseInput(moved) && sign(parseInput(moved)!) > 0)) wrong.transfer_amount = `Enter the amount in ${unitName(other)}.`
+    if (foreign && !(parseInput(moved, other) && sign(parseInput(moved, other)!) > 0)) wrong.transfer_amount = `Enter the amount in ${unitName(other)}.`
     const documents: { id: string; amount: string }[] = []
     for (const r of rows) {
       const text = shares[r.id]?.trim()
       if (!text) continue
-      const read = parseInput(text)
-      if (read === null || sign(read) < 0) wrong[r.id] = 'Enter an amount.'
-      else if (compare(read, r.balance) > 0) wrong[r.id] = 'This is more than what is left.'
-      else if (sign(read) > 0) documents.push({ id: r.id, amount: read })
+      const share = read(text)
+      if (share === null || sign(share) < 0) wrong[r.id] = 'Enter an amount.'
+      else if (compare(share, r.balance) > 0) wrong[r.id] = 'This is more than what is left.'
+      else if (sign(share) > 0) documents.push({ id: r.id, amount: share })
     }
     if (left && sign(left) < 0) wrong.amount = 'The rows below add up to more than this.'
     if (refund && documents.length && left && sign(left) !== 0) wrong.amount = 'This must equal the credit notes chosen below.'
@@ -132,7 +135,7 @@ export function PaymentForm({
       memo: memo.trim(),
       number: number.trim(),
       ...(refund ? { refund: true } : {}),
-      ...(foreign ? { transfer_amount: parseInput(moved) } : {}),
+      ...(foreign ? { transfer_amount: parseInput(moved, other) } : {}),
     })
   }
 

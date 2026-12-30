@@ -93,11 +93,18 @@ export type AuditEntry = {
   after: unknown
 }
 
+export type Period = { date_from: string; date_to: string; income: Decimal | null; expense: Decimal | null; net: Decimal | null }
+
+/** What is owed is positive on both sides. A figure is null when part of it has no exchange rate. */
 export type Dashboard = {
   currency?: string
   cash?: Decimal | null
   receivables?: Decimal | null
+  receivables_overdue?: Decimal | null
   payables?: Decimal | null
+  payables_overdue?: Decimal | null
+  month?: Period
+  fiscal_year?: Period
   recent?: Transaction[] | null
 }
 

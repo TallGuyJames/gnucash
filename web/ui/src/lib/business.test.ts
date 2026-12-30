@@ -21,6 +21,9 @@ it('multiplies exactly', () => {
   expect(gross(newLine({ quantity: '1.005', price: '99999999999.99' }))).toBe('100499999999.98995')
   expect(gross(newLine({ quantity: '-2', price: '5' }))).toBe('-10')
   expect(gross(newLine({ price: '' }))).toBeNull()
+  // A price in another currency is a mistake, not a number.
+  expect(gross(newLine({ price: '£5' }), 'USD')).toBeNull()
+  expect(gross(newLine({ price: '$5' }), 'USD')).toBe('5')
 })
 
 it('sends back what the screen does not show', () => {

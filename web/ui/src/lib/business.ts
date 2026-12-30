@@ -121,31 +121,31 @@ export const isBlankLine = (l: LineDraft): boolean => !l.saved && !l.description
 export type LineProblems = Partial<Record<'description' | 'account_id' | 'quantity' | 'price' | 'discount' | 'tax', string>>
 
 /** "10%", "5.00" or nothing. Null if it is none of those. */
-export function parseDiscount(typed: string): { discount: Decimal; discount_type: 'percent' | 'amount' } | null {
+export function parseDiscount(typed: string, currency?: string): { discount: Decimal; discount_type: 'percent' | 'amount' } | null {
   const text = typed.trim()
   const percent = text.endsWith('%')
-  const discount = text ? parseInput(percent ? text.slice(0, -1) : text) : '0'
+  const discount = text ? parseInput(percent ? text.slice(0, -1) : text, currency) : '0'
   if (discount === null || sign(discount) < 0 || (percent && compare(discount, '100') > 0)) return null
   return { discount, discount_type: percent || !text ? 'percent' : 'amount' }
 }
 
 /** Quantity times price, exactly, before any discount or tax. Null until both can be read. */
-export function gross(l: LineDraft): Decimal | null {
+export function gross(l: LineDraft, currency?: string): Decimal | null {
   const quantity = parseInput(l.quantity)
-  const price = parseInput(l.price)
+  const price = parseInput(l.price, currency)
   return quantity === null || price === null ? null : multiply(quantity, price)
 }
 
 /** Check the lines and turn them into what the API takes. Blank lines are left out. */
-export function readLines(side: Side, lines: LineDraft[], taxIncluded: boolean | undefined) {
+export function readLines(side: Side, lines: LineDraft[], taxIncluded: boolean | undefined, currency?: string) {
   const problems: Record<string, LineProblems> = {}
   const sent: { key: string; body: Record<string, unknown> }[] = []
   for (const l of lines) {
     if (isBlankLine(l)) continue
     const wrong: LineProblems = {}
     const quantity = parseInput(l.quantity)
-    const price = parseInput(l.price)
-    const discount = parseDiscount(l.discount)
+    const price = parseInput(l.price, currency)
+    const discount = parseDiscount(l.discount, currency)
     if (!l.account_id) wrong.account_id = 'Choose an account.'
     if (quantity === null) wrong.quantity = 'Enter a quantity.'
     if (price === null) wrong.price = 'Enter a price.'

@@ -7,6 +7,7 @@ import { Page, Sheet } from '@/components/page'
 import { Empty, ErrorState, Loading } from '@/components/states'
 import { TransactionTable } from '@/components/transaction-table'
 import { forDisplay } from '@/lib/accounts'
+import { isZero, sign } from '@/lib/money'
 import { useAccounts, useBook, useDashboard, useMe, useSearch } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
 import type { AccountType } from '@/lib/types'
@@ -33,13 +34,16 @@ function Overview() {
   const latest = useSearch({}, '15', !figures.isPending && !given)
   const recent = given ?? latest.items
   const daily = accounts.list.filter((a) => DAILY.has(a.type) && !a.hidden && !a.placeholder)
-  const totals = (
-    [
-      ['Cash', figures.data?.cash, 'ASSET'],
-      ['Customers owe us', figures.data?.receivables, 'RECEIVABLE'],
-      ['We owe vendors', figures.data?.payables, 'PAYABLE'],
-    ] as const
-  ).filter(([, value]) => value !== null && value !== undefined)
+  const currency = figures.data?.currency ?? main
+  const totals = [
+    { label: 'Cash', value: figures.data?.cash },
+    { label: 'Customers owe us', value: figures.data?.receivables, late: figures.data?.receivables_overdue, to: '/invoices' },
+    { label: 'We owe vendors', value: figures.data?.payables, late: figures.data?.payables_overdue, to: '/bills' },
+  ].filter(({ value }) => value !== undefined)
+  const periods = [
+    { title: 'This month', period: figures.data?.month },
+    { title: 'This fiscal year', period: figures.data?.fiscal_year },
+  ]
 
   return (
     <Page title="Overview">
@@ -47,12 +51,35 @@ function Overview() {
         <div className="space-y-6 xl:order-2">
           {totals.length > 0 && (
             <Panel title="Where things stand">
-              {totals.map(([label, value, type]) => (
+              {totals.map(({ label, value, late, to }) => (
                 <Line key={label} label={label}>
-                  <Money value={forDisplay(value!, type)} currency={figures.data?.currency ?? main} className="text-lg font-semibold" />
+                  <span className="text-right">
+                    <Figure value={value} currency={currency} className="text-lg font-semibold" />
+                    {late && !isZero(late) && to && (
+                      <Link to={to} search={{ status: 'overdue' }} className="block text-sm text-caution underline underline-offset-2">
+                        <Money value={late} currency={currency} className="text-caution" /> overdue
+                      </Link>
+                    )}
+                  </span>
                 </Line>
               ))}
             </Panel>
+          )}
+          {periods.map(
+            ({ title, period }) =>
+              period && (
+                <Panel key={title} title={title}>
+                  <Line label="Income">
+                    <Figure value={period.income} currency={currency} />
+                  </Line>
+                  <Line label="Expenses">
+                    <Figure value={period.expense} currency={currency} />
+                  </Line>
+                  <Line label={period.net && sign(period.net) < 0 ? 'Loss' : 'Profit'}>
+                    <Figure value={period.net} currency={currency} className="font-semibold" />
+                  </Line>
+                </Panel>
+              ),
           )}
           {daily.length > 0 && (
             <Panel title="Bank, cash and cards">
@@ -94,6 +121,11 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
       <Sheet>{children}</Sheet>
     </div>
   )
+}
+
+/** A total that needs an exchange rate the book does not have is left out, never guessed. */
+function Figure({ value, currency, className }: { value: string | null | undefined; currency?: string; className?: string }) {
+  return value ? <Money value={value} currency={currency} className={className} /> : <span className="text-ink-soft">Needs an exchange rate</span>
 }
 
 function Line({ label, children }: { label: ReactNode; children: ReactNode }) {

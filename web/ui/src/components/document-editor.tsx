@@ -156,7 +156,7 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
     const fields: Record<string, string> = {}
     if (!draft.owner_id) fields.owner_id = `Choose a ${side.name}.`
     if (!isIsoDate(draft.date)) fields.date_opened = 'Enter a date.'
-    const read = readLines(side, draft.lines, draft.tax_included)
+    const read = readLines(side, draft.lines, draft.tax_included, currency)
     setProblems({ fields, lines: read.problems })
     if (Object.keys(fields).length || Object.keys(read.problems).length) {
       requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
@@ -237,7 +237,7 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
             const n = i + 1
             const clean = line.saved && comparable({ ...draft, lines: [line] }) === comparable({ ...draft, lines: [lineFrom(line.saved)] })
             const bad = (field: keyof LineProblems) => (wrong?.[field] ? true : undefined)
-            const live = isBlankLine(line) ? null : gross(line)
+            const live = isBlankLine(line) ? null : gross(line, currency)
             return (
               <div key={line.key} className="border-t border-rule pt-3 md:border-0 md:pt-0">
                 <div className={cn('grid grid-cols-6 items-center gap-2', cols)}>

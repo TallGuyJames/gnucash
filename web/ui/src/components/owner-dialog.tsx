@@ -66,6 +66,8 @@ export function OwnerDialog({ side, owner, onClose, onSaved }: { side: Side; own
   const taxes = useTaxTables().data ?? []
   const currencies = useCurrencies().data ?? []
   const main = useMe().data?.currency
+  const number = (text: string, key: 'discount' | 'credit_limit') =>
+    key === 'discount' ? parseInput(text.replace(/%\s*$/, '')) : parseInput(text, form.currency || main || undefined)
   const set = (change: Partial<Form>) => setForm((f) => ({ ...f, ...change }))
   const customer = side.name === 'customer'
 
@@ -86,7 +88,7 @@ export function OwnerDialog({ side, owner, onClose, onSaved }: { side: Side; own
           send[key] = Object.fromEntries(Object.entries(now[key]).filter(([k, v]) => v !== before[key][k as keyof Address]))
         } else if (key === 'terms_id' || key === 'tax_table_id') send[key] = now[key] || null
         else if (key === 'tax_included') send[key] = now[key] === 'yes'
-        else if (key === 'discount' || key === 'credit_limit') send[key] = now[key].trim() ? parseInput(now[key].replace(/%\s*$/, '')) : '0'
+        else if (key === 'discount' || key === 'credit_limit') send[key] = now[key].trim() ? number(now[key], key) : '0'
         else send[key] = now[key]
       }
       if (base) {
@@ -110,14 +112,15 @@ export function OwnerDialog({ side, owner, onClose, onSaved }: { side: Side; own
     },
   )
 
+  const readable = (key: 'discount' | 'credit_limit') => form[key].trim() === '' || number(form[key], key) !== null
+
   const submit = () => {
     if (stale) return
-    const number = (value: string) => value.trim() === '' || parseInput(value.replace(/%\s*$/, '')) !== null
     const wrong = !form.name.trim()
       ? { field: 'name', message: 'Enter a name.' }
-      : !number(form.discount)
+      : !readable('discount')
         ? { field: 'discount', message: 'Enter a percentage from 0 to 100.' }
-        : !number(form.credit_limit)
+        : !readable('credit_limit')
           ? { field: 'credit_limit', message: 'Enter an amount.' }
           : null
     setProblem(wrong)
