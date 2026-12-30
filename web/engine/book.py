@@ -195,8 +195,18 @@ class Book:
     def open(cls, path, readonly=False):
         if not os.path.isfile(path):
             raise FileNotFoundError(path)
-        return cls(path, SessionOpenMode.SESSION_READ_ONLY if readonly
-                   else SessionOpenMode.SESSION_NORMAL_OPEN)
+        if readonly:
+            return cls(path, SessionOpenMode.SESSION_READ_ONLY)
+        book = cls(path, SessionOpenMode.SESSION_NORMAL_OPEN)
+        try:
+            # Budgets made by older versions have some signs reversed. The desktop program
+            # fixes that, once, when it opens a book.
+            with book.atomic():
+                native.fix_budget_signs(book.qof)
+        except BaseException:
+            book.close()
+            raise
+        return book
 
     @classmethod
     def create(cls, path):

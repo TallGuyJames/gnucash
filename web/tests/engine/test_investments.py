@@ -334,6 +334,17 @@ def test_recorded_gains_never_change(tmp_path):
         assert call("investments.gains")["items"][1:] == before
 
 
+def test_sold_shares_and_date_order(call):
+    first = buy(call, "2026-01-05", "10", "100")
+    sell(call, "2026-02-05", "4", "150")
+    refused(call, lambda call: change(call, first, "transactions.delete"), "conflict", None)
+    later = buy(call, "2026-03-05", "10", "100")
+    refused(call, split, "conflict", "date", "2026-03-04", 2, 1)
+    # The engine puts a numbered transaction after the others of its day.
+    change(call, later, num="7")
+    refused(call, sell, "conflict", "date", "2026-03-05", "1", "150")
+
+
 def test_same_day_trades_in_the_repeated_hour(call):
     """1:30 in the morning comes twice when the clocks go back."""
     bought = buy(call, "2026-03-05", "10", "10")
