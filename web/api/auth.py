@@ -160,6 +160,8 @@ Editor = Annotated[User, Depends(Require("editor"))]
 Admin = Annotated[User, Depends(Require("admin"))]
 
 PUBLIC = {"/healthz"}
+# Sent as POST only for the size of the request. They change nothing.
+READ_ONLY_POSTS = {"/api/v1/reports/{report}/run"}
 
 
 def route_role(route: APIRoute) -> str | None:
@@ -186,5 +188,5 @@ def check_roles(app: FastAPI) -> None:
         role = route_role(route)
         if role is None:
             raise RuntimeError(f"{route.path} does not say which role it needs")
-        if role == "viewer" and not route.methods <= {"GET", "HEAD"}:
+        if role == "viewer" and not route.methods <= {"GET", "HEAD"} and route.path not in READ_ONLY_POSTS:
             raise RuntimeError(f"{route.path} changes data but is open to viewers")

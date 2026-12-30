@@ -12,6 +12,7 @@ from . import errors, routes
 from .auth import Auth, check_roles
 from .db import Database
 from .guard import Guard
+from .reports import Reports
 from .settings import Settings, SettingsError
 from .supervisor import Supervisor
 from .ui import Ui
@@ -35,6 +36,7 @@ def create_app(settings: Settings, key_transport: httpx.AsyncBaseTransport | Non
                 writer = Writer(db, worker)
                 app.state.db, app.state.worker = db, worker
                 app.state.auth, app.state.writer = auth, writer
+                app.state.reports = Reports(settings.book)
                 try:
                     await worker.start()
                     yield

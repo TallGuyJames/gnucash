@@ -28,19 +28,22 @@ class Writer:
         args: dict,
         *,
         read: str | None = None,
+        request_id: str | None = None,
         deletes: bool = False,
         timeout: float | None = None,
     ):
         """Run a write and record it.
 
-        read     the operation that returns the object as it is now, called with args["id"].
-                 Give it for every change to something that exists; it fills in `before`.
-        deletes  the object is gone afterwards.
+        read        the operation that returns the object as it is now, called with args["id"]
+                    if there is one. Give it for every change to something that exists; it
+                    fills in `before`.
+        request_id  for an operation that does not take one itself. Otherwise put it in args.
+        deletes     the object is gone afterwards.
 
-        If args has a request_id, a repeat gets the first result, even while the first is
+        With a request_id, a repeat gets the first result, even while the first is
         still running.
         """
-        request_id = args.get("request_id")
+        request_id = request_id or args.get("request_id")
         digest = hashlib.sha256(dump([op, args]).encode()).hexdigest()
         key = (user.email, request_id)
         if request_id:
@@ -54,7 +57,7 @@ class Writer:
                 if known["result"] is not None:
                     return known["result"]
         # Shielded, so that a browser hanging up cannot lose the audit row.
-        task = asyncio.create_task(self._perform(user, op, args, digest, read, deletes, timeout))
+        task = asyncio.create_task(self._perform(user, op, args, request_id, digest, read, deletes, timeout))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
         if request_id:
@@ -67,11 +70,10 @@ class Writer:
         if first != second:
             raise ApiError("conflict", "This request id was already used for a different change.", "request_id")
 
-    async def _perform(self, user, op, args, digest, read, deletes, timeout):
-        request_id = args.get("request_id")
+    async def _perform(self, user, op, args, request_id, digest, read, deletes, timeout):
         before = None
         if read:
-            before = await self.worker.call(read, {"id": args["id"]}, user.email)
+            before = await self.worker.call(read, {"id": args["id"]} if "id" in args else {}, user.email)
             # The engine checks this again. Here it proves that `before` is what gets changed.
             if "version" in args and before["version"] != args["version"]:
                 raise ApiError("stale", "Someone else changed this after you opened it. Reload and try again.")
@@ -88,7 +90,7 @@ class Writer:
                     log.exception("Audit row %s stays unknown, but the engine refused the change", audit_id)
             raise
         try:
-            object_id = args.get("id") or result.get("id")
+            object_id = args.get("id") or result.get("id") or "book"  # "book": a change to the book as a whole.
             self.db.finish_write(audit_id, user.email, object_id, None if deletes else result, request_id, result)
         except Exception:
             # The book has changed. A plain failure here would invite the user to enter it twice.

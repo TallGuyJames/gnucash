@@ -45,7 +45,13 @@ def claims():
 def test_good_token(client):
     response = ask(client, token())
     assert response.status_code == 200
-    assert response.json() == {"email": ADMIN, "role": "admin"}
+    assert response.json() == {
+        "email": ADMIN,
+        "role": "admin",
+        "instance_name": "GnuCash",
+        "accent": None,
+        "currency": "USD",
+    }
 
 
 def test_email_case_does_not_matter(client):
@@ -207,12 +213,12 @@ def api_routes(app):
 
 def test_every_route_names_a_role(app):
     found = api_routes(app)
-    assert len(found) >= 21
+    assert len(found) >= 24
     for route in found:
         assert route.path.startswith("/api/v1/")
         role = route_role(route)
         assert role in auth.ROLES, route.path
-        if route.methods - {"GET", "HEAD"}:
+        if route.methods - {"GET", "HEAD"} and route.path != "/api/v1/reports/{report}/run":
             assert role != "viewer", route.path
 
 
@@ -220,7 +226,7 @@ def test_every_route_enforces_its_role_and_sign_in(client, app):
     """Calls every route as nobody, as a stranger and as each role. A refusal must come
     before validation, so the empty bodies sent here do not matter."""
     for route in api_routes(app):
-        path = route.path.replace("{id}", "0" * 32).replace("{email}", "nobody@example.com")
+        path = route.path.replace("{id}", "0" * 32).replace("{email}", "nobody@example.com").replace("{report}", "x")
         for method in route.methods:
             refused(client.request(method, path, headers={"Origin": ORIGIN}))
             stranger = {"Cf-Access-Jwt-Assertion": token("stranger@example.com"), "Origin": ORIGIN}
@@ -286,7 +292,7 @@ def test_dev_user_refused_with_cloudflare_settings(tmp_path):
 
 def test_dev_user(tmp_path):
     with TestClient(create_app(dev(tmp_path)), base_url="http://127.0.0.1:8000") as client:
-        assert client.get(ME).json() == {"email": "dev@example.com", "role": "admin"}
+        assert {"email": "dev@example.com", "role": "admin"}.items() <= client.get(ME).json().items()
         assert client.get(ME, headers={"Host": "localhost:5173"}).status_code == 200
         refused(client.get(ME, headers={"Host": "rebound.example.com"}))
         refused(client.get(ME, headers={"Cf-Ray": "1"}))
@@ -305,7 +311,8 @@ ENV = {"GNCWEB_BOOK": "/b", "GNCWEB_DATA": "/d", "GNCWEB_CF_TEAM": "example", "G
 
 
 def test_settings_from_environment():
-    settings = Settings.from_env({**ENV, "GNCWEB_CF_TEAM": "Example.cloudflareaccess.com", "GNCWEB_PORT": "9000"})
+    settings = Settings.from_env({**ENV, "GNCWEB_CF_TEAM": "Example.cloudflareaccess.com", "GNCWEB_PORT": "9000", "GNCWEB_ACCENT": "#1A7f5a"})
+    assert (settings.name, settings.accent) == ("GnuCash", "#1A7f5a")
     assert (settings.issuer, settings.port, settings.bind) == (ISSUER, 9000, "127.0.0.1")
 
 
@@ -318,6 +325,7 @@ def test_settings_from_environment():
         {"GNCWEB_CF_AUD": ""},
         {"GNCWEB_CF_TEAM": "evil.example/x"},
         {"GNCWEB_PORT": "abc"},
+        {"GNCWEB_ACCENT": "red; x"},
         {"GNCWEB_TIMEOUT": "nan"},
         {"GNCWEB_ADMIN_EMAIL": "not an email"},
         {"GNCWEB_ORIGIN": "books.example.com"},
