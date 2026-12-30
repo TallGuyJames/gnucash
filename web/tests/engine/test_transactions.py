@@ -301,3 +301,41 @@ def test_invoice_transactions_are_protected(call):
     refused(call, "conflict", "transactions.update", num="1", **key)
     refused(call, "conflict", "transactions.delete", **key)
     refused(call, "conflict", "transactions.void", reason="x", **key)
+
+    # A payment is not marked read-only by the engine, but its lot ties it to the invoice.
+    invoice.GetOwner().ApplyPayment(None, [], book.account(owed["id"]),
+                                    book.account(accounts[CHECKING]), GncNumeric(10),
+                                    GncNumeric(1), day, "", "", False)
+    paid = next(t for t in call("transactions.list", account_id=owed["id"])["items"]
+                if t["id"] != posted["id"])
+    assert paid["read_only_reason"] is None
+    key = {"id": paid["id"], "version": paid["version"]}
+    refused(call, "conflict", "transactions.update", num="1", **key)
+    refused(call, "conflict", "transactions.delete", **key)
+    refused(call, "conflict", "transactions.void", reason="x", **key)
+
+
+def test_editing_after_an_account_was_closed_to_new_entries(call, made):
+    """Splits already in a placeholder may stay and be edited, but no more may be added."""
+    accounts = ids(call)
+    books = call("accounts.get", id=accounts["Expenses:Books"])
+    call("accounts.update", id=books["id"], version=books["version"], placeholder=True)
+    first, second, third = made["splits"]
+    edited = edit(call, made, splits=[first | {"value": "61.00", "amount": None},
+                                      second | {"value": "39.00", "amount": None}, third])
+    assert balances(call)["Expenses:Books"] == "61.00"
+    first, second, third = edited["splits"]
+    refused(call, "invalid", "transactions.update", "splits.1.account_id", id=made["id"],
+            version=edited["version"], splits=[first, second | {"account_id": books["id"]}, third])
+
+
+def test_a_split_cannot_be_listed_twice(call, made):
+    first, second, third = made["splits"]
+    refused(call, "invalid", "transactions.update", "splits.1.id", id=made["id"],
+            version=made["version"], splits=[first, first | {"value": "40.00", "amount": None}, third])
+
+
+def test_too_many_splits(call):
+    split = {"account_id": ids(call)[CHECKING], "value": "0"}
+    refused(call, "invalid", "transactions.create", "splits", date="2026-01-01",
+            splits=[split] * 1001)

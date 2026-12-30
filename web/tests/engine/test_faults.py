@@ -1,5 +1,7 @@
 """Failures in the middle of an operation, forced with triggers inside the database."""
 import ctypes
+import os
+import resource
 import sqlite3
 
 import pytest
@@ -84,6 +86,25 @@ def test_failure_that_the_engine_forgets(sample, temporary_op):
     sql(sample, "DROP TRIGGER broken")
     with Book.open(sample) as book:
         assert int(Direct(book)("test.counter")) == 1
+
+
+def test_disk_full_at_the_last_moment(sample, temporary_op):
+    """Everything went well until the operation was to be written out."""
+    limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+
+    @temporary_op("test.full", write=True)
+    def full(book):
+        registry._ops["accounts.create"][0](book, name="New", type="ASSET")
+        size = os.path.getsize(f"{book.path}-wal")
+        resource.setrlimit(resource.RLIMIT_FSIZE, (size, limits[1]))
+    before = rows(sample, "accounts")
+    with Book.open(sample) as book:
+        try:
+            with pytest.raises(EngineFault, match="Could not save"):
+                Direct(book)("test.full")
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+    assert rows(sample, "accounts") == before
 
 
 def test_refusal_after_a_change_is_a_fault(sample, temporary_op):
