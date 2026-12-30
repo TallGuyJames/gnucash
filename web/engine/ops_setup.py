@@ -20,8 +20,7 @@ _find_equity = native._declare("gnc_find_or_create_equity_account", _ptr, _ptr, 
 _mark_opening_feature = native._declare("gnc_set_use_equity_type_opening_balance_account", None,
                                         _ptr, library=_app)
 _get_guid = native._declare("qof_instance_get_guid", _ptr, _ptr)
-_get_option = native._declare("qof_book_get_string_option", _text, _ptr, _text)
-_set_option = native._declare("qof_book_set_string_option", None, _ptr, _text, _text)
+_get_option, _set_option = native._get_text, native._set_text
 _begin_edit = native._declare("qof_book_begin_edit", None, _ptr)
 _commit_edit = native._declare("qof_book_commit_edit", None, _ptr)
 _new_date = native._declare("g_date_new_dmy", _ptr, ctypes.c_uint8, ctypes.c_int, ctypes.c_uint16)
@@ -39,11 +38,11 @@ COMPANY = {"name": "Company Name", "address": "Company Address",
            "contact": "Company Contact Person", "phone": "Company Phone Number",
            "fax": "Company Fax Number", "email": "Company Email Address",
            "website": "Company Website URL", "tax_id": "Company ID"}
-DEFAULT_NOTE = b"gncweb-default-printed-note"  # ours, so GnuCash keeps it but does not show it
+DEFAULT_NOTE = "gncweb-default-printed-note"  # ours, so GnuCash keeps it but does not show it
 
 
 def default_printed_note(book):
-    return (_get_option(native.pointer(book.qof), DEFAULT_NOTE) or b"").decode()
+    return native.get_book_text(book.qof, DEFAULT_NOTE)
 
 
 @op("setup.charts")
@@ -110,7 +109,7 @@ def opening_balances(book, *, date, balances, request_id=None):
 
     Amounts are in the account's currency with the engine's sign: money owed is negative.
     """
-    parse_date(date)
+    ops_transactions.check_open(book, parse_date(date))
     request = book.request_guid("setup.opening_balances", request_id)
     if not isinstance(balances, list) or not balances or len(balances) > 1000:
         raise invalid("Enter between 1 and 1000 balances.", "balances")
@@ -175,14 +174,17 @@ def settings(book):
     content = {"company": {key: (_get_option(qof, f"options/Business/{name}".encode())
                                  or b"").decode() for key, name in COMPANY.items()},
                "fiscal_year_start": _fiscal_year_start(book),
-               "default_printed_note": default_printed_note(book)}
+               "default_printed_note": default_printed_note(book),
+               "closed_through": native.get_book_text(book.qof, ops_transactions.CLOSED_THROUGH)
+               or None}
     return content | {"version": content_version(content)}
 
 
 @op("book.update_settings", write=True)
 def update_settings(book, *, version, company=UNSET, fiscal_year_start=UNSET,
-                    default_printed_note=UNSET):
-    """Change only the fields supplied, inside `company` too."""
+                    default_printed_note=UNSET, closed_through=UNSET):
+    """Change only the fields supplied, inside `company` too. `closed_through` is the last
+    day of the closed period, or None to open it all again."""
     check_version(version, settings(book)["version"])
     changes = {}
     if company is not UNSET:
@@ -197,12 +199,15 @@ def update_settings(book, *, version, company=UNSET, fiscal_year_start=UNSET,
                 or not re.fullmatch("[0-9]{2}-[0-9]{2}", fiscal_year_start)):
             raise invalid("Enter the first day of the year as MM-DD.", "fiscal_year_start")
         start = parse_date(f"2001-{fiscal_year_start}", "fiscal_year_start")
+    if closed_through not in (UNSET, None):
+        if parse_date(closed_through, "closed_through") > datetime.date.today():
+            raise invalid("Choose today or an earlier date.", "closed_through")
 
     qof = native.pointer(book.qof)
     for key, value in changes.items():
         _set_option(qof, f"options/Business/{COMPANY[key]}".encode(), value.encode())
     if default_printed_note is not UNSET:
-        _set_option(qof, DEFAULT_NOTE, default_printed_note.encode())
+        native.set_book_text(book.qof, DEFAULT_NOTE, default_printed_note)
     if fiscal_year_start is not UNSET:
         last = start + datetime.timedelta(364)
         end = _new_date(last.day, last.month, last.year)
@@ -210,4 +215,6 @@ def update_settings(book, *, version, company=UNSET, fiscal_year_start=UNSET,
         _set_property(qof, b"fy-end", end, None)
         _commit_edit(qof)
         _free_date(end)
+    if closed_through is not UNSET:
+        native.set_book_text(book.qof, ops_transactions.CLOSED_THROUGH, closed_through or "")
     return settings(book)
