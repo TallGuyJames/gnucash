@@ -160,9 +160,10 @@ def add_price(book, commodity, currency, date, value, source, kind, guid=None):
     price.set_source(source)
     price.set_typestr(kind)
     price.set_value(value)
-    price.commit_edit()
+    # Finishing the edit saves the price, so do that only if the engine takes it.
     if not book.qof.get_price_db().add_price(price):
         return None  # the engine has already let go of it
+    price.commit_edit()
     price.unref()  # the price list keeps it
     return price
 
