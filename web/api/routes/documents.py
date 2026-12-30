@@ -52,7 +52,7 @@ class NewDocument(Body):
     terms_id: Guid | None = None  # Left out: the terms of the customer or vendor.
     reference: Text = ""
     notes: Text = ""  # Our own. Never printed.
-    printed_note: Text = ""  # The customer sees this on the PDF.
+    printed_note: Text = ""  # The customer sees this on the PDF. Left out: the default in settings.
     lines: Lines = []
 
 

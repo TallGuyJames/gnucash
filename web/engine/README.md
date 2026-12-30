@@ -90,8 +90,8 @@ Shapes are in `web/ARCHITECTURE.md`; additions are listed below.
 | `setup.charts` | | list of `{id, title, short_description, description, accounts: [{full_name, type}]}` |
 | `setup.apply_chart` W | `chart, currency?` | list of Account |
 | `setup.opening_balances` W | `date, balances: [{account_id, amount}], request_id?` | list of Transaction |
-| `book.settings` | | `{company: {name, address, contact, phone, fax, email, website, tax_id}, fiscal_year_start, closed_through, version}` |
-| `book.update_settings` W | `version, company?, fiscal_year_start?, closed_through?` | as `book.settings` |
+| `book.settings` | | `{company: {name, address, contact, phone, fax, email, website, tax_id}, fiscal_year_start, closed_through, default_printed_note, version}` |
+| `book.update_settings` W | `version, company?, fiscal_year_start?, closed_through?, default_printed_note?` | as `book.settings` |
 
 Customers and vendors take the same operations, and so do invoices and bills:
 
@@ -202,7 +202,8 @@ fraction such as `1/3` instead of being rounded.
   `printed_note` is the text for the customer, such as how to pay, and is printed below the
   totals. Both can change only while the document is a draft. Copying an invoice keeps its
   printed note, but making a credit note from it does not. GnuCash itself keeps the printed note
-  in the book but does not show it.
+  in the book but does not show it. A new invoice created without `printed_note` starts with
+  `default_printed_note` from `book.settings`. Send "" for none. Bills and credit notes start empty.
 - **Documents.** Status is `draft`, `open`, `partly_paid`, `paid`, `overdue`, or `credit` (a
   credit note with something left to use). Amounts are positive, credit notes included; look at
   `credit_note` for the direction. Only a draft can be edited or deleted.
@@ -223,9 +224,11 @@ fraction such as `1/3` instead of being rounded.
   A refund can only be deleted, not unapplied.
 - A credit note cannot use a tax table with a fixed-amount tax: the engine would charge that tax
   again. A fixed-amount discount on a credit note comes off the credit.
-- **Dashboard.** `{currency, cash, receivables, receivables_overdue, payables, payables_overdue,
-  month, fiscal_year, recent}`. What is owed is positive, on open invoices or bills; unused
-  credit is not taken off, so it can differ from the account's balance. `month` and
+- **Dashboard.** `{currency, cash, receivables, receivables_overdue, customer_credit, payables,
+  payables_overdue, vendor_credit, month, fiscal_year, recent}`. What is owed is positive, on open invoices or bills.
+  `customer_credit` and `vendor_credit` are unused payments and credit notes, positive too.
+  `receivables` less `customer_credit` is the balance of the receivable accounts, apart from any
+  `unlinked` amount (see Aging). Payables work alike. `month` and
   `fiscal_year` are `{date_from, date_to, income, expense, net}` up to today. `cash` is the
   balance of BANK and CASH accounts. A figure is null if part of it has no price in the
   book's currency. `recent` is up to 15 of Transaction.

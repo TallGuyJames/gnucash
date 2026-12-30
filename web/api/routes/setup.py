@@ -46,6 +46,7 @@ class SettingsChange(Body):
     company: Company = None
     fiscal_year_start: Annotated[str, Field(pattern=r"^[0-9]{2}-[0-9]{2}$")] = None
     closed_through: Day | None = None  # null opens every period again
+    default_printed_note: Text = None
 
 
 @router.get("/setup/charts")

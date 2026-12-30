@@ -39,6 +39,11 @@ COMPANY = {"name": "Company Name", "address": "Company Address",
            "contact": "Company Contact Person", "phone": "Company Phone Number",
            "fax": "Company Fax Number", "email": "Company Email Address",
            "website": "Company Website URL", "tax_id": "Company ID"}
+DEFAULT_NOTE = b"gncweb-default-printed-note"  # ours, so GnuCash keeps it but does not show it
+
+
+def default_printed_note(book):
+    return (_get_option(native.pointer(book.qof), DEFAULT_NOTE) or b"").decode()
 
 
 @op("setup.charts")
@@ -171,13 +176,14 @@ def settings(book):
                                  or b"").decode() for key, name in COMPANY.items()},
                "fiscal_year_start": _fiscal_year_start(book),
                "closed_through": native.get_book_text(book.qof, CLOSED_THROUGH)
-               or None}
+               or None,
+               "default_printed_note": default_printed_note(book)}
     return content | {"version": content_version(content)}
 
 
 @op("book.update_settings", write=True)
 def update_settings(book, *, version, company=UNSET, fiscal_year_start=UNSET,
-                    closed_through=UNSET):
+                    closed_through=UNSET, default_printed_note=UNSET):
     """Change only the fields supplied, inside `company` too. `closed_through` is the last
     day of the closed period, or None to open it all again."""
     check_version(version, settings(book)["version"])
@@ -186,6 +192,8 @@ def update_settings(book, *, version, company=UNSET, fiscal_year_start=UNSET,
         if not isinstance(company, dict) or company.keys() - COMPANY.keys():
             raise invalid("Unknown company field.", "company")
         changes = {key: parse_text(value, f"company.{key}") for key, value in company.items()}
+    if default_printed_note is not UNSET:
+        default_printed_note = parse_text(default_printed_note, "default_printed_note")
     if fiscal_year_start is not UNSET:
         # 2001 has no 29 February, which could not start a year every year.
         if (not isinstance(fiscal_year_start, str)
@@ -199,6 +207,8 @@ def update_settings(book, *, version, company=UNSET, fiscal_year_start=UNSET,
     qof = native.pointer(book.qof)
     for key, value in changes.items():
         _set_option(qof, f"options/Business/{COMPANY[key]}".encode(), value.encode())
+    if default_printed_note is not UNSET:
+        _set_option(qof, DEFAULT_NOTE, default_printed_note.encode())
     if fiscal_year_start is not UNSET:
         last = start + datetime.timedelta(364)
         end = _new_date(last.day, last.month, last.year)

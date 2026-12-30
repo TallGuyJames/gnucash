@@ -370,6 +370,9 @@ def _create(book, side, owner_id, date_opened, number, terms_id, reference, note
         return serialize(book, existing, side)
     owner = find_owner(book, side, owner_id, "owner_id")
     parse_bool(credit_note, "credit_note")
+    if printed_note is UNSET:
+        printed_note = (ops_setup.default_printed_note(book)
+                        if side.is_customer and not credit_note else "")
     given = {"date_opened": date_opened or datetime.date.today().isoformat(),
              "reference": reference, "notes": notes, "printed_note": printed_note,
              "terms_id": nb.guid(original_terms(side.get(owner, "Terms")))
@@ -639,7 +642,7 @@ def _register(side):
 
     @op(f"{group}.create", write=True)
     def create(book, *, owner_id, lines=(), date_opened=None, number=None, terms_id=UNSET,
-               reference="", notes="", printed_note="", credit_note=False, request_id=None):
+               reference="", notes="", printed_note=UNSET, credit_note=False, request_id=None):
         return _create(book, side, owner_id, date_opened, number, terms_id, reference, notes,
                        printed_note, credit_note, list(lines) if lines == () else lines, request_id)
 
