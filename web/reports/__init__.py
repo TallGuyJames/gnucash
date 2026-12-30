@@ -13,11 +13,13 @@ short-lived process, and deletes the folder. The snapshot itself is only ever re
 import asyncio
 import json
 import os
+import re
 import shutil
 import signal
 import sqlite3
 import tempfile
 from contextlib import closing
+from datetime import date, timedelta
 from pathlib import Path
 from weakref import WeakKeyDictionary
 
@@ -29,10 +31,32 @@ __all__ = ["ReportError", "catalogue", "run_report"]
 SCRIPT = Path(__file__).with_name("run.scm")
 TIMEOUT = 60  # seconds
 MEMORY = 1536 * 1024 * 1024  # bytes of address space
+# Table cells in one page. About 5,000 transactions in the general ledger; a slow phone needs
+# some 10 seconds to lay that out, and stops responding at a few times as many.
+MAX_CELLS = 60_000
 AT_ONCE = 2  # a long list from a big book can use 700 MB, so further runs wait their turn
 _turns = WeakKeyDictionary()  # event loop -> semaphore
 # Columns that hold keys or engine words, not text typed by a user.
 _KEEP = {("slots", "name")}
+
+
+def _fiscal_year_start(book_path):
+    """MM-DD, from the last day of the year that GnuCash keeps in the book."""
+    # "immutable" stops SQLite from making files next to the snapshot.
+    uri = Path(book_path).absolute().as_uri() + "?mode=ro&immutable=1"
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            row = db.execute(
+                "SELECT gdate_val FROM slots WHERE name = 'fy_end' AND obj_guid = (SELECT guid FROM books)"
+            ).fetchone()
+    except sqlite3.Error:
+        row = None  # _prepare reports a book that cannot be read
+    if not row or not row[0]:
+        return "01-01"
+    digits = str(row[0]).replace("-", "")
+    month, day = int(digits[4:6]), int(digits[6:8])
+    last = date(2001, month, min(day, 28) if month == 2 else day)
+    return f"{last + timedelta(1):%m-%d}"
 
 
 def _prepare(book_path, folder, request):
@@ -130,10 +154,19 @@ async def _execute(folder, timeout, memory):
 
 async def run_report(book_path, report, options=None, *, timeout=TIMEOUT, memory=MEMORY):
     """Return the report as one self-contained HTML page. Raises ReportError."""
-    request = build_request(report, options or {})
+    build_request(report, options or {})  # refuse a bad request before opening the book
+    year_start = await asyncio.to_thread(_fiscal_year_start, book_path)
+    request = build_request(report, options or {}, fiscal_year_start=year_start)
     turn = _turns.setdefault(asyncio.get_running_loop(), asyncio.Semaphore(AT_ONCE))
     async with turn:
         html = await _run(book_path, request, timeout, memory)
+    # Refuse the whole page. A shortened list would look complete and be wrong.
+    if len(re.findall("<t[dh][ >]", html)) > MAX_CELLS:
+        lines = len(re.findall("<tr[ >]", html))
+        raise ReportError(
+            "invalid",
+            f"This report is too long to show ({lines:,} lines). Try a shorter period or fewer accounts.",
+        )
     return await asyncio.to_thread(clean, html, request["title"])
 
 
@@ -157,7 +190,10 @@ async def _run(book_path, request, timeout, memory):
             raise error
         result = folder / "out.html"
         if status or not result.exists():
-            error = ReportError("engine", "The report could not be produced.")
+            message = "The report could not be produced."
+            if re.search("out of memory|cannot allocate memory", stderr, re.I):
+                message = "The report is too large. Try a shorter period or fewer accounts."
+            error = ReportError("engine", message)
             error.details = stderr[-4000:]
             raise error
         return result.read_text("utf-8")

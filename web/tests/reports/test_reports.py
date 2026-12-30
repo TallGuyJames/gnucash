@@ -400,6 +400,17 @@ def test_awkward_profit_ignores_closing_and_void(run_awkward, awkward):
     assert amounts(html, "Total For Net Income") == [income - spent]
 
 
+def test_awkward_equity_leaves_closing_entries_out(run_awkward, awkward):
+    before = awkward[1]["before_closing"]["2025-06-30"]
+    earned = -before["sales"] - dollars(before, "rent", "supplies", "travel")
+    html = run_awkward("equity_statement", YEAR)
+    assert amounts(html, "Net income for Period") == [earned]
+    # Nobody put money in or took any out this year. The two closing entries are not that.
+    assert before["retained"] == 0 and awkward[1]["balances"]["2025-06-30"]["retained"] != 0
+    assert amounts(html, "Investments for Period") == [0]
+    assert amounts(html, "Withdrawals for Period") == [0]
+
+
 def test_awkward_trial_balance(run_awkward, awkward):
     texts = cells(run_awkward("trial_balance", DAY | {"start": "2024-07-01"}))
     held = awkward[1]["balances"]["2025-06-30"]
@@ -464,6 +475,33 @@ def test_catalogue_describes_every_report(facts):
             assert (option["type"] == "choice") == bool(option["choices"])
 
 
+def test_a_period_defaults_to_the_fiscal_year(run_awkward):
+    # This book's year ends on 30 June, and says so.
+    for report, day, option, year in (
+        ("income_statement", "2025-06-30", "end", "2024-07-01"),
+        ("income_statement", "2025-07-31", "end", "2025-07-01"),
+        ("trial_balance", "2025-06-30", "date", "2024-07-01"),
+    ):
+        assert run_awkward(report, {option: day}) == run_awkward(report, {option: day, "start": year})
+    html = run_awkward("balance_sheet", DAY | {"compare": "YearDelta"})
+    assert [text for text in cells(html) if re.fullmatch(r"\d{4}-\d\d-\d\d", text)] == ["2025-06-30", "2024-06-30"]
+
+
+@pytest.mark.parametrize("fiscal, day, start, last_end", [
+    ("01-01", "2025-06-30", "2025-01-01", "2024-12-31"),
+    ("07-01", "2025-06-30", "2024-07-01", "2024-06-30"),
+    ("07-01", "2025-07-01", "2025-07-01", "2025-06-30"),
+    ("03-01", "2024-02-29", "2023-03-01", "2023-02-28"),
+    ("03-01", "2024-12-31", "2024-03-01", "2024-02-29"),
+])
+def test_fiscal_year_dates_in_forms(fiscal, day, start, last_end):
+    listed = {item["id"]: {option["id"]: option["default"] for option in item["options"]}
+              for item in catalogue(date.fromisoformat(day), fiscal)}
+    assert listed["income_statement"]["start"] == listed["general_journal"]["start"] == start
+    assert listed["income_statement"]["end"] == day
+    assert listed["balance_sheet"]["start"] == last_end
+
+
 def test_every_choice_is_accepted_by_gnucash(run):
     for report, option, value in (
         (report, option.id, value)
@@ -517,6 +555,31 @@ def test_limits(book):
     with pytest.raises(ReportError) as caught:
         asyncio.run(run_report(book[0], "balance_sheet", DAY, memory=100 * 1024 * 1024))
     assert caught.value.code == "engine"
+
+
+def test_a_list_too_long_to_show_is_refused_not_cut(run, monkeypatch):
+    html = run("general_ledger")
+    size = len(re.findall("<t[dh][ >]", html))
+    monkeypatch.setattr(reports, "MAX_CELLS", size)
+    assert run("general_ledger") == html
+    monkeypatch.setattr(reports, "MAX_CELLS", size - 1)
+    with pytest.raises(ReportError) as caught:
+        run("general_ledger")
+    assert caught.value.code == "invalid"
+    assert caught.value.message == (
+        f"This report is too long to show ({html.count('<tr')} lines). "
+        "Try a shorter period or fewer accounts."
+    )
+
+
+def test_running_out_of_memory_says_what_to_do(book, monkeypatch):
+    async def full(*args):
+        return 1, "GC Warning: Out of Memory! Heap size: 72 MiB. Returning NULL!"
+
+    monkeypatch.setattr(reports, "_execute", full)
+    with pytest.raises(ReportError) as caught:
+        asyncio.run(run_report(book[0], "general_ledger", PERIOD))
+    assert caught.value.code == "engine" and "shorter period" in caught.value.message
 
 
 def test_cancelling_stops_the_process(book, monkeypatch):
