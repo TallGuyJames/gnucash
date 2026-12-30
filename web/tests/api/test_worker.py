@@ -264,3 +264,20 @@ def test_saved_but_not_recorded_says_so(scenario, book):
         assert len(book.transactions()) == 1
 
     scenario(test)
+
+
+def test_worker_that_keeps_dying_is_not_restarted_without_pause(settings, cloudflare, book):
+    fragile = book.path.with_name(book.path.name + ".fragile")
+    fragile.touch()
+
+    async def test():
+        async with running(settings, cloudflare) as client:
+            await until(lambda: client.app.state.worker.failures >= 4)
+            await asyncio.sleep(3)
+            assert book.count("open") == 4
+            fragile.unlink()
+            await until(lambda: book.count("open") == 5)
+            assert (await client.get("/api/v1/accounts")).status_code == 200
+            assert client.app.state.worker.failures == 0
+
+    asyncio.run(test())
