@@ -301,6 +301,12 @@ def test_one_of_two_equal_payments_was_already_there(bank, book):
     assert (saved(book), bank.balance()) == (2, "-9.00")
 
 
+def database(book):
+    with sqlite3.connect(book.path) as con:
+        return [con.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall()
+                for table in ("transactions", "splits", "slots")]
+
+
 def renamed(rows, letter="N"):
     return [(day, value, f"{letter}{n}", *rest) for n, (day, value, _, *rest) in enumerate(rows)]
 
@@ -329,6 +335,26 @@ def test_new_ids_confirmed_by_two_people(bank, book):
     assert actions(fresh) == ["review"] * 4
     assert "change its transaction ids" in "".join(fresh["statement"]["warnings"])
     assert saved(book) == 4
+
+
+@pytest.mark.parametrize("choice", ["add", "match"])
+def test_no_choice_gets_a_row_into_a_closed_period(bank, book, choice):
+    bank.confirm(bank.fill(bank.upload(ofx(JANUARY), account=bank.bank)["items"][0]))
+    [draft] = bank.upload(ofx(renamed(JANUARY)), account=bank.bank)["items"]
+    settings = bank("GET", "/settings")
+    bank("PATCH", "/settings", {"version": settings["version"], "closed_through": "2026-01-31"}, role="admin")
+    draft = bank.fill(draft)
+    assert bank.confirm(draft, 409)["error"]["field"] == "rows.0.action"  # still needs a choice
+    before = database(book)
+    draft = bank.fill(draft, action=choice)
+    error = bank.confirm(draft, 409)["error"]
+    assert (error["code"], error["field"]) == ("conflict", "rows.0") and "closed through" in error["message"]
+    assert database(book) == before
+    draft = bank("GET", f"/imports/{draft['id']}")
+    draft = bank("PATCH", f"/imports/{draft['id']}", {
+        "version": draft["version"], "rows": [{"row": n, "action": "skip"} for n in range(4)]})
+    assert bank.confirm(draft)["result"]["created"] == []
+    assert database(book) == before
 
 
 def test_a_real_equal_payment_with_its_own_id_can_be_added(bank, book):
