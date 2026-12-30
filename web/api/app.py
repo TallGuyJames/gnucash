@@ -10,6 +10,7 @@ from fastapi import APIRouter, FastAPI
 
 from . import errors, routes
 from .auth import Auth, check_roles
+from .bank_store import Imports
 from .db import Database
 from .guard import Guard
 from .reports import Reports
@@ -33,6 +34,7 @@ def create_app(settings: Settings, key_transport: httpx.AsyncBaseTransport | Non
             sweep(settings)
             db = Database(settings.data / "app.db")
             try:
+                Imports(db).expire()
                 db.seed_admin(settings.admin_email or settings.dev_user)
                 worker = Supervisor(settings.worker, str(settings.book), settings.timeout, settings.start_timeout)
                 auth = Auth(settings, key_transport)

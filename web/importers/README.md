@@ -41,16 +41,17 @@ for one row only, so two equal purchases on one day stay two.
 | `imported` | the bank's id, amount and date match, or an earlier import made it | skip |
 | `changed` | the bank's id matches, the amount or date does not | review |
 | `same` | same amount, same day | match |
-| `near` | same amount, up to 4 days apart | review |
+| `near` | same amount, up to 4 days apart, or under another bank id (`other_id`) | review |
 
-`review` means a person has to choose; confirm refuses until they have. Two different bank
-ids are never the same transaction. A row from an earlier statement matches only its own
-date, so Tuesday's coffee is not taken for Monday's. To "match" marks the existing
-transaction cleared and gives it the bank's id. It changes nothing else.
+`review` means a person has to choose; confirm refuses until they have. Without ids, a row
+from an earlier statement matches only its own date, so Tuesday's coffee is not taken for
+Monday's. To "match" marks the existing transaction cleared and gives it the bank's id if it
+has none. It changes nothing else.
 
 Some banks reuse ids. An id seen on different transactions in one file is ignored, and an id
-from an earlier statement counts only if the date is within 4 days. A bank that gives the
-same payment a new id in each download defeats this: its rows look new.
+from an earlier statement counts only if the date is within 4 days. Some banks give the
+same payment a new id in each download, so an equal payment within 4 days under another id is
+for a person to decide. If there are many, the statement carries a warning.
 
 ## Confirming
 
@@ -80,6 +81,7 @@ All under `/api/v1`. Uploads are the raw file, sent as `application/octet-stream
   and used again only for files with the same heading. `negate` is for card statements that
   show purchases as positive.
 - `imported_before` is set when this very file was already confirmed into this account.
+- An import that nobody has touched for 30 days is thrown away, with its file.
 - An uploaded file is deleted once all its drafts are confirmed or thrown away.
 
 Whole books, admins only:
