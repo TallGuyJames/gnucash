@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import pytest
+from gnucash import gnucash_business as business
 
 from web.engine import native, registry
 from web.engine.book import Book, build, convert_to_sqlite
@@ -261,3 +262,24 @@ def test_a_change_that_was_never_saved_is_a_fault(sample, temporary_op, forget):
         made = call("transactions.create", **purchase(ids(call)))
         with pytest.raises(EngineFault, match="did not save"):
             call("test.forget", id=made["id"])
+
+
+def test_an_invoice_line_changed_after_a_restart_is_saved(sample, call, temporary_op):
+    """The engine leaves loaded lines open for editing, and then never saves a change to them."""
+    @temporary_op("test.invoice", write=True)
+    def invoice(book, text):
+        made = book.qof.InvoiceLookupByID("1")
+        if made is None:
+            owner = business.Customer(book.qof, "1", book.default_currency(), "Someone")
+            made = business.Invoice(book.qof, "1", book.default_currency(), owner)
+        line = made.GetEntries()[0] if made.GetEntries() else business.Entry(book.qof, made)
+        line.BeginEdit()
+        line.SetDescription(text)
+        line.CommitEdit()
+        return {}
+    call("test.invoice", text="Old")
+    call.book.close()
+    with Book.open(sample) as book:
+        Direct(book)("accounts.create", name="Another", type="BANK")
+        Direct(book)("test.invoice", text="New")
+    assert "New" in rows(sample, "entries")[0]

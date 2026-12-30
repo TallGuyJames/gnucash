@@ -190,6 +190,8 @@ class Book:
         if self._guard:
             self._guard.record()
         native.disable_transaction_log()  # loading turned it back on
+        if self.sqlite and not creating:
+            native.loaded(self.qof)
 
     @classmethod
     def open(cls, path, readonly=False):

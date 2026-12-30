@@ -29,6 +29,7 @@ _recompute = _declare("xaccAccountRecomputeBalance", None, _ptr)
 _begin, _commit, _rollback, _changed = (
     _declare(name, ctypes.c_bool, _ptr, library=_extra)
     for name in ("gncweb_begin", "gncweb_commit", "gncweb_rollback", "gncweb_changed"))
+_loaded = _declare("gncweb_loaded", None, _ptr, library=_extra)
 _unsaved = _declare("gncweb_unsaved", ctypes.c_char_p, _ptr, library=_extra)
 
 # The engine rolls back an object it could not save, and says so only through this callback.
@@ -60,6 +61,11 @@ def rollback(qof_book):
 def changed(qof_book):
     """Has the open operation written anything to the database?"""
     return _changed(pointer(qof_book))
+
+
+def loaded(qof_book):
+    """Close the edits that reading a book left open."""
+    _loaded(pointer(qof_book))
 
 
 def unsaved(qof_book):
