@@ -55,7 +55,11 @@ class Reports:
         with tempfile.TemporaryDirectory(prefix="gncweb-snapshot-") as folder:
             copy = Path(folder) / "book.gnucash"
             try:
-                await asyncio.to_thread(snapshot, self.book, copy)
+                copying = asyncio.create_task(asyncio.to_thread(snapshot, self.book, copy))
+                try:
+                    await asyncio.shield(copying)
+                finally:  # If cancelled, let the thread finish before its folder is deleted.
+                    await asyncio.wait({copying})
                 return await run_report(copy, report, options)
             except ReportError as exc:
                 if exc.details:

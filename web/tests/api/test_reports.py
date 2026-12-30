@@ -4,6 +4,8 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -97,6 +99,34 @@ def test_one_at_a_time_and_a_short_queue(settings, cloudflare, fake_run):
 
     asyncio.run(test())
     assert fake_run["most"] == 1
+
+
+@pytest.mark.parametrize("stage", ["copying", "running"])
+def test_hanging_up_deletes_the_snapshot(settings, cloudflare, fake_run, tmp_path, monkeypatch, stage):
+    """The test client cancels the request outright, which is harsher than a real server."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    started = threading.Event()
+
+    def slow(book, target):
+        started.set()
+        time.sleep(0.3)
+        snapshot(book, target)
+
+    monkeypatch.setattr(api_reports, "snapshot", slow)
+
+    async def test():
+        async with running(settings, cloudflare) as client:
+            task = asyncio.create_task(client.post(f"{V1}/cash_flow/run", json={}))
+            while not (started.is_set() if stage == "copying" else fake_run["now"]):
+                await asyncio.sleep(0.01)
+            assert list(tmp_path.glob("gncweb-*"))
+            task.cancel()
+            await asyncio.wait({task})
+            assert list(tmp_path.glob("gncweb-*")) == []
+            fake_run["now"] = 0
+            assert (await client.post(f"{V1}/cash_flow/run", json={})).status_code == 200  # The slot is free.
+
+    asyncio.run(test())
 
 
 def test_pages_are_forgotten(tmp_path):
