@@ -7,7 +7,7 @@ import { Money } from '@/components/money'
 import { Notice } from '@/components/states'
 import { Button } from '@/components/ui'
 import { api, ApiError, messageOf } from '@/lib/api'
-import { asOnStatement, count, moneyColumns, summarize, type ImportDraft } from '@/lib/bank'
+import { addedAnyway, asOnStatement, count, moneyColumns, summarize, type ImportDraft } from '@/lib/bank'
 import { fetchImport, useStoreImport } from '@/lib/bank-queries'
 import { negate } from '@/lib/money'
 import { useAccounts, useWrite } from '@/lib/queries'
@@ -78,6 +78,9 @@ export function ImportConfirm({ draft, account, confirm, onClose }: { draft: Imp
   const { byId } = useAccounts()
   const heads = moneyColumns(account.type)
   const s = summarize(draft.rows)
+  const again = addedAnyway(draft.rows)
+  // Someone else may add the same rows while this is open. The refused confirm then hands them back as open choices.
+  const undecided = draft.rows.filter((r) => r.action === 'review').length
   const { ending_balance, ending_date } = draft.statement
   const action = s.add ? `Add ${count(s.add, 'transaction')}` : s.match ? `Mark ${count(s.match, 'transaction')}` : 'Finish without adding'
 
@@ -90,7 +93,13 @@ export function ImportConfirm({ draft, account, confirm, onClose }: { draft: Imp
           </li>
           {s.match > 0 && <li>{count(s.match, 'transaction')} already in the book will be marked as cleared.</li>}
           {s.skip > 0 && <li>{count(s.skip, 'row')} will be skipped.</li>}
+          {undecided > 0 && <li>{count(undecided, 'row')} {undecided === 1 ? 'needs' : 'need'} a choice before this can be imported.</li>}
         </ul>
+        {again > 0 && (
+          <Notice tone="danger">
+            {count(again, 'transaction')} to be added {again === 1 ? 'looks' : 'look'} like {again === 1 ? 'one' : 'ones'} already in the book. If {again === 1 ? 'it is' : 'they are'} the same, go back and skip {again === 1 ? 'it' : 'them'}, or the book will have {again === 1 ? 'it' : 'them'} twice.
+          </Notice>
+        )}
         {s.add > 0 && (
           <table className="ledger w-full">
             <caption className="sr-only">What will be added, by account</caption>
@@ -141,9 +150,11 @@ export function ImportConfirm({ draft, account, confirm, onClose }: { draft: Imp
         {confirm.busy && <Working rows={s.add + s.match} />}
       </div>
       <div className="flex flex-row-reverse justify-start gap-2 px-5 pb-4 pt-3">
-        <Button variant="primary" busy={confirm.busy} onClick={confirm.run}>
-          {action}
-        </Button>
+        {undecided === 0 && (
+          <Button variant="primary" busy={confirm.busy} onClick={confirm.run}>
+            {action}
+          </Button>
+        )}
         <Button disabled={confirm.busy} onClick={onClose}>
           Go back
         </Button>

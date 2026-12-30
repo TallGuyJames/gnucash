@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { ReconcileItem, ReconcileView } from '@/lib/bank'
 import { add, subtract } from '@/lib/money'
-import { account, ACCOUNTS, CHECKING, Refuse, renderApp, SUPPLIES, type Call } from '@/test/app'
+import { account, ACCOUNTS, CHECKING, LOST, Refuse, renderApp, SUPPLIES, type Call } from '@/test/app'
 
 const item = (n: number, amount: string, description: string): ReconcileItem => ({
   split_id: `${n}`.padStart(32, '0'), transaction_id: `${n}`.padStart(32, 'f'), date: `2026-03-0${n}`, num: '', description, memo: '',
@@ -69,6 +69,18 @@ describe('ticking', () => {
     await app.user.keyboard('{Enter}')
     expect(await screen.findByRole('button', { name: 'Start' })).toBeInTheDocument()
     expect(app.writes().at(-1)!.body).toEqual({ version: 'v3' })
+  })
+
+  it('says that finishing again is safe when the answer is lost', async () => {
+    const { replies, state } = server()
+    state.items.slice(0, 2).forEach((i) => (i.cleared = true))
+    const path = `POST /accounts/${CHECKING.id}/reconcile/finish`
+    const app = renderApp(`/reconcile/${CHECKING.id}`, { replies: { ...replies, [path]: LOST } })
+    await app.user.click(await screen.findByRole('button', { name: 'Finish' }))
+    expect(await screen.findByText(/Press Finish again. Nothing is done twice/)).toBeInTheDocument()
+    app.replies[path] = replies[path]
+    await app.user.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(await screen.findByRole('button', { name: 'Start' })).toBeInTheDocument()
   })
 
   it('keeps a tick that could not be saved, and does not offer to finish on it', async () => {

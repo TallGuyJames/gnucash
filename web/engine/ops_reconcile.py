@@ -167,7 +167,8 @@ def finish(book, *, id, statement_date, ending_balance, split_ids, request_id=No
     done = all(s.GetReconcile() == "y" and _reconciled_on(s) == day for s in splits)
     if (len(splits) == len(wanted) and done and balance == exact(ending)
             and _last_date(account) == day):
-        return result
+        # Asked again after a lost answer, when nothing is left to tick: say what was done.
+        return result | {"count": len(wanted) or len(_groups(account).get(day, ()))}
     if (len(splits) != len(wanted) or any(s.GetReconcile() not in OPEN for s in splits)
             or any(_day(s) > day for s in splits)):
         raise OpError("stale", "Some of the ticked transactions have changed. Check them "

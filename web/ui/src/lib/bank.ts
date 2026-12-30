@@ -57,7 +57,7 @@ export type ImportRow = {
   num: string
   /** Why this row cannot be imported. */
   problem: string | null
-  match: { kind: 'imported' | 'changed' | 'same' | 'near'; split_id: string; transaction_id: string; date: string; description: string } | null
+  match: { kind: 'imported' | 'changed' | 'same' | 'near'; split_id: string; transaction_id: string; date: string; description: string; other_id?: boolean; amount?: Decimal } | null
   suggested_account_id: string | null
   account_id: string | null
   action: RowAction
@@ -155,6 +155,9 @@ export function setRole(mapping: Mapping, column: number, role: ColumnRole | '')
 
 /** A person still has to say something about this row. */
 export const needsChoice = (r: ImportRow): boolean => r.action === 'review' || (r.action === 'add' && !r.account_id)
+
+/** Rows that will be added although the book has something like them. The one way to enter a statement twice. */
+export const addedAnyway = (rows: ImportRow[]): number => rows.filter((r) => r.action === 'add' && r.match).length
 
 export type Filter = 'all' | 'choice' | 'add' | 'match' | 'skip'
 export const inFilter = (r: ImportRow, filter: Filter): boolean =>

@@ -146,6 +146,33 @@ it('settles a statement full of doubtful rows at once, skipping first', async ()
   expect(screen.queryByRole('button', { name: 'Skip them all' })).not.toBeInTheDocument()
 })
 
+it('does not offer to finish when the same rows were added meanwhile and need a choice', async () => {
+  const { replies, next, state } = server(draftOf([row(0, { account_id: RENT.id }), row(1, { account_id: RENT.id })]))
+  const clash = () => {
+    next({ rows: state.draft.rows.map((r) => ({ ...r, action: 'review', match: near })) })
+    return new Refuse(409, 'stale', 'Some of these transactions were added while you were reviewing.')
+  }
+  const app = renderApp(`/import/${ID}`, { replies: { ...replies, [`POST /imports/${ID}/confirm`]: clash } })
+  await app.user.click(await screen.findByRole('button', { name: 'Check and import' }))
+  await app.user.click(await screen.findByRole('button', { name: 'Add 2 transactions' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(await dialog.findByText('2 rows need a choice before this can be imported.')).toBeInTheDocument()
+  expect(dialog.getByText('Some of these transactions were added while you were reviewing.')).toBeInTheDocument()
+  expect(dialog.queryByRole('button', { name: /Finish without adding|Add/ })).not.toBeInTheDocument()
+  await app.user.click(dialog.getByRole('button', { name: 'Go back' }))
+  expect(screen.getByRole('button', { name: 'Skip them all' })).toBeInTheDocument()
+})
+
+it('says before confirm that rows are about to be added twice', async () => {
+  const { replies } = server(draftOf([0, 1].map((n) => row(n, { action: 'review', match: near, account_id: RENT.id })).concat(row(2, { account_id: RENT.id }))))
+  const app = renderApp(`/import/${ID}`, { replies })
+  await app.user.click(await screen.findByRole('button', { name: 'Add them all' }))
+  await app.user.click(await screen.findByRole('button', { name: 'Check and import' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.getByText(/2 transactions to be added look like ones already in the book/)).toBeInTheDocument()
+  expect(app.writes().every((c) => c.method === 'PATCH')).toBe(true)
+})
+
 it('shows warnings above the rows and again before confirm', async () => {
   const start = draftOf([row(0, { account_id: RENT.id })])
   const { replies } = server({ ...start, statement: { ...start.statement, warnings: ['Some rows are listed twice.'] } })
@@ -205,6 +232,7 @@ describe('whole book', () => {
     await app.user.upload(await screen.findByLabelText('GnuCash file'), new File(['x'], 'books.gnucash'))
     await app.user.click(screen.getByRole('button', { name: 'Import the book' }))
     expect(app.writes()).toHaveLength(0)
+    expect(within(await screen.findByRole('dialog')).getByText(/for everyone.*Everything set up here so far.*is replaced/)).toBeInTheDocument()
     await app.user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Import the book' }))
     expect(await screen.findByText(/64 accounts and 2 transactions/)).toBeInTheDocument()
   })

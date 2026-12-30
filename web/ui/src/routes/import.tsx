@@ -237,7 +237,7 @@ function OneImport({ draft }: { draft: ImportDraft }) {
         )}
         {draft.imported_before && draft.status !== 'done' && (
           <Notice>
-            {draft.imported_before.by} already imported this same file, {showTime(draft.imported_before.at)}. Its transactions are skipped below.
+            {draft.imported_before.by} already imported this same file, {showTime(draft.imported_before.at)}. Rows that are already in the book are skipped below, or wait for your choice.
           </Notice>
         )}
         {draft.status !== 'done' && draft.statement.warnings.map((warning) => <Notice key={warning}>{warning}</Notice>)}

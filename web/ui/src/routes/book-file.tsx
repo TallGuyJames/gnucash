@@ -112,7 +112,7 @@ function Import() {
         onClose={() => !run.isPending && setAsking(false)}
         danger={false}
         title="Import this book?"
-        description={`${file?.name ?? ''} becomes this book for everyone who uses it. Anyone working here now is interrupted for a moment.`}
+        description={`${file?.name ?? ''} becomes this book for everyone who uses it. Everything set up here so far, such as the company details, is replaced by what is in the file. Anyone working here now is interrupted for a moment.`}
         confirmLabel="Import the book"
         busy={run.isPending}
         onConfirm={() => file && !run.isPending && run.mutate(file)}

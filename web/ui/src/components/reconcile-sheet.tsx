@@ -169,7 +169,9 @@ export function ReconcileSheet({ account, view, reload }: { account: Account; vi
         )}
         {finish.error && (
           <Notice tone="danger">
-            {isStale(finish.error) ? 'Someone else changed this at the same time. The list below is up to date now. Check it, then finish.' : messageOf(finish.error)}
+            {isStale(finish.error) ? 'Someone else changed this at the same time. The list below is up to date now. Check it, then finish.' : finish.error instanceof ApiError && finish.error.unconfirmed
+                ? 'The answer did not arrive, so it is not known yet whether this statement is finished. Press Finish again. Nothing is done twice.'
+                : messageOf(finish.error)}
           </Notice>
         )}
       </div>
