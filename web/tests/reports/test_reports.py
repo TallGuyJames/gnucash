@@ -869,3 +869,14 @@ def test_a_missing_or_broken_book_is_reported(tmp_path):
         with pytest.raises(ReportError) as caught:
             asyncio.run(run_report(path, "balance_sheet", DAY))
         assert caught.value.code == "engine"
+
+
+def test_a_statement_that_fails_while_loading_stops_the_report(book, requests, tmp_path):
+    """The engine goes on without the answer, and the page looks whole."""
+    path = tmp_path / "book.gnucash"
+    shutil.copyfile(book[0], path)
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("DROP TABLE taxtables;"
+                         "CREATE VIEW taxtables AS SELECT abs(-9223372036854775808) guid")
+    with pytest.raises(ReportError, match="Part of this book could not be read"):
+        asyncio.run(run_report(path, "balance_sheet", requests["balance_sheet"]))

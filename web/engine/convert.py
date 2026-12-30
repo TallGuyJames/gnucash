@@ -7,14 +7,19 @@ Prints {"accounts", "transactions"} or {"error"} as JSON, and for an import "los
 postponed dates of scheduled transactions, which the new book cannot hold. SNAPSHOT must be a copy, never the
 book that a worker has open. An upload is not trusted: memory, time and size are limited.
 """
+import contextlib
 import gzip
 import json
 import os
 import re
 import resource
+import sqlite3
 import sys
 import tempfile
 import zlib
+from pathlib import Path
+
+from . import rows
 
 LARGEST = 400 * 1024 * 1024  # unpacked
 MEMORY = 1024  # megabytes: 170,000 transactions, which is about 20 MB packed
@@ -58,19 +63,24 @@ def count(path):
 
 def run(action, source, target):
     from gnucash import GnuCashBackendException
+    from . import native
     from .book import convert_to_sqlite
     if action == "export":
         # Writes XML because the name ends in .xml. The snapshot has the worker's lock in it.
         convert_to_sqlite(source, target, snapshot=True)
         return count(target)
+    native.stop_when_out_of_memory()
     with tempfile.TemporaryDirectory(dir=os.path.dirname(target)) as folder:
         plain = os.path.join(folder, "upload")
         unpack(source, plain)
         try:
             lost = convert_to_sqlite(plain, target)
         except GnuCashBackendException:
-            raise Refused("GnuCash could not read this book. It may be damaged.") from None
-    counts = count(target)
+            raise Refused("GnuCash could not read this book. It may be damaged or too large.") from None
+    # Not through the engine. It writes to a book while it opens it, even read-only, and when
+    # memory ran out it changed the finished book to match the part it had read.
+    with contextlib.closing(sqlite3.connect(f"{Path(target).as_uri()}?mode=ro", uri=True)) as book:
+        counts = rows.counts(book)
     if not counts["accounts"]:
         raise Refused("This book has no accounts, or it is damaged.")
     return counts | {"lost_dates": lost}

@@ -56,6 +56,11 @@
 (define session-book (c-function "qof_session_get_book" '* '*))
 (define book-collection (c-function "qof_book_get_collection" '* '* '*))
 (define collection-count (c-function "qof_collection_count" unsigned-int '*))
+;; Our own addition to the engine: web/engine/sql_transaction.cpp.
+(define extra (load-foreign-library "libgncweb"))
+(define begin-loading
+  (foreign-library-function extra "gncweb_begin_loading" #:return-type uint8 #:arg-types '(*)))
+(define writes (foreign-library-function extra "gncweb_writes" #:return-type int #:arg-types '(*)))
 (define SESSION-READ-ONLY 4)
 (define QOF-DATE-FORMAT-ISO 3)
 
@@ -69,13 +74,17 @@
                    (string->pointer (string-append "sqlite3://" path) "UTF-8")
                    SESSION-READ-ONLY)
     (check)
+    (when (zero? (begin-loading session))
+      (fail "engine" "The book could not be opened." #f))
     (session-load session %null-pointer)
     (check)))
 
-;; The engine takes a table that it cannot read for an empty one. A report without some of the
+;; The engine takes a table that it cannot read for an empty one, and does not always say so. A report without some of the
 ;; transactions looks right and is wrong, so compare with the rows in the file.
 (define (check-all-loaded rows message)
   (let ((book (session-book (current-session))))
+    (when (negative? (writes book))     ; something failed while loading
+      (fail "engine" message #f))
     (for-each (match-lambda
                 ((kind . count)
                  (when (< (collection-count (book-collection book (string->pointer kind))) count)

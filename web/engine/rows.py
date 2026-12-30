@@ -17,3 +17,16 @@ def count_rows(connection):
     tables = {name for name, in connection.execute("SELECT name FROM sqlite_master")}
     return {kind: connection.execute(f"SELECT count(*) FROM {rows}").fetchone()[0]
             for kind, rows in _ROWS.items() if rows.split()[0] in tables}
+
+
+_TREE = """WITH RECURSIVE tree(guid) AS (
+    SELECT root_account_guid FROM books
+    UNION SELECT accounts.guid FROM accounts JOIN tree ON accounts.parent_guid = tree.guid) """
+
+
+def counts(connection):
+    """What ops_book.counts says of the same book."""
+    [accounts] = connection.execute(_TREE + "SELECT count(*) - 1 FROM tree").fetchone()
+    [transactions] = connection.execute(
+        _TREE + "SELECT count(DISTINCT tx_guid) FROM splits WHERE account_guid IN tree").fetchone()
+    return {"accounts": accounts, "transactions": transactions}

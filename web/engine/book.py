@@ -192,9 +192,8 @@ class Book:
                         raise BookLocked("The book is open in another program.")
                     mode = SessionOpenMode.SESSION_BREAK_LOCK
                 _let_readers_in(self.path)
-            native.disable_transaction_log()  # or loading writes a .log file beside the book
             scheme = "sqlite3" if self.sqlite else "xml"
-            self.session = gnucash.Session(f"{scheme}://{self.path}", mode)
+            self._load(f"{scheme}://{self.path}", mode, creating)
         except BaseException as error:
             if self._guard:  # keep the earlier record: it may yet prove a lock stale
                 self._guard.release(clean=False)
@@ -205,13 +204,54 @@ class Book:
         if self._guard:
             self._guard.record()
         native.disable_transaction_log()  # loading turned it back on
-        if self.sqlite and not creating:
-            if not native.loaded(self.qof):
-                self.close()
-                raise EngineFault("Could not prepare the book for writing")
-            if not _is_loaded(self.path, self.qof):
-                self.close()
-                raise EngineFault(DAMAGED)
+        if self.sqlite and not creating and not native.loaded(self.qof):
+            self.close()
+            raise EngineFault("Could not prepare the book for writing")
+
+    def _load(self, uri, mode, creating):
+        """Open the file, and change it only if the whole book was read.
+
+        The engine writes while it loads: tables that an older file lacks, and "repairs" of
+        what it could not read. A second load that writes the same shows that the file needs it.
+        """
+        before = 0
+        for _ in range(3):
+            native.disable_transaction_log()  # or loading writes a .log file beside the book
+            self.session = gnucash.Session()
+            try:
+                self.session.begin(uri, mode)
+                if creating:
+                    return
+                if not self.sqlite:
+                    self.session.load()
+                    return
+                if not native.begin_loading(self.session):
+                    raise EngineFault("Could not begin a database transaction")
+                self.session.load()
+                self.check()
+                writes = native.writes(self.qof)
+                if writes < 0 or not _is_loaded(self.path, self.qof):
+                    raise EngineFault(DAMAGED)
+                if self.readonly or writes == before:
+                    done = native.rollback if self.readonly else native.commit
+                    if not done(self.qof):
+                        raise EngineFault("Could not end the database transaction")
+                    return
+            except BaseException as error:
+                self._drop()
+                if (isinstance(error, GnuCashBackendException)
+                        and {c.ERR_BACKEND_SERVER_ERR, c.ERR_BACKEND_MISC} & {*error.errors}):
+                    raise EngineFault(DAMAGED) from error
+                raise
+            self._drop()
+            before = writes
+        raise EngineFault("The book did not read the same twice")
+
+    def _drop(self):
+        """Close the file, and keep nothing that is not yet saved."""
+        session, self.session = self.session, None
+        session.end()
+        session.destroy()
 
     @classmethod
     def open(cls, path, readonly=False):
@@ -292,7 +332,7 @@ class Book:
             if left := native.unsaved(self.qof):
                 raise EngineFault(f"The operation did not save a changed object: {left}")
         except BaseException as error:
-            changed = native.changed(self.qof)
+            changed = native.writes(self.qof)
             undone = native.rollback(self.qof)
             if isinstance(error, OpError) and (changed or not undone):
                 raise EngineFault("An operation was refused after it had begun to save") from error
@@ -306,9 +346,7 @@ class Book:
             return
         if not self.readonly and not self.sqlite:
             self.save()
-        session, self.session = self.session, None
-        session.end()
-        session.destroy()
+        self._drop()
         if self._guard:
             self._guard.release(clean=True)
 
