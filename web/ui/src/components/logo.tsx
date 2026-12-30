@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
-import { api, ApiError, fetchFile, messageOf } from '@/lib/api'
+import { api, ApiError, download, messageOf } from '@/lib/api'
 import { useWrite } from '@/lib/queries'
 import { ConfirmDialog } from './dialog'
 import { Notice, QueryState } from './states'
@@ -12,7 +12,7 @@ const MOST = 2 * 1024 * 1024
 
 /** The logo as it is now, or null when there is none. */
 const fetchLogo = () =>
-  fetchFile('/settings/logo', {}).catch((error: unknown) => {
+  download('/settings/logo').then(({ file }) => file).catch((error: unknown) => {
     if (error instanceof ApiError && error.code === 'not_found') return null
     throw error
   })

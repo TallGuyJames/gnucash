@@ -31,14 +31,14 @@ describe('what each role sees', () => {
   it('editor: can edit, but sees no admin screens and asks for no admin data', async () => {
     const app = renderApp('/users', { role: 'editor' })
     expect(await screen.findByText('Only admins can see this.')).toBeInTheDocument()
-    expect(await menu()).toEqual(['Overview', 'Accounts', 'Search', 'Reports', 'Customers', 'Invoices', 'Payments', 'Vendors', 'Bills', ...PLANNING])
+    expect(await menu()).toEqual(['Overview', 'Accounts', 'Search', 'Reconcile', 'Import', 'Reports', 'Customers', 'Invoices', 'Payments', 'Vendors', 'Bills', ...PLANNING])
     expect(app.calls.some((c) => c.path === '/users')).toBe(false)
   })
 
   it('admin: gets the admin screens', async () => {
     renderApp('/users', { role: 'admin', replies: { 'GET /users': { items: [{ email: 'pat@example.com', role: 'admin' }], next_cursor: null } } })
     expect(await screen.findByRole('combobox', { name: 'Role for pat@example.com' })).toHaveValue('admin')
-    expect(await menu()).toEqual(['Overview', 'Accounts', 'Search', 'Reports', 'Customers', 'Invoices', 'Payments', 'Vendors', 'Bills', ...PLANNING, 'People', 'History', 'Settings'])
+    expect(await menu()).toEqual(['Overview', 'Accounts', 'Search', 'Reconcile', 'Import', 'Reports', 'Customers', 'Invoices', 'Payments', 'Vendors', 'Bills', ...PLANNING, 'People', 'History', 'Whole book', 'Settings'])
   })
 })
 

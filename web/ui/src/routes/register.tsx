@@ -15,6 +15,7 @@ import { TransactionEditor } from '@/components/transaction-editor'
 import { ReconcileMark } from '@/components/transaction-view'
 import { Button, Tag } from '@/components/ui'
 import { forDisplay, isBusinessType, isSecurityType, typeInfo } from '@/lib/accounts'
+import { hasStatements } from '@/lib/bank'
 import { isIsoDate } from '@/lib/dates'
 import { mayCloseEditor, useIsPhone } from '@/lib/hooks'
 import { absolute, sign } from '@/lib/money'
@@ -163,6 +164,13 @@ function Register({ account }: { account: Account }) {
               <DownloadButton path={`/accounts/${account.id}/register.csv`} params={range} name={`${fileName(account.name)}.csv`}>
                 Download CSV
               </DownloadButton>
+              {canEdit && hasStatements(account) && (
+                <Button asChild>
+                  <Link to="/reconcile/$accountId" params={{ accountId: account.id }}>
+                    Reconcile
+                  </Link>
+                </Button>
+              )}
               {canEdit && <Button onClick={() => setEditing(true)}>Edit account</Button>}
             </>
           )}

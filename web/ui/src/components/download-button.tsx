@@ -1,7 +1,8 @@
 import { useMutation } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
 
-import { fetchFile, messageOf } from '@/lib/api'
+import { download, messageOf } from '@/lib/api'
+import { saveFile } from '@/lib/files'
 import { Notice } from './states'
 import { Button } from './ui'
 
@@ -13,21 +14,14 @@ export function DownloadButton({
   path, params = {}, name, children,
 }: {
   path: string
-  params?: Parameters<typeof fetchFile>[1]
+  params?: Parameters<typeof download>[1]
   /** What to call the file. */
   name: string
   children: string
 }) {
   const get = useMutation({
-    mutationFn: () => fetchFile(path, params),
-    onSuccess: (file) => {
-      const link = document.createElement('a')
-      link.href = URL.createObjectURL(file)
-      link.download = name
-      link.click()
-      // Some browsers read the address a moment after the click.
-      setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
-    },
+    mutationFn: () => download(path, params),
+    onSuccess: ({ file }) => saveFile(file, name),
   })
   return (
     <>

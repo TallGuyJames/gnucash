@@ -17,6 +17,11 @@ export class ApiError extends Error {
   get unconfirmed() {
     return this.code === 'network' || (this.status >= 502 && this.status <= 504)
   }
+
+  /** Our own server said something about it, so show its words. Otherwise only the page can explain. */
+  get explained() {
+    return this.code !== 'network' && this.code !== 'unexpected'
+  }
 }
 
 export const isStale = (error: unknown): boolean => error instanceof ApiError && error.code === 'stale'
@@ -56,10 +61,31 @@ function queryOf(params: Params = {}): string {
 
 type Options = { params?: Params; body?: unknown }
 
-/** Send, and sort out the answers that did not come from the app itself. */
+/** A body that is a file goes out as it is; anything else as JSON. */
+export async function api<T>(method: Method, path: string, options: Options = {}): Promise<T> {
+  const response = await send(method, path, options)
+  if (response.status === 204) return undefined as T
+  const data: unknown = await response.json().catch(() => null)
+  if (data === null) throw unreadable(response)
+  return data as T
+}
+
+/** Fetch a file, so that a refusal can be shown here instead of being saved as the file. */
+export async function download(path: string, params: Params = {}): Promise<{ file: Blob; name: string }> {
+  const response = await send('GET', path, { params })
+  const name = /filename="?([^";]+)/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? ''
+  const file = await response.blob().catch(() => {
+    throw new ApiError(0, 'network', 'The download was cut off. Try again.')
+  })
+  return { file, name }
+}
+
+const unreadable = (response: Response) =>
+  new ApiError(response.status, 'unexpected', 'The server sent an answer this page could not read. Try again.')
+
 async function send(method: Method, path: string, options: Options): Promise<Response> {
-  const file = options.body instanceof Blob ? options.body : null
   const search = queryOf(options.params)
+  const file = options.body instanceof Blob ? options.body : null
 
   let response: Response
   try {
@@ -80,36 +106,12 @@ async function send(method: Method, path: string, options: Options): Promise<Res
     throw new ApiError(401, 'signed_out', 'You have been signed out. Sign in again in another tab, then come back and try again.')
   }
   setSignedOut(false)
-  return response
-}
+  if (response.ok) return response
 
-export async function api<T>(method: Method, path: string, options: Options = {}): Promise<T> {
-  const response = await send(method, path, options)
-  if (response.status === 204) return undefined as T
   const data: unknown = await response.json().catch(() => null)
-  if (response.ok && data !== null) return data as T
-  throw refusal(response, data)
-}
-
-/** A whole file. Unlike a plain link, a refusal can be shown on the page. */
-export async function fetchFile(path: string, params: Params): Promise<Blob> {
-  const response = await send('GET', path, { params })
-  if (!response.ok) throw refusal(response, await response.json().catch(() => null))
-  try {
-    return await response.blob()
-  } catch {
-    throw new ApiError(0, 'network', 'The download stopped halfway. Try again.')
-  }
-}
-
-function refusal(response: Response, data: unknown): ApiError {
   const error = (data as { error?: { code?: string; message?: string; field?: string | null } } | null)?.error
-  return new ApiError(
-    response.status,
-    error?.code ?? 'unexpected',
-    error?.message ?? 'The server sent an answer this page could not read. Try again.',
-    error?.field ?? null,
-  )
+  if (!error?.message) throw unreadable(response)
+  throw new ApiError(response.status, error.code ?? 'unexpected', error.message, error.field ?? null)
 }
 
 /**

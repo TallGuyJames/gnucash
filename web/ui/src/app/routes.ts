@@ -7,6 +7,9 @@ import { overviewRoute } from '@/routes/overview'
 import { customerRoute, customersRoute, vendorRoute, vendorsRoute } from '@/routes/owners'
 import { newPaymentRoute, paymentRoute, paymentsRoute } from '@/routes/payments'
 import { pricesRoute } from '@/routes/prices'
+import { bookFileRoute } from '@/routes/book-file'
+import { importListRoute, importRoute } from '@/routes/import'
+import { reconcileListRoute, reconcileRoute } from '@/routes/reconcile'
 import { registerRoute } from '@/routes/register'
 import { reportRoute, reportsRoute } from '@/routes/reports'
 import { scheduledRoute } from '@/routes/scheduled'
@@ -52,4 +55,9 @@ export const routeTree = rootRoute.addChildren([
   paymentsRoute,
   newPaymentRoute,
   paymentRoute,
+  reconcileListRoute,
+  reconcileRoute,
+  importListRoute,
+  importRoute,
+  bookFileRoute,
 ])
