@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Path, Query, Request
-from fastapi.responses import Response
+from fastapi.responses import FileResponse
 
 from .. import files
 from ..auth import Editor, Viewer
@@ -46,11 +46,12 @@ async def get_file(user: Viewer, db: Db, request: Request, id: Id):
     found = db.attachment(id)
     path = files.folder(request.app.state.settings.data) / found["sha256"]
     try:
-        content = await asyncio.to_thread(path.read_bytes)
+        with path.open("rb") as file:
+            kind = files.shown_as(file.read(16))
     except FileNotFoundError:
         raise ApiError("not_found", "The file itself is missing on the server. Restore it from a backup.") from None
-    kind = files.shown_as(content)
-    return Response(content, media_type=kind or "application/octet-stream", headers={
+    # Sent in pieces: held whole, a few dozen slow downloads would use up the server's memory.
+    return FileResponse(path, media_type=kind or "application/octet-stream", headers={
         "Content-Disposition": f"{'inline' if kind else 'attachment'}; filename*=UTF-8''{quote(found['name'], safe='')}",
         "Content-Security-Policy": CSP, "Cache-Control": "no-store"})  # fmt: skip
 

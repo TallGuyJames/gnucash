@@ -66,16 +66,20 @@ enter() { # Go to a backup folder. In a folder of its own, the web server could 
     cd "$1"
 }
 
+failed=0
 store_files() { # Attached files never change, so all backups in this folder share one copy of each.
+    # A lost receipt must not stop the backup of the book. It is reported, and the script fails at the end.
     local file
     while read -r file; do
         [[ $file =~ ^[0-9a-f]{64}$ ]] || { echo "Not a file name: $file" >&2; exit 1; }
         [[ ! -e files/$file ]] || continue
         mkdir -p files
-        # Read as the owner, so that a link put there cannot make root copy something else.
-        "${as_owner[@]}" cat -- "$GNCWEB_DATA/files/$file" >files/.partial ||
-            { echo "An attached file is missing: $file" >&2; exit 1; }
-        [[ $(sha256sum <files/.partial) == "$file  -" ]] || { echo "Damaged: $file" >&2; exit 1; }
+        # Read as the owner, so that a link put there cannot make root copy something else. Only an
+        # ordinary file: a pipe or a device would never end.
+        # shellcheck disable=SC2016  # Expanded by the inner shell.
+        "${as_owner[@]}" bash -c '[[ -f $1 ]] && exec cat -- "$1"' _ "$GNCWEB_DATA/files/$file" >files/.partial ||
+            { echo "An attached file is missing or could not be copied: $file" >&2; failed=1; continue; }
+        [[ $(sha256sum <files/.partial) == "$file  -" ]] || { echo "Damaged: $file" >&2; failed=1; continue; }
         if [[ -n $service && $1 == readable ]]; then
             chgrp "$group" files files/.partial
             chmod 750 files
@@ -84,6 +88,7 @@ store_files() { # Attached files never change, so all backups in this folder sha
         sync files/.partial
         mv files/.partial "files/$file"
     done <"$work/files.txt"
+    rm -f files/.partial
 }
 
 store() { # Copy the snapshot into this folder, check the copy, and remove old ones.
@@ -127,8 +132,9 @@ name=$(date -u +%Y%m%dT%H%M%SZ)
 store readable
 echo "Saved $GNCWEB_BACKUPS/$name"
 
-[[ -n ${GNCWEB_BACKUPS_COPY:-} ]] || exit 0
+[[ -n ${GNCWEB_BACKUPS_COPY:-} ]] || exit "$failed"
 # Not created here: if it is on a disk or share that is not mounted, this must fail.
 enter "$GNCWEB_BACKUPS_COPY"
 store private
 echo "Copied to $GNCWEB_BACKUPS_COPY/$name"
+exit "$failed"

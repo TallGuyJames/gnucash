@@ -79,7 +79,8 @@ copied one after the other, so the audit log can be a moment newer than the book
 
 Attached files are kept once each in the folder `files` beside the backups, named by their SHA-256.
 Every backup shares them, and they are never removed from there, not even when somebody removes a
-file in the app. A backup fails if a file is missing or damaged.
+file in the app. If a new file is missing or damaged, the book and all other files are still backed
+up, and the backup unit fails so that you hear of it.
 
 They go to `/var/backups/gncweb`, on the same disk as the book. Keep them elsewhere too. The folder
 belongs to root: the web server can read the backups but not remove them, even if somebody takes
@@ -113,19 +114,19 @@ Then, on any machine:
        cd /var/lib/gncweb
        aside=before-restore-$(date +%Y%m%dT%H%M%S)
        install -d -o gncweb -g gncweb -m 700 data "$aside"
-       find . data -maxdepth 1 \( -name 'book.gnucash*' -o -name 'app.db*' \) -exec mv -t "$aside" {} +
+       find . data -maxdepth 1 \( -name 'book.gnucash*' -o -name 'app.db*' -o -name files \) -exec mv -t "$aside" {} +
 
 4. Copy the backup in:
 
        install -o gncweb -g gncweb -m 600 /var/backups/gncweb/<name>/book.gnucash book.gnucash
        install -o gncweb -g gncweb -m 600 /var/backups/gncweb/<name>/app.db data/app.db
 
-5. Put the attached files back. Those that are still there are left as they are:
+5. Put the attached files back. Files added after the backup stay in the folder from step 3:
 
        if [ -d /var/backups/gncweb/files ]; then
            install -d -o gncweb -g gncweb -m 700 data/files
-           cp --no-clobber /var/backups/gncweb/files/* data/files/
-           chown gncweb:gncweb data/files/* && chmod 600 data/files/*
+           find /var/backups/gncweb/files -type f -name '[0-9a-f]*' \
+               -exec install -o gncweb -g gncweb -m 600 -t data/files {} +
        fi
 
 6. Start the server with `systemctl start gncweb`, or on a new machine by running the installer

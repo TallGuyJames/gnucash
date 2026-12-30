@@ -1,5 +1,6 @@
 import os
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -111,7 +112,7 @@ def test_backup_keeps_each_file_once_and_notices_damage(client, on, settings, tm
 
     def backup():
         time.sleep(1.1)  # backups are named by the second
-        return subprocess.run([BACKUP], env=env, capture_output=True, text=True)
+        return subprocess.run([BACKUP], env=env, capture_output=True, text=True, timeout=30)
 
     first = add(client, on).json()["id"]
     assert backup().returncode == 0
@@ -125,10 +126,48 @@ def test_backup_keeps_each_file_once_and_notices_damage(client, on, settings, tm
     add(client, on, b"third")
     broken = files.folder(settings.data) / files.save(settings.data, b"third")
     broken.write_bytes(b"thir")
-    before = sorted(into.iterdir())
+    add(client, on, b"fourth")
+
+    def books():
+        return len(list(into.glob("2*")))
+
     result = backup()
     assert result.returncode and "Damaged" in result.stderr
+    assert books() == 3  # The book is saved all the same, and so are the other files.
+    assert {p.read_bytes() for p in (into / "files").iterdir()} == {PDF, b"second", b"fourth"}
     broken.unlink()
     result = backup()
-    assert result.returncode and "missing" in result.stderr
-    assert sorted(into.iterdir()) == before and len(list((into / "files").glob("[0-9a-f]*"))) == 2
+    assert result.returncode and "missing" in result.stderr and books() == 4
+    os.mkfifo(broken)
+    result = backup()
+    assert result.returncode and "missing" in result.stderr and books() == 5
+
+
+def test_a_file_sent_again_during_the_daily_job_stays(tmp_path, monkeypatch):
+    """The upload lands after the job has looked at the date of the old, unused copy."""
+    name = files.save(tmp_path, PDF)
+    path = files.folder(tmp_path) / name
+    old = time.time() - files.GRACE - 60
+    os.utime(path, (old, old))
+    upload = threading.Thread(target=files.save, args=(tmp_path, PDF))
+    unlink = Path.unlink
+
+    def late(self, **options):
+        if self.name == name:
+            upload.start()
+            upload.join(1)
+        unlink(self, **options)
+
+    monkeypatch.setattr(Path, "unlink", late)
+    files.remove_unused(tmp_path, set())
+    upload.join(10)
+    assert path.read_bytes() == PDF
+
+
+def test_a_download_is_not_held_in_memory(client, on, settings, monkeypatch):
+    big = PDF + bytes(5_000_000)
+    id = add(client, on, big).json()["id"]
+    monkeypatch.setattr(Path, "read_bytes", lambda path: pytest.fail("read whole"))
+    got = fetch(client, id)
+    assert got.content == big and got.headers["content-disposition"].startswith("inline;")
+    assert got.headers["cache-control"] == "no-store" and got.headers["content-type"] == "application/pdf"

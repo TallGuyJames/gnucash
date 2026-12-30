@@ -4,6 +4,8 @@ OnFailure=gncweb-failed@%p.service
 
 [Service]
 Type=oneshot
+# Without a limit, a backup that hangs would silently be the last one.
+TimeoutStartSec=2h
 # Root, so that the web server cannot remove its own backups. The script opens the book as the
 # service user.
 EnvironmentFile=/etc/gncweb/gncweb.env
