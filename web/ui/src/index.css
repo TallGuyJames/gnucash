@@ -55,12 +55,13 @@
   }
 
   html {
-    @apply bg-page font-sans text-base text-ink;
+    /* No font size here: it would shrink every rem, and with it small text and touch targets. */
+    @apply bg-page font-sans text-ink;
     -webkit-text-size-adjust: 100%;
   }
 
   body {
-    @apply min-h-dvh;
+    @apply min-h-dvh text-base;
   }
 
   /* Replaces react-remove-scroll. See vite.config.ts. */
