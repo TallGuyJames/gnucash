@@ -17,6 +17,11 @@ export class ApiError extends Error {
   get unconfirmed() {
     return this.code === 'network' || (this.status >= 502 && this.status <= 504)
   }
+
+  /** Our own server said something about it, so show its words. Otherwise only the page can explain. */
+  get explained() {
+    return this.code !== 'network' && this.code !== 'unexpected'
+  }
 }
 
 export const isStale = (error: unknown): boolean => error instanceof ApiError && error.code === 'stale'
@@ -38,10 +43,10 @@ const watch = (run: () => void) => {
 /** True from the first request that was sent to the sign-in page until one gets through again. */
 export const useSignedOut = () => useSyncExternalStore(watch, () => signedOut)
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 type Params = Record<string, string | boolean | null | undefined>
 
-/** Address of a file to download, for a plain link. */
+/** Address of a file to open in a new tab. To save one, use DownloadButton. */
 export function downloadUrl(path: string, params: Params): string {
   return `${BASE}${path}${queryOf(params)}`
 }
@@ -54,15 +59,40 @@ function queryOf(params: Params = {}): string {
   return query.size ? `?${query}` : ''
 }
 
-export async function api<T>(method: Method, path: string, options: { params?: Params; body?: unknown } = {}): Promise<T> {
+type Options = { params?: Params; body?: unknown }
+
+/** A body that is a file goes out as it is; anything else as JSON. */
+export async function api<T>(method: Method, path: string, options: Options = {}): Promise<T> {
+  const response = await send(method, path, options)
+  if (response.status === 204) return undefined as T
+  const data: unknown = await response.json().catch(() => null)
+  if (data === null) throw unreadable(response)
+  return data as T
+}
+
+/** Fetch a file, so that a refusal can be shown here instead of being saved as the file. */
+export async function download(path: string, params: Params = {}): Promise<{ file: Blob; name: string }> {
+  const response = await send('GET', path, { params })
+  const name = /filename="?([^";]+)/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? ''
+  const file = await response.blob().catch(() => {
+    throw new ApiError(0, 'network', 'The download was cut off. Try again.')
+  })
+  return { file, name }
+}
+
+const unreadable = (response: Response) =>
+  new ApiError(response.status, 'unexpected', 'The server sent an answer this page could not read. Try again.')
+
+async function send(method: Method, path: string, options: Options): Promise<Response> {
   const search = queryOf(options.params)
+  const file = options.body instanceof Blob ? options.body : null
 
   let response: Response
   try {
     response = await fetch(`${BASE}${path}${search}`, {
       method,
-      headers: options.body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      headers: options.body === undefined ? undefined : { 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
+      body: file ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
       credentials: 'same-origin',
       // A redirect here is always the sign-in page, which a fetch cannot follow.
       redirect: 'manual',
@@ -76,18 +106,12 @@ export async function api<T>(method: Method, path: string, options: { params?: P
     throw new ApiError(401, 'signed_out', 'You have been signed out. Sign in again in another tab, then come back and try again.')
   }
   setSignedOut(false)
-  if (response.status === 204) return undefined as T
+  if (response.ok) return response
 
   const data: unknown = await response.json().catch(() => null)
-  if (response.ok && data !== null) return data as T
-
   const error = (data as { error?: { code?: string; message?: string; field?: string | null } } | null)?.error
-  throw new ApiError(
-    response.status,
-    error?.code ?? 'unexpected',
-    error?.message ?? 'The server sent an answer this page could not read. Try again.',
-    error?.field ?? null,
-  )
+  if (!error?.message) throw unreadable(response)
+  throw new ApiError(response.status, error.code ?? 'unexpected', error.message, error.field ?? null)
 }
 
 /**

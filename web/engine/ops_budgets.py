@@ -11,6 +11,7 @@ from .values import (UNSET, check_version, content_version, format_amount, parse
                      parse_date, parse_text)
 
 FREQUENCIES = {"monthly": ("month", 1), "quarterly": ("month", 3), "yearly": ("year", 1)}
+FLOWS = (c.ACCT_TYPE_INCOME, c.ACCT_TYPE_EXPENSE)
 MOST_PERIODS = 60
 MOST_AMOUNTS = 5000
 
@@ -245,17 +246,18 @@ def report(book, *, id):
     """Budget against actual figures, for accounts with either.
 
     Each figure includes the accounts inside. Budgeted amounts are added up from those only
-    where the account has no amount of its own. Closing entries do not count.
+    where the account has no amount of its own. Closing entries do not count. `totals` has
+    all income and expenses together, for each currency.
     """
     budget = _find(book, id)
     raw = planning.read_budget(budget)
     zero = planning.numeric((0, 1))
-    rows = []
+    rows, totals = [], {}
     for account in book.root.get_descendants_sorted():
         if account.GetType() in SECURITIES or account.GetType() == c.ACCT_TYPE_TRADING:
             continue
         compared = planning.compare_budget(budget, account)
-        flows = account.GetType() in (c.ACCT_TYPE_INCOME, c.ACCT_TYPE_EXPENSE)
+        flows = account.GetType() in FLOWS
         if not (any(planned is not None for planned, _ in compared)
                 or flows and any(actual[0] for _, actual in compared)):
             continue
@@ -264,24 +266,43 @@ def report(book, *, id):
         def show(value):
             return format_amount(value.convert(
                 fraction, c.GNC_HOW_RND_ROUND_HALF_UP), fraction)
+        parent = account.get_parent()
+        currency = account.GetCommodity().get_mnemonic()
+        top = flows and (parent.is_root() or parent.GetType() not in FLOWS)
+        sums = totals.setdefault(currency, [[zero, zero] for _ in compared]) if top else None
         cells, planned_total, actual_total = [], None, zero
-        for planned, actual in compared:
+        for index, (planned, actual) in enumerate(compared):
             actual = planning.numeric(actual)
             actual_total = actual_total + actual
             if planned is not None:
                 planned = planning.numeric(planned)
                 planned_total = (planned_total or zero) + planned
+            if top:
+                sums[index][0] = sums[index][0] + (planned or zero)
+                sums[index][1] = sums[index][1] + actual
             cells.append(_cell(planned, actual, show))
-        parent = account.get_parent()
         rows.append({
             "account_id": account_id(account), "account_name": account.get_full_name(),
             "name": account.GetName(),
             "parent_id": None if parent.is_root() else account_id(parent),
             "type": c.xaccAccountTypeEnumAsString(account.GetType()),
-            "currency": account.GetCommodity().get_mnemonic(),
+            "currency": currency,
             "periods": cells, "total": _cell(planned_total, actual_total, show)})
     return _summary(raw) | {"period_dates": _periods(raw), "items": rows,
+                            "totals": [_total(book, *each) for each in totals.items()],
                             "next_cursor": None}
+
+
+def _total(book, currency, sums):
+    """All income and expenses in one currency."""
+    fraction = book.currency(currency).get_fraction()
+    zero = planning.numeric((0, 1))
+
+    def show(value):
+        return format_amount(value.convert(fraction, c.GNC_HOW_RND_ROUND_HALF_UP), fraction)
+    return {"currency": currency, "periods": [_cell(*pair, show) for pair in sums],
+            "total": _cell(sum((p for p, _ in sums), zero), sum((a for _, a in sums), zero),
+                           show)}
 
 
 def _cell(planned, actual, show):

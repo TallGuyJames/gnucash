@@ -223,7 +223,7 @@ function Toolbar({ canEdit }: { canEdit: boolean }) {
   const box = useRef<HTMLInputElement>(null)
   useShortcut('/', () => box.current?.focus())
   return (
-    <div className="hidden items-center justify-between gap-4 border-b border-rule bg-sheet px-6 py-2 md:flex">
+    <div className="hidden items-center justify-between gap-4 border-b border-rule bg-sheet px-4 xl:px-6 py-2 md:flex">
       <form
         role="search"
         className="relative w-full max-w-md"

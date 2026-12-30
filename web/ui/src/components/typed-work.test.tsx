@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { CHECKING, EUROS, PAPER, Refuse, renderApp, rowOf } from '@/test/app'
+import { CHECKING, EUROS, LOST, PAPER, Refuse, renderApp, rowOf } from '@/test/app'
 import type { Transaction } from '@/lib/types'
 
 type App = ReturnType<typeof renderApp>
@@ -137,5 +137,68 @@ describe('signed out', () => {
     app.replies[POST] = PAPER
     await app.user.click(screen.getByRole('button', { name: 'Add' }))
     await waitFor(() => expect(link).not.toBeInTheDocument())
+  })
+})
+
+describe('leaving, empty and lost saves', () => {
+  const edit = async (replies = {}) => {
+    const app = renderApp(register, { replies })
+    await app.user.click(await screen.findByRole('button', { name: 'Paper and toner' }))
+    await app.user.type(field('Description'), ' and ink')
+    return app
+  }
+
+  it('asks once before Cancel throws away changes, and not when there are none', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+    const app = await edit()
+    await app.user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(field('Description')).toHaveValue('Paper and toner and ink')
+    await app.user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit transaction' })).not.toBeInTheDocument())
+    expect(ask).toHaveBeenCalledTimes(2)
+    await app.user.click(screen.getByRole('button', { name: 'Paper and toner' }))
+    await app.user.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit transaction' })).not.toBeInTheDocument())
+    expect(ask).toHaveBeenCalledTimes(2)
+  })
+
+  it('refuses a new entry of zero, in the row and in the full editor', async () => {
+    const app = renderApp(register)
+    await fillQuickEntry(app, '0')
+    enter()
+    expect(await screen.findByText('Enter an amount above zero.')).toBeVisible()
+    await app.user.click(screen.getByRole('button', { name: 'Split' }))
+    await app.user.click(await screen.findByRole('button', { name: 'Add transaction' }))
+    expect(await screen.findByText('Enter an amount. Every line is zero.')).toBeVisible()
+    expect(app.writes()).toHaveLength(0)
+  })
+
+  it('still edits an entry that is already zero', async () => {
+    const zero = { ...PAPER, splits: PAPER.splits.map((s) => ({ ...s, value: '0.00', amount: '0.00' })) }
+    const app = await edit({ [`GET ${register}/register`]: { items: [rowOf(zero)], next_cursor: null }, [`PATCH /transactions/${PAPER.id}`]: zero })
+    await app.user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(app.writes()).toHaveLength(1))
+  })
+
+  const retry = async (now: Transaction) => {
+    let answer: unknown = LOST
+    const app = await edit({ [`PATCH /transactions/${PAPER.id}`]: () => answer, [`GET /transactions/${PAPER.id}`]: now })
+    await app.user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByRole('alert')
+    answer = new Refuse(409, 'stale', 'Changed.')
+    await app.user.click(screen.getByRole('button', { name: 'Save changes' }))
+  }
+
+  it('takes a retry as saved when the lost save did land', async () => {
+    await retry({ ...PAPER, description: 'Paper and toner and ink', version: 'v2' })
+    expect(await screen.findByText('Changes saved')).toBeVisible()
+    expect(screen.queryByText(/someone else|somebody else/i)).not.toBeInTheDocument()
+  })
+
+  it('still reports a clash when the record says something else', async () => {
+    await retry({ ...PAPER, description: 'Theirs', version: 'v2' })
+    expect(await screen.findByRole('button', { name: 'Reload' })).toBeVisible()
+    // Taken as saved, the editor would have closed.
+    expect(screen.getByRole('form', { name: 'Edit transaction' })).toBeVisible()
   })
 })

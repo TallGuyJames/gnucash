@@ -81,6 +81,8 @@ def test_first_in_first_out(call):
     found = holding(call)
     assert (found["quantity"], found["cost"], found["value"], found["unrealised_gain"]) == (
         "5.0000", "600.00", "750.00", "150.00")
+    assert call("investments.holdings")["totals"] == [
+        {"currency": "USD", "cost": "600.00", "value": "750.00", "unrealised_gain": "150.00"}]
     sale, = call("investments.gains")["items"]
     assert (sale["shares"], sale["proceeds"], sale["cost"], sale["gain"]) == (
         "15.0000", "2250.00", "1600.00", "650.00")
@@ -284,6 +286,7 @@ def test_book_with_sales_entered_elsewhere(call):
     found = holding(call)
     assert (found["quantity"], found["cost"], found["needs_gains"]) == ("5.0000", None, True)
     assert call("investments.gains")["items"][0]["gain"] is None
+    assert call("investments.holdings")["totals"][0]["cost"] is None
     refused(call, sell, "conflict", "account_id", "2026-04-05", "5", "90")
     for _ in range(2):
         done = call("investments.work_out_gains", account_id=a["Shares"],
@@ -411,6 +414,18 @@ def test_with_trading_accounts(tmp_path):
     with Book.open(path) as book:
         call = Direct(book)
         assert (call("investments.holdings"), call("accounts.list")) == before
+
+
+def test_returned_capital_is_not_in_the_gain(call):
+    """10 bought for 1000.00, 50.00 paid back, all sold for 1200.00: 250.00 was really gained.
+    The engine says 200.00, and the screens and the API say why."""
+    buy(call, "2026-01-05", "10", "100")
+    call("transactions.create", date="2026-02-05", currency="USD", splits=[
+        {"account_id": call.accounts["Shares"], "amount": "0", "value": "-50"},
+        {"account_id": call.accounts["Bank"], "value": "50"}])
+    assert holding(call)["cost"] == "950.00"
+    assert sell(call, "2026-03-05", "10", "120")["realised_gain"] == "200.00"
+    assert holding(call)["cost"] == "-50.00"
 
 
 def test_closed_period(call):

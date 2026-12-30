@@ -361,7 +361,7 @@ def work_out_gains(book, *, account_id, gain_account_id):
 @op("investments.holdings", write=False)
 def holdings(book):
     """Every account that holds shares, with what the shares cost and are worth now."""
-    items = []
+    items, totals = [], {}
     for account in book.root.get_descendants_sorted():
         if account.GetType() not in SECURITIES or account.GetPlaceholder():
             continue
@@ -387,6 +387,8 @@ def holdings(book):
         elif not quantity.num() and currency:
             value = GncNumeric(0, 1)
         last_split = max((_day(s) for s in trades if _is_stock_split(s)), default=None)
+        if shown_currency and (quantity.num() or cost):
+            totals.setdefault(commodity_name(shown_currency), []).append((cost, value))
         items.append({
             "account_id": id_of(account), "account_name": account.get_full_name(),
             "security": commodity_name(security), "symbol": security.get_mnemonic(),
@@ -403,7 +405,20 @@ def holdings(book):
                                    and price.get_time64().date() < last_split),
             # Some sales have no gain yet: see investments.work_out_gains.
             "needs_gains": needs_gains})
-    return {"items": items, "next_cursor": None}
+    return {"items": items, "next_cursor": None,
+            "totals": [_sum_holdings(book, *each) for each in totals.items()]}
+
+
+def _sum_holdings(book, currency, found):
+    """Null where one of the accounts has no figure, because the sum would be too low."""
+    fraction = book.currency(currency).get_fraction()
+    cost, value = (None if any(pair[i] is None for pair in found)
+                   else sum((pair[i] for pair in found), GncNumeric(0, 1)) for i in (0, 1))
+    return {"currency": currency,
+            "cost": None if cost is None else format_amount(cost, fraction),
+            "value": None if value is None else format_amount(value, fraction),
+            "unrealised_gain": None if cost is None or value is None
+            else format_amount(value - cost, fraction)}
 
 
 @op("investments.gains", write=False)

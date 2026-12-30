@@ -103,6 +103,24 @@ async def upcoming(user: Viewer, read: Read, days: Annotated[int, Query(ge=0, le
     return await read("scheduled.upcoming", days=days)
 
 
+@router.get("/preview")
+async def preview(
+    user: Viewer,
+    read: Read,
+    frequency: Frequency,
+    start_date: Day,
+    interval: Annotated[int, Query(ge=1, le=99)] = 1,
+    days: Annotated[list[int] | None, Query(min_length=2, max_length=2)] = None,
+    weekend: Weekend = "keep",
+    end_date: Day | None = None,
+    count: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    id: Guid | None = None,
+):
+    """The next dates of a schedule before it is saved."""
+    return await read("scheduled.preview", frequency=frequency, start_date=start_date, interval=interval, days=days,
+                      weekend=weekend, end_date=end_date, count=count, id=id)
+
+
 @router.post("/process")
 async def process(user: Editor, write: Write, body: Choices):
     """Post or skip chosen occurrences. All of them, or none."""

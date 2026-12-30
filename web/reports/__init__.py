@@ -22,6 +22,8 @@ from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 
+from web.engine.rows import DAMAGED, count_rows
+
 from .catalogue import ReportError, build_request, catalogue
 from .sanitize import CHANGED, clean, encode, encode_name
 
@@ -103,15 +105,18 @@ def _prepare(book_path, folder, request):
                 "WHERE c.namespace = 'CURRENCY' GROUP BY c.guid ORDER BY count(*) DESC, c.mnemonic LIMIT 1"
             ).fetchone()
             db.commit()
+            rows = count_rows(db)
     except (OSError, sqlite3.Error) as error:
-        raise ReportError("engine", "The book could not be read.") from error
+        damaged = type(error) is sqlite3.DatabaseError  # not one of its kinds, such as "locked"
+        raise ReportError("engine", DAMAGED if damaged else "The book could not be read.") from error
     options = [
         [section, name, kind, currency[0] if currency else "USD", field] if kind == "book_currency"
         else [section, name, kind, value, field]
         for section, name, kind, value, field in request["options"]
     ]
     (folder / "request.json").write_text(
-        json.dumps({"book": str(copy), "template": request["template"], "options": options}),
+        json.dumps({"book": str(copy), "rows": rows, "damaged": DAMAGED,
+                    "template": request["template"], "options": options}),
         encoding="utf-8",
     )
 

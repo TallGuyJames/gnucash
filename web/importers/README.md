@@ -90,4 +90,6 @@ Whole books, admins only:
     POST   /book/import      only into an empty book
 
 Importing converts the file in a limited process, then swaps it in while the worker is
-stopped. If the server dies on the way, the next start finds the old book or the new one, whole. The empty book it replaced and the uploaded file stay in `GNCWEB_DATA/replaced/`.
+stopped. Dates that were postponed in the desktop program cannot be kept: the engine saves them only
+in XML. The import then answers `conflict` with the field `confirm_lost_dates` and names them, and goes
+on only when sent again with `?confirm_lost_dates=true`. If the server dies on the way, the next start finds the old book or the new one, whole. The empty book it replaced and the uploaded file stay in `GNCWEB_DATA/replaced/`.
