@@ -258,5 +258,5 @@ def test_closed_period(bank):
     assert bank.balance() == "-4.50"
     bank.confirm(rows[:1], draft="d2")
     assert bank.balance() == "-5.50"
-    # What is there already is still recognised, and can be matched.
+    # What is there already is still recognised, but matching would change it.
     assert bank.kinds([row(0, "2026-01-05", "-4.50", fitid="A")]) == old == ["imported"]
