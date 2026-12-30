@@ -7,7 +7,7 @@ import { rootRoute } from '@/app/root'
 import { DataTable } from '@/components/data-table'
 import { DateText } from '@/components/date-text'
 import { ConfirmDialog } from '@/components/dialog'
-import { Money } from '@/components/money'
+import { NamedMoney } from '@/components/money'
 import { Page, Sheet } from '@/components/page'
 import { RowMenu } from '@/components/row-menu'
 import { Empty, Notice, QueryState } from '@/components/states'
@@ -81,7 +81,7 @@ const Heading = ({ children }: { children: string }) => <h2 className="px-4 pb-2
 
 const Amount = ({ splits, currency }: Pick<Occurrence, 'splits' | 'currency'>) => {
   const size = sizeOf(splits)
-  return size === null ? <span className="text-ink-soft">Not fixed</span> : <Money value={size} currency={currency ?? undefined} />
+  return size === null ? <span className="text-ink-soft">Not fixed</span> : <NamedMoney value={size} currency={currency ?? undefined} />
 }
 
 /** "Rent, Utilities" for a debit side: enough to recognise the entry. */

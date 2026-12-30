@@ -9,7 +9,7 @@ import { DateInput } from '@/components/date-input'
 import { DateText } from '@/components/date-text'
 import { ConfirmDialog } from '@/components/dialog'
 import { Fact } from '@/components/document-view'
-import { Money } from '@/components/money'
+import { Money, NamedMoney } from '@/components/money'
 import { Page, Sheet, ShowMore } from '@/components/page'
 import { PaymentForm } from '@/components/payment-form'
 import { Empty, ErrorState, Loading, Notice, QueryState } from '@/components/states'
@@ -46,7 +46,7 @@ export const paymentsRoute = createRoute({
     const navigate = paymentsRoute.useNavigate()
     const payments = usePaged<Payment>(['payments'], '/payments', { ...search, limit: '100' })
     const set = (change: typeof search) => void navigate({ search: { ...search, ...change }, replace: true })
-    const amount = (p: Payment) => <Money value={p.amount} currency={p.currency} />
+    const amount = (p: Payment) => <NamedMoney value={p.amount} currency={p.currency} />
     const what = (p: Payment) => <PaymentLink id={p.id}>{titleOf(p)}</PaymentLink>
     const columns: Column<Payment>[] = [
       { key: 'date', header: 'Date', cell: (p) => <DateText date={p.date} />, className: 'w-28' },
@@ -54,7 +54,7 @@ export const paymentsRoute = createRoute({
       { key: 'number', header: 'Number', cell: (p) => <span className="figures">{p.number}</span>, className: 'w-24' },
       { key: 'who', header: 'Customer or vendor', cell: (p) => <OwnerLink side={SIDES[p.owner_kind]} id={p.owner_id}>{p.owner_name}</OwnerLink> },
       { key: 'account', header: 'Account', cell: (p) => p.account_name },
-      { key: 'unused', header: 'Unused', align: 'right', cell: (p) => !isZero(p.unused) && <Money value={p.unused} currency={p.currency} />, className: 'w-28' },
+      { key: 'unused', header: 'Unused', align: 'right', cell: (p) => !isZero(p.unused) && <NamedMoney value={p.unused} currency={p.currency} />, className: 'w-28' },
       { key: 'amount', header: 'Amount', align: 'right', cell: amount, className: 'w-32' },
     ]
     return (
@@ -282,7 +282,7 @@ function PaymentDetails({ payment: p }: { payment: Payment }) {
                   {d.label}
                 </DocumentLink>
                 <span className="flex items-center gap-3">
-                  <Money value={d.amount} currency={p.currency} />
+                  <NamedMoney value={d.amount} currency={p.currency} />
                   {canEdit && p.kind === 'payment' && (
                     <Button size="sm" aria-label={`Take this off ${d.label}`} onClick={() => (unapply.reset(), setAsking(d.id))}>
                       Take off
@@ -294,7 +294,7 @@ function PaymentDetails({ payment: p }: { payment: Payment }) {
             {!isZero(p.unused) && (
               <li className="flex items-center justify-between gap-4 border-t border-rule py-1.5">
                 <span>Not used yet, kept as credit</span>
-                <Money value={p.unused} currency={p.currency} />
+                <NamedMoney value={p.unused} currency={p.currency} />
               </li>
             )}
           </ul>

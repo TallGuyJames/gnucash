@@ -430,3 +430,32 @@ it('says why an invoice cannot be posted when the account for its currency is mi
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Post' }))
   expect(await screen.findByText('Add a receivable account in EUR first.')).toBeVisible()
 })
+
+it.each([['wide', false], ['phone', true]])('names the currency of a payment that is not in the book\'s own, on a %s screen', async (_name, phone) => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: phone && query.includes('max-width'), addEventListener() {}, removeEventListener() {} }))
+  const euro = { ...PAID, id: 'p2', owner_id: 'c2', owner_name: 'Atelier Nord', currency: 'EUR', amount: '200.00', unused: '30.00' }
+  editor('/payments', { 'GET /payments': page([euro, PAID]) })
+  expect(await screen.findByText('200.00')).toHaveTextContent('200.00EUR')
+  expect(screen.getByText('120.00')).toHaveTextContent(/^120\.00$/)
+})
+
+it.each(['customer', 'vendor'] as const)('names the currency in the activity and credit of a %s in another currency', async (side) => {
+  const owner = { ...(side === 'customer' ? OWNER : VENDOR), currency: 'EUR' }
+  const path = `/${side}s/${owner.id}`
+  editor(path, {
+    [`GET ${path}/open_items`]: { owner, documents: [], credits: [{ kind: 'payment', id: 'p9', number: '', date: '2026-03-09', account_id: 'ar', available: '30.00' }] },
+    [`GET ${path}/activity`]: page([{ kind: 'payment', id: 'p9', transaction_id: 'p9', date: '2026-03-09', due_date: null, number: '', amount: '-200.00', running_balance: '45.00' }]),
+  })
+  const activity = await screen.findByRole('region', { name: 'Activity' })
+  expect(await within(activity).findByText(/200\.00/)).toHaveTextContent(/200\.00EUR$/)
+  expect(within(activity).getByText('45.00')).toHaveTextContent('45.00EUR')
+  expect(within(screen.getByRole('region', { name: 'Unused credit' })).getByText('30.00')).toHaveTextContent('30.00EUR')
+})
+
+it('names the currency of an account to reconcile that is not in the book\'s own', async () => {
+  editor('/reconcile', { 'GET /reconciliations': page([]) })
+  const list = await screen.findByRole('table', { name: 'Accounts to reconcile' })
+  const euros = within(list).getByRole('row', { name: /Euro account/ })
+  expect(euros).toHaveTextContent('0.00EUR')
+  expect(within(list).getByRole('row', { name: /Checking/ })).not.toHaveTextContent('USD')
+})

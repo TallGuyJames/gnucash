@@ -8,7 +8,7 @@ import { DataTable, type Column } from '@/components/data-table'
 import { DateText } from '@/components/date-text'
 import { DocumentTable } from '@/components/document-table'
 import { Fact } from '@/components/document-view'
-import { Money } from '@/components/money'
+import { Money, NamedMoney } from '@/components/money'
 import { OwnerDialog } from '@/components/owner-dialog'
 import { Page, Sheet, ShowMore } from '@/components/page'
 import { Empty, ErrorState, Loading, QueryState } from '@/components/states'
@@ -17,7 +17,7 @@ import { SIDES, useDocuments, useOpenItems, useOwners, useTaxTables, useTerms, t
 import type { ActivityRow, OpenItems, Owner } from '@/lib/business-types'
 import { useDebounced } from '@/lib/hooks'
 import { absolute, isZero, sign } from '@/lib/money'
-import { useMe, usePaged } from '@/lib/queries'
+import { usePaged } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
 
 export const customersRoute = createRoute({ getParentRoute: () => rootRoute, path: '/customers', component: () => <OwnerList side={SIDES.customer} /> })
@@ -42,14 +42,13 @@ export const vendorRoute = createRoute({
 function OwnerList({ side }: { side: Side }) {
   const canEdit = useCan('editor')
   const navigate = useNavigate()
-  const main = useMe().data?.currency
   const [text, setText] = useState('')
   const [all, setAll] = useState(false)
   const [adding, setAdding] = useState(false)
   const words = useDebounced(text.trim())
   const owners = useOwners(side, { text: words || undefined, active: all ? undefined : 'true' })
 
-  const amount = (o: Owner, value: string) => !isZero(value) && <Money value={value} currency={o.currency} showCurrency={Boolean(main) && o.currency !== main} />
+  const amount = (o: Owner, value: string) => !isZero(value) && <NamedMoney value={value} currency={o.currency} />
   const name = (o: Owner) => (
     <>
       <OwnerLink side={side} id={o.id}>
@@ -169,8 +168,8 @@ function OwnerDetails({ side, open }: { side: Side; open: OpenItems }) {
   const columns: Column<ActivityRow>[] = [
     { key: 'date', header: 'Date', cell: (r) => <DateText date={r.date} />, className: 'w-28' },
     { key: 'what', header: 'What', cell: activityLink },
-    { key: 'amount', header: 'Amount', align: 'right', cell: (r) => <Money value={r.amount} currency={o.currency} />, className: 'w-32' },
-    { key: 'balance', header: 'Balance', align: 'right', cell: (r) => <Money value={r.running_balance} currency={o.currency} />, className: 'w-32' },
+    { key: 'amount', header: 'Amount', align: 'right', cell: (r) => <NamedMoney value={r.amount} currency={o.currency} />, className: 'w-32' },
+    { key: 'balance', header: 'Balance', align: 'right', cell: (r) => <NamedMoney value={r.running_balance} currency={o.currency} />, className: 'w-32' },
   ]
   const address = [o.address.line1, o.address.line2, o.address.line3, o.address.line4].filter(Boolean)
   const shipping = o.shipping_address && [o.shipping_address.name, o.shipping_address.line1, o.shipping_address.line2, o.shipping_address.line3, o.shipping_address.line4].filter(Boolean)
@@ -255,7 +254,7 @@ function OwnerDetails({ side, open }: { side: Side; open: OpenItems }) {
                         <PaymentLink id={c.id}>{`Payment ${c.number}`.trim()}</PaymentLink>
                       )}
                     </span>
-                    <Money value={c.available} currency={o.currency} />
+                    <NamedMoney value={c.available} currency={o.currency} />
                   </li>
                 ))}
               </ul>
@@ -284,9 +283,9 @@ function OwnerDetails({ side, open }: { side: Side; open: OpenItems }) {
                         </p>
                       </div>
                       <div className="text-right">
-                        <Money value={r.amount} currency={o.currency} />
+                        <NamedMoney value={r.amount} currency={o.currency} />
                         <p className="text-sm text-ink-soft">
-                          Balance <Money value={r.running_balance} currency={o.currency} />
+                          Balance <NamedMoney value={r.running_balance} currency={o.currency} />
                         </p>
                       </div>
                     </div>
@@ -324,7 +323,7 @@ function OwnerDetails({ side, open }: { side: Side; open: OpenItems }) {
             <Fact label="Tax">{tax?.name ?? 'The book’s usual tax'}</Fact>
             {o.credit_limit && !isZero(o.credit_limit) && (
               <Fact label="Credit limit">
-                <Money value={o.credit_limit} currency={o.currency} />
+                <NamedMoney value={o.credit_limit} currency={o.currency} />
               </Fact>
             )}
             {o.notes && (

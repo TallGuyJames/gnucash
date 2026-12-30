@@ -8,7 +8,7 @@ import { DataTable } from '@/components/data-table'
 import { DateInput } from '@/components/date-input'
 import { DateText } from '@/components/date-text'
 import { ConfirmDialog, FormDialog } from '@/components/dialog'
-import { Money, MoneyInput } from '@/components/money'
+import { Money, MoneyInput, NamedMoney } from '@/components/money'
 import { Sheet } from '@/components/page'
 import { RowMenu } from '@/components/row-menu'
 import { Empty, Notice } from '@/components/states'
@@ -138,7 +138,7 @@ export function ReconcileSheet({ account, view, reload }: { account: Account; vi
       <div className="flex flex-wrap items-center gap-2 px-4 pb-3 md:px-0">
         <p className="mr-auto">
           Statement of <DateText date={view.statement_date} />, balance{' '}
-          <Money value={asOnStatement(view.ending_balance, account)} currency={account.currency} className="font-semibold" />{' '}
+          <NamedMoney value={asOnStatement(view.ending_balance, account)} currency={account.currency} className="font-semibold" />{' '}
           <button type="button" className="ml-1 underline underline-offset-2" onClick={() => setOpen('statement')}>
             Change
           </button>
