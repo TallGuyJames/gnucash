@@ -115,10 +115,10 @@ export function EntryRow(props: Props & { columns: number; hidden?: boolean }) {
     <>
       <tr hidden={props.hidden} className="border-b border-rule bg-band align-top">
         <td className="py-2 pl-4 pr-1">
-          <DateInput ref={q.first} form={FORM} aria-label="Date" aria-invalid={bad(q.bad.date)} value={q.date} onChange={q.setDate} className="w-[8.75rem]" />
+          <DateInput ref={q.first} form={FORM} aria-label="Date" aria-invalid={bad(q.bad.date)} value={q.date} onChange={q.setDate} className="w-[8.25rem] xl:w-[8.75rem]" />
         </td>
         <td className="px-1 py-2">
-          <Input form={FORM} aria-label="Number" value={q.typed.num} onChange={(e) => q.set({ num: e.target.value })} className="w-16" />
+          <Input form={FORM} aria-label="Number" value={q.typed.num} onChange={(e) => q.set({ num: e.target.value })} className="w-14 xl:w-16" />
         </td>
         <td className="px-1 py-2">
           <Input

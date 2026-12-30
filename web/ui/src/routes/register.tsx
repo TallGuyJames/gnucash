@@ -100,8 +100,8 @@ function Register({ account }: { account: Account }) {
     { key: 'description', header: 'Description', className: 'w-[34%]', cell: description },
     { key: 'transfer', header: 'Other account', className: 'w-[26%]', cell: (r: RegisterRow) => r.transfer_label },
     { key: 'state', header: <span className="sr-only">Reconciled</span>, className: 'w-8', cell: mark },
-    { key: 'debit', header: info.debit, align: 'right' as const, className: 'min-w-[7rem]', cell: (r: RegisterRow) => inColumn(r, 1) },
-    { key: 'credit', header: info.credit, align: 'right' as const, className: 'min-w-[7rem]', cell: (r: RegisterRow) => inColumn(r, -1) },
+    { key: 'debit', header: info.debit, align: 'right' as const, className: 'min-w-[6.5rem] xl:min-w-[7rem]', cell: (r: RegisterRow) => inColumn(r, 1) },
+    { key: 'credit', header: info.credit, align: 'right' as const, className: 'min-w-[6.5rem] xl:min-w-[7rem]', cell: (r: RegisterRow) => inColumn(r, -1) },
     { key: 'balance', header: 'Balance', align: 'right' as const, className: 'min-w-[8rem]', cell: balance },
   ]
 
