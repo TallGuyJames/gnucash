@@ -16,6 +16,8 @@ One server owns one book. Cloudflare Access must sit in front of it: the server 
    run `systemctl daemon-reload`.
 6. Put the book at the path in `GNCWEB_BOOK`, owned by `gncweb`. It must be in SQLite format
    and closed everywhere else. `web/engine/README.md` says how to convert an XML book.
+   To start an empty book, run this as `gncweb` in `/opt/gncweb`:
+   `. web/env.sh && python3 -c 'from web.engine.book import Book; Book.create("/var/lib/gncweb/book.gnucash").close()'`.
    Do not rename the machine while the server runs: the lock in the book names the host.
 7. Run `systemctl enable --now gncweb gncweb-backup.timer`.
 
