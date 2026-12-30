@@ -116,6 +116,7 @@ def test_manage_people(call, audit):
     new = call("POST", "/users", {"email": " New@Example.com ", "role": "viewer"}, role="admin", expect=201)
     assert (new["email"], new["role"], new["created_by"]) == ("new@example.com", "viewer", ADMIN)
     call("POST", "/users", {"email": "new@example.com", "role": "admin"}, role="admin", expect=409)
+    call("POST", "/users", {"email": "a\x1b[31m@example.com", "role": "viewer"}, role="admin", expect=422)
     call("POST", "/users", {"email": "nope", "role": "viewer"}, role="admin", expect=422)
     call("POST", "/users", {"email": "x@example.com", "role": "owner"}, role="admin", expect=422)
     assert call("PATCH", "/users/NEW@example.com", {"role": "editor"}, role="admin")["role"] == "editor"

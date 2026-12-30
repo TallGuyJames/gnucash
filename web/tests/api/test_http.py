@@ -45,7 +45,7 @@ def test_crash_in_a_route_is_a_plain_error(settings, cloudflare):
 
 @pytest.mark.parametrize(
     "origin",
-    [None, "", "null", "https://evil.example.com", f"{ORIGIN}.evil.com", f"{ORIGIN}:444", "ftp://books.example.com"],
+    [None, "", "null", "https://evil.example.com", f"{ORIGIN}.evil.com", f"{ORIGIN}:444", "ftp://books.example.com", "https://["],
 )
 def test_writes_need_the_same_origin(client, book, origin):
     sent = headers()

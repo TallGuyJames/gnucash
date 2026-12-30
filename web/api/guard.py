@@ -79,7 +79,7 @@ class Guard:
             if started:
                 raise
             if not isinstance(exc, ApiError):
-                log.exception("Unhandled error on %s %s", scope["method"], scope["path"])
+                log.exception("Unhandled error on %s %r", scope["method"], scope["path"])
                 exc = ApiError("internal", "Something went wrong on the server.")
             await error_response(exc)(scope, receive, send_with_headers)
 
@@ -101,8 +101,11 @@ class Guard:
         else:
             # A browser cannot be made to lie about Host. The scheme is not compared, because
             # TLS ends in front of this server.
-            parts = urlsplit(origin)
-            same = parts.scheme in ("http", "https") and parts.netloc == headers.get("host", "").lower() != ""
+            try:
+                parts = urlsplit(origin)
+                same = parts.scheme in ("http", "https") and parts.netloc == headers.get("host", "").lower() != ""
+            except ValueError:
+                same = False
         if not same:
             raise ApiError("forbidden", "This request did not come from the app.")
 

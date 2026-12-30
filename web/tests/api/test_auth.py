@@ -5,6 +5,8 @@ import hmac
 import json
 import time
 
+import httpx
+import jwt
 import pytest
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import APIRouter, FastAPI
@@ -370,3 +372,12 @@ def test_role_lost_while_the_body_is_still_arriving(client, app, change):
 
     assert client.portal.call(send) == 403
     assert db.user("back@example.com") is None
+
+
+def test_hostile_token_is_refused_and_cannot_forge_a_log_line(client, caplog):
+    deep = base64.urlsafe_b64encode(b"[" * 20000).decode()
+    forged = jwt.encode({"email": ADMIN}, KEY, "RS256", headers={"kid": "one", "crit": ["x\nERROR root: forged"]})
+    for value in (f"{deep}.e30.x", forged, token(exp=float("inf"))):
+        refused(ask(client, value))
+    assert len(caplog.records) >= 3
+    assert not any("\n" in record.getMessage() for record in caplog.records)

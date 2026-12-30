@@ -125,8 +125,8 @@ class Auth:
                 leeway=10,
                 options={"require": ["exp", "iat", "iss", "aud"]},
             )
-        except (jwt.PyJWTError, ValueError) as exc:
-            log.warning("Refused a sign-in token: %s", exc)
+        except (jwt.PyJWTError, ValueError, OverflowError, RecursionError) as exc:
+            log.warning("Refused a sign-in token: %.200r", exc)  # Quoted: the sender chose some of it.
             raise ApiError("unauthenticated", SIGN_IN) from None
         try:
             return clean_email(claims.get("email") or "")
