@@ -110,12 +110,6 @@ async def process(user: Editor, write: Write, body: Choices):
     return await write(user, "scheduled.process", args, request_id=body.request_id)
 
 
-@router.post("/run-automatic")
-async def run_automatic(user: Editor, write: Write):
-    """Post what is due and set to post by itself. Calling it again does no harm."""
-    return await write(user, "scheduled.run_automatic", {})
-
-
 @router.get("/{id}")
 async def get(user: Viewer, read: Read, id: Guid):
     return await read("scheduled.get", id=id)
