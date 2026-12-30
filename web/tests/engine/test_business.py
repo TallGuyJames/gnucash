@@ -6,7 +6,7 @@ and the receivable account equal to what the documents and unused payments add u
 import datetime
 import random
 import threading
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from fractions import Fraction
 
 import pytest
