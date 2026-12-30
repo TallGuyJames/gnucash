@@ -148,4 +148,5 @@ jobs:
         run: |
           useradd --create-home tester
           chown -R tester .
+          # shellcheck disable=SC2016 # Expanded by the inner shell.
           runuser -u tester -- bash -euc '. web/env.sh; python3 -m pytest -n 4 -rs "web/tests/$1"' test "${{ matrix.group }}"

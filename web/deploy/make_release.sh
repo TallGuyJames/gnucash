@@ -18,7 +18,9 @@ cd "$(git -C "$(dirname "$(readlink -f "$0")")" rev-parse --show-toplevel)"
 fail() { echo "$*" >&2; exit 1; }
 cached() { sed -n "s/^$1:[A-Z]*=//p" "$build/CMakeCache.txt"; }
 
-[[ -z $(git status --porcelain) ]] || fail "Commit or remove these changes first: $(git status --short | head -5)"
+# CMake rewrites this list of translatable files in the source folder. It does not matter here.
+changes=$(git status --porcelain -- . ':(exclude)po/POTFILES.in')
+[[ -z $changes ]] || fail "Commit or remove these changes first: $changes"
 commit=$(git rev-parse HEAD)
 source=$(cached CMAKE_HOME_DIRECTORY)
 prefix=$(cached CMAKE_INSTALL_PREFIX)
@@ -26,7 +28,8 @@ prefix=$(cached CMAKE_INSTALL_PREFIX)
 [[ $(cached CMAKE_BUILD_TYPE) != Debug ]] || fail "This is a debug build"
 # The web app may differ from the build's checkout. The engine may not.
 if [[ $(realpath "$source") != "$PWD" ]]; then
-    git -C "$source" diff --quiet "$commit" -- . ':(exclude)web' ':(exclude).github' ||
+    git -C "$source" diff --quiet "$commit" -- . ':(exclude)web' ':(exclude).github' \
+        ':(exclude)po/POTFILES.in' ||
         fail "$build was made from different engine source, in $source"
 fi
 
