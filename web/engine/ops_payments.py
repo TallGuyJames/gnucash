@@ -315,6 +315,10 @@ def unapply(book, *, id, version, document_id):
     check_version(version, now["version"])
     if now["kind"] == "credit":
         raise conflict("Undo this use of the credit note instead.")
+    if now["kind"] == "refund":
+        # Nothing could use a refund that is set against nothing, and the credit note would
+        # look unused although its money has gone.
+        raise conflict("Undo the refund instead.")
     if document_id not in {d["id"] for d in now["documents"]}:
         raise invalid("This payment is not on that document.", "document_id")
     if transaction.GetReadOnly() or transaction.IsReadonlyByPostedDate():

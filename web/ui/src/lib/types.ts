@@ -1,0 +1,102 @@
+import type { Decimal } from './money'
+
+// The shapes in web/ARCHITECTURE.md.
+
+export type Role = 'viewer' | 'editor' | 'admin'
+
+export type Me = {
+  email: string
+  role: Role
+  /** The business this book belongs to. */
+  instance_name?: string | null
+  accent?: string | null
+  /** The book's main currency. */
+  currency?: string | null
+}
+
+export type AccountType =
+  | 'BANK' | 'CASH' | 'ASSET' | 'CREDIT' | 'LIABILITY' | 'STOCK' | 'MUTUAL' | 'INCOME' | 'EXPENSE' | 'EQUITY'
+  | 'RECEIVABLE' | 'PAYABLE' | 'TRADING' | 'ROOT'
+
+export type Account = {
+  id: string
+  name: string
+  full_name: string
+  code: string
+  description: string
+  type: AccountType
+  parent_id: string | null
+  /** 'USD', or 'NASDAQ::ACME' for a security. */
+  currency: string
+  placeholder: boolean
+  hidden: boolean
+  /** Engine sign: debits positive. Show it through `forDisplay`. */
+  balance: Decimal
+  reconciled_balance: Decimal
+  /** Own balance plus every account below it. */
+  total_balance?: Decimal
+  version: string
+}
+
+/** n not reconciled, c cleared, y reconciled, f frozen, v void. */
+export type Reconcile = 'n' | 'c' | 'y' | 'f' | 'v'
+
+export type Split = {
+  id: string
+  account_id: string
+  account_name: string
+  memo: string
+  action: string
+  /** In the transaction's currency. */
+  value: Decimal
+  /** In the account's currency. */
+  amount: Decimal
+  reconcile: Reconcile
+}
+
+export type Transaction = {
+  id: string
+  date: string
+  num: string
+  description: string
+  notes: string
+  currency: string
+  splits: Split[]
+  void: boolean
+  void_reason: string | null
+  /** Why the engine will not let this be edited, such as a posted invoice. */
+  read_only_reason?: string | null
+  version: string
+}
+
+export type RegisterRow = {
+  transaction: Transaction
+  split_id: string
+  amount: Decimal
+  running_balance: Decimal
+  transfer_label: string
+}
+
+export type Page<T> = { items: T[]; next_cursor: string | null }
+
+export type User = { email: string; role: Role }
+
+export type AuditEntry = {
+  id: string | number
+  at: string
+  email: string
+  op: string
+  object_id: string | null
+  /** 'unknown': the server stopped before it could tell whether this was saved. */
+  outcome: 'ok' | 'unknown'
+  before: unknown
+  after: unknown
+}
+
+export type Dashboard = {
+  currency?: string
+  cash?: Decimal | null
+  receivables?: Decimal | null
+  payables?: Decimal | null
+  recent?: Transaction[] | null
+}

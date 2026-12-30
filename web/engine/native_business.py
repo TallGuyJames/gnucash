@@ -38,6 +38,7 @@ class _AccountValue(ctypes.Structure):
 
 _get_guid = _declare("qof_instance_get_guid", c_void_p, c_void_p)
 _set_dirty = _declare("qof_instance_set_dirty", None, c_void_p)
+_mark_clean = _declare("qof_instance_mark_clean", None, c_void_p)
 _neutral_time = _declare("gnc_dmy2time64_neutral", c_int64, c_int, c_int, c_int)
 _owner_from_lot = _declare("gncOwnerGetOwnerFromLot", c_int, c_void_p, POINTER(_Owner))
 _end_owner = _declare("gncOwnerGetEndOwner", POINTER(_Owner), POINTER(_Owner))
@@ -101,6 +102,11 @@ def guid(obj):
 def mark_changed(obj):
     """Make the next commit of an object write it out."""
     _set_dirty(pointer(obj))
+
+
+def mark_unchanged(obj):
+    """Keep the next commit of an object from writing it out."""
+    _mark_clean(pointer(obj))
 
 
 def day_time(day):

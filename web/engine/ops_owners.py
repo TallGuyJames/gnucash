@@ -337,7 +337,9 @@ def _aging(book, side, date, based_on, owner_id):
                 continue
             row = group["owners"].setdefault(owner[1], dict.fromkeys((*BUCKETS, "credit"), 0))
             document = lot_document(lot)
-            if document is None or c.gncInvoiceGetIsCreditNote(document):
+            # A payment can be older than its document. Until then it is money held for them.
+            if (document is None or c.gncInvoiceGetIsCreditNote(document)
+                    or c.gncInvoiceGetDatePosted(document).date() > day):
                 row["credit"] += amount
                 continue
             start = (due_day(document) if based_on == "due"

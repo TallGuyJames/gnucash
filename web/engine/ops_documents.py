@@ -45,6 +45,12 @@ def _entries(document):
     return c.gncInvoiceGetEntries(document)
 
 
+def _stored_discount(discount, kind, credit_note):
+    """The engine keeps a credit note's quantities negative, but takes a fixed discount as it
+    is, so it would add to the credit. Kept negative too, it takes away as on an invoice."""
+    return -discount if credit_note and kind == c.GNC_AMT_TYPE_VALUE else discount
+
+
 def _serialize_line(book, document, side, entry, fraction):
     get = lambda name: getattr(c, f"gncEntryGet{side.entry}{name}")(entry)  # noqa: E731
     credit_note = c.gncInvoiceGetIsCreditNote(document)
@@ -71,7 +77,8 @@ def _serialize_line(book, document, side, entry, fraction):
             entry, True, side.is_customer, credit_note)), fraction),
     }
     if side.is_customer:
-        line |= {"discount": money(nb.exact(get("Discount"))),
+        line |= {"discount": money(_stored_discount(nb.exact(get("Discount")),
+                                                    get("DiscountType"), credit_note)),
                  "discount_type": _key(_DISCOUNT_TYPES, get("DiscountType")),
                  "discount_how": _key(_DISCOUNT_HOW, get("DiscountHow"))}
     return line
@@ -180,7 +187,7 @@ def _defaults(book, side, owner, day):
             "discount_type": "percent", "discount_how": "before_tax"}
 
 
-def _read_lines(book, side, currency, lines, defaults, existing={}, current={}):
+def _read_lines(book, side, currency, credit_note, lines, defaults, existing={}, current={}):
     if not isinstance(lines, list) or len(lines) > MAX_LINES:
         raise invalid(f"Send a list of at most {MAX_LINES} lines.", "lines")
     checked, used = [], set()
@@ -211,7 +218,8 @@ def _read_lines(book, side, currency, lines, defaults, existing={}, current={}):
         table = full["tax_table_id"]
         if table is not None:
             table = original_tax_table(find_tax_table(book, table, f"{at}.tax_table_id"))
-            _check_tax_table(book, table, currency, f"{at}.tax_table_id")
+            _check_tax_table(book, table, currency, credit_note and taxable,
+                             f"{at}.tax_table_id")
         elif taxable and not (entry is not None and current[given["id"]]["taxable"]
                               and current[given["id"]]["tax_table_id"] is None):
             raise invalid("Choose a tax table for this line, or mark it as not taxable.",
@@ -262,8 +270,12 @@ def _check_account(account, currency, field):
         raise invalid(f"Choose an account in {currency}, like the rest of the document.", field)
 
 
-def _check_tax_table(book, table, currency, field):
-    for account_id, _, _ in nb.tax_entries(table):
+def _check_tax_table(book, table, currency, credited, field):
+    for account_id, kind, amount in nb.tax_entries(table):
+        if credited and kind == c.GNC_AMT_TYPE_VALUE and amount:
+            # The engine would charge it once more instead of giving it back.
+            raise invalid("A credit note cannot use a tax with a fixed amount. Mark the line as "
+                          "not taxable, and add the tax as a line of its own.", field)
         account = book.find_account(account_id)
         if account is None or commodity_name(account.GetCommodity()) != currency:
             raise invalid(f"That tax table uses an account that is not in {currency}.", field)
@@ -288,7 +300,9 @@ def _apply_line(book, document, side, line, position):
     put("TaxTable", line.table)
     put("TaxIncluded", line.tax_included)
     if side.is_customer:
-        put("Discount", raw(line.discount))
+        discount = _stored_discount(nb.exact(line.discount), line.discount_type,
+                                    c.gncInvoiceGetIsCreditNote(document))
+        put("Discount", raw(gnucash.GncNumeric(discount.numerator, discount.denominator)))
         put("DiscountType", line.discount_type)
         put("DiscountHow", line.discount_how)
     if line.entry is None:
@@ -362,7 +376,7 @@ def _create(book, side, owner_id, date_opened, number, terms_id, reference, note
         given["number"] = number
     header = _read_header(book, side, None, given)
     currency = side.get(owner, "Currency")
-    checked = _read_lines(book, side, c.gnc_commodity_get_mnemonic(currency), lines,
+    checked = _read_lines(book, side, c.gnc_commodity_get_mnemonic(currency), credit_note, lines,
                           _defaults(book, side, owner, header["date_opened"]))
     if "number" not in header:
         header["number"] = new_number(
@@ -397,7 +411,7 @@ def _update(book, side, id, version, given, lines):
         owner = find_owner(book, side, now["owner_id"])
         day = c.gncInvoiceGetDateOpened(document).date()
         checked = _read_lines(
-            book, side, now["currency"], lines,
+            book, side, now["currency"], now["credit_note"], lines,
             _defaults(book, side, owner, header.get("date_opened", day)),
             {nb.guid(e): e for e in _entries(document)}, {x["id"]: x for x in now["lines"]})
     c.gncInvoiceBeginEdit(document)
@@ -442,7 +456,7 @@ def _post(book, side, id, version, date, due_date, account_id, memo, apply_credi
         _check_account(book.account(line["account_id"], field), now["currency"], field)
         if line["taxable"] and line["tax_table_id"]:
             _check_tax_table(book, find_tax_table(book, line["tax_table_id"]), now["currency"],
-                             f"lines.{index}.tax_table_id")
+                             now["credit_note"], f"lines.{index}.tax_table_id")
     terms = c.gncInvoiceGetTerms(document)
     due = (parse_date(due_date, "due_date") if due_date is not None
            else terms_due(terms, day) if terms is not None else day)
