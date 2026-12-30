@@ -72,6 +72,10 @@ Copy `account-dialog.tsx` for a form with react-hook-form, zod, clashes and fiel
 - A `body` that is a `File` or `Blob` goes out as it is. `download(path)` fetches a file, so that a
   refusal can be shown.
 - Mark a bar that sticks to the bottom with `data-bottom-bar`, and toasts keep clear of its button.
+- A list that opens an editor in place calls `mayCloseEditor()` before it opens another row, so typed work is
+  never dropped unseen.
+- Ignore typing while a save is on its way (see `edit` in `transaction-editor.tsx`), and when a form clears itself
+  after a save, move the focus first: leaving a money field writes its tidied text back.
 
 ## Look
 
@@ -79,6 +83,9 @@ A ledger pad: green-tinted paper, banded rows, red ink for negatives, a double r
 total (`.grand-total`). The company's colour fills the side bar and the main button and nothing else,
 so nobody posts to the wrong book. Use the colour names in `tailwind.config.js`, never raw colours;
 they carry light and dark. Text is sentence case and plain.
+
+`md:` starts at 1120px, the least width that holds the side bar and a full register. Below it `useIsPhone()` is
+true and rows are stacked, on tablets too. The two must stay equal.
 
 ## Content security policy
 

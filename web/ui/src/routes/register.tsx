@@ -17,7 +17,7 @@ import { forDisplay, isBusinessType, isSecurityType, typeInfo } from '@/lib/acco
 import { downloadUrl } from '@/lib/api'
 import { hasStatements } from '@/lib/bank'
 import { isIsoDate } from '@/lib/dates'
-import { useIsPhone } from '@/lib/hooks'
+import { mayCloseEditor, useIsPhone } from '@/lib/hooks'
 import { absolute, sign } from '@/lib/money'
 import { useAccounts, useMe, useRegister } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
@@ -63,7 +63,10 @@ function Register({ account }: { account: Account }) {
   const parent = account.parent_id ? byId.get(account.parent_id) : undefined
 
   const quick = canEdit && !account.placeholder && !isBusinessType(account.type) && !isSecurityType(account.type)
-  const open = (row: RegisterRow) => setHeld((h) => (h?.split === row.split_id ? h : { split: row.split_id, rows }))
+  const open = (row: RegisterRow) => {
+    if (held?.split === row.split_id || (held && !mayCloseEditor())) return
+    setHeld({ split: row.split_id, rows })
+  }
   const close = () => setHeld(null)
 
   const description = (r: RegisterRow) => {
@@ -93,7 +96,7 @@ function Register({ account }: { account: Account }) {
 
   const columns = [
     { key: 'date', header: 'Date', className: 'whitespace-nowrap', cell: (r: RegisterRow) => <DateText date={r.transaction.date} /> },
-    { key: 'num', header: 'No.', cell: (r: RegisterRow) => <span className="figures">{r.transaction.num}</span> },
+    { key: 'num', header: 'No.', cell: (r: RegisterRow) => <span className="figures whitespace-normal">{r.transaction.num}</span> },
     { key: 'description', header: 'Description', className: 'w-[34%]', cell: description },
     { key: 'transfer', header: 'Other account', className: 'w-[26%]', cell: (r: RegisterRow) => r.transfer_label },
     { key: 'state', header: <span className="sr-only">Reconciled</span>, className: 'w-8', cell: mark },
@@ -195,7 +198,7 @@ function Register({ account }: { account: Account }) {
                 columns={columns}
                 rows={rows}
                 rowKey={(r) => r.split_id}
-                entry={quick && adding === null && !held ? <EntryRow account={account} recent={query.items} onSplit={setAdding} columns={columns.length} /> : undefined}
+                entry={quick && adding === null ? <EntryRow hidden={held !== null} account={account} recent={query.items} onSplit={setAdding} columns={columns.length} /> : undefined}
                 expanded={editor}
                 onRowClick={open}
                 rowClassName={(r) => (r.transaction.void ? 'text-ink-soft' : undefined)}

@@ -22,6 +22,8 @@ export function Modal({ open, onClose, title, description, children, wide }: Mod
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/45" />
         <Dialog.Content
           data-modal-open
+          // A stray click beside the form must not throw away what was typed. Escape and Cancel close it.
+          onInteractOutside={(e) => e.preventDefault()}
           {...(description ? {} : { 'aria-describedby': undefined })}
           className={cn(
             'fixed z-40 flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-lg bg-sheet shadow-2xl',

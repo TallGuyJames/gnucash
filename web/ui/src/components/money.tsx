@@ -47,7 +47,7 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(function
       value={value}
       onChange={(e) => onChange(e.target.value)}
       onBlur={(e) => {
-        const read = parseInput(value)
+        const read = parseInput(value, currency)
         const tidy = read === null ? null : withPlaces(read, currencyPlaces(currency))
         if (tidy !== null && tidy !== value) onChange(tidy)
         onBlur?.(e)

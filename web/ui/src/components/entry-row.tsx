@@ -3,6 +3,7 @@ import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { typeInfo } from '@/lib/accounts'
 import { api, ApiError, messageOf, useRequestId } from '@/lib/api'
 import { today } from '@/lib/dates'
+import { useUnsavedWarning } from '@/lib/hooks'
 import { useAccounts, useWrite } from '@/lib/queries'
 import { blankLine, finish, type Draft, type Problems } from '@/lib/splits'
 import type { Account, RegisterRow, Transaction } from '@/lib/types'
@@ -27,10 +28,13 @@ function useQuickEntry({ account, recent, onSplit }: Props) {
   const requestId = useRequestId()
   const first = useRef<HTMLInputElement>(null)
   const empty = { num: '', description: '', other: null as string | null, debit: '', credit: '' }
-  const [date, setDate] = useState(today)
+  const [date, writeDate] = useState(today)
   const [typed, setTyped] = useState(empty)
   const [problems, setProblems] = useState<Problems>({ lines: {} })
-  const set = (change: Partial<typeof empty>) => setTyped((t) => ({ ...t, ...change }))
+  // While a save is on its way the row stays as it was sent. Anything typed now would vanish with it.
+  const set = (change: Partial<typeof empty>) => !add.isPending && setTyped((t) => ({ ...t, ...change }))
+  const setDate = (iso: string) => !add.isPending && writeDate(iso)
+  useUnsavedWarning(Object.values(typed).some(Boolean), { staysOpen: true })
 
   const draft = (): Draft => {
     const here = blankLine({ account_id: account.id, debit: typed.debit, credit: typed.credit })
@@ -46,11 +50,12 @@ function useQuickEntry({ account, recent, onSplit }: Props) {
     {
       onSuccess: () => {
         requestId.done()
+        // Same date, next slip of paper. Move first: leaving a field tidies it, which would
+        // put this amount back into the row that was just cleared.
+        first.current?.focus()
         setTyped(empty)
         setProblems({ lines: {} })
         toast('Transaction added')
-        // Same date, next slip of paper.
-        first.current?.focus()
       },
     },
   )
@@ -97,14 +102,14 @@ function useQuickEntry({ account, recent, onSplit }: Props) {
 }
 
 /** First row of the register: date, number, description, account, amount, Enter. */
-export function EntryRow(props: Props & { columns: number }) {
+export function EntryRow(props: Props & { columns: number; hidden?: boolean }) {
   const { account } = props
   const q = useQuickEntry(props)
   const { debit, credit } = typeInfo(account.type)
   const bad = (yes: boolean) => (yes ? true : undefined)
   return (
     <>
-      <tr className="border-b border-rule bg-band align-top">
+      <tr hidden={props.hidden} className="border-b border-rule bg-band align-top">
         <td className="py-2 pl-4 pr-1">
           <DateInput ref={q.first} form={FORM} aria-label="Date" aria-invalid={bad(q.bad.date)} value={q.date} onChange={q.setDate} className="w-[8.75rem]" />
         </td>
@@ -159,7 +164,7 @@ export function EntryRow(props: Props & { columns: number }) {
         </td>
       </tr>
       {q.message && (
-        <tr className="bg-band">
+        <tr hidden={props.hidden} className="bg-band">
           <td colSpan={props.columns} role="alert" className="px-4 pb-2 text-negative">
             {q.message}
           </td>

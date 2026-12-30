@@ -4,10 +4,10 @@ import { Link, Outlet, useNavigate } from '@tanstack/react-router'
 import { Check, ChevronsUpDown, Menu as MenuIcon, Plus, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { Empty, ErrorState, Loading } from '@/components/states'
+import { Empty, ErrorState, Loading, Notice } from '@/components/states'
 import { Toaster } from '@/components/toast'
 import { Button, Input } from '@/components/ui'
-import { ApiError } from '@/lib/api'
+import { ApiError, useSignedOut } from '@/lib/api'
 import { useShortcut } from '@/lib/hooks'
 import { useMe } from '@/lib/queries'
 import { atLeast } from '@/lib/roles'
@@ -30,8 +30,40 @@ export function Shell() {
       </Empty>
     )
   }
-  if (!me.data) return <ErrorState error={me.error} retry={() => void me.refetch()} />
-  return <SignedIn me={me.data} />
+  if (!me.data) {
+    return (
+      <>
+        <ErrorState error={me.error} retry={() => void me.refetch()} />
+        <SignInAgain />
+      </>
+    )
+  }
+  return (
+    <>
+      <SignedIn me={me.data} />
+      <SignInAgain />
+    </>
+  )
+}
+
+/** Stays in view, over any open form, until a request gets through again. */
+function SignInAgain() {
+  if (!useSignedOut()) return null
+  return (
+    <div className="pointer-events-auto fixed inset-x-3 bottom-3 z-50 mx-auto max-w-2xl rounded bg-sheet shadow-lg">
+      <Notice
+        actions={
+          <Button asChild size="sm">
+            <a href="/" target="_blank" rel="noopener">
+              Sign in again
+            </a>
+          </Button>
+        }
+      >
+        You have been signed out. Sign in again in a new tab, then come back here. What you typed on this page is still here.
+      </Notice>
+    </div>
+  )
 }
 
 function SignedIn({ me }: { me: Me }) {
@@ -45,13 +77,13 @@ function SignedIn({ me }: { me: Me }) {
       </a>
 
       {/* The spine of this company's book: name and colour stay in view on every screen. */}
-      <div className="hidden bg-spine text-spine-ink md:block">
+      <header className="hidden bg-spine text-spine-ink md:block">
         <div className="sticky top-0 flex h-dvh flex-col border-l-4 border-accent">
           <Spine me={me} name={name} />
         </div>
-      </div>
+      </header>
 
-      <div className="sticky top-0 z-30 flex items-center gap-1 border-t-4 border-accent bg-spine px-1 text-spine-ink md:hidden">
+      <header className="sticky top-0 z-30 flex items-center gap-1 border-t-4 border-accent bg-spine px-1 text-spine-ink md:hidden">
         <Dialog.Root open={open} onOpenChange={setOpen}>
           <Dialog.Trigger asChild>
             <Button variant="quiet" size="icon" aria-label="Open menu" className="size-11 text-inherit hover:bg-spine-hover">
@@ -75,13 +107,20 @@ function SignedIn({ me }: { me: Me }) {
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
-        <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>
+        <span className="line-clamp-2 min-w-0 flex-1 break-words font-semibold leading-tight">{name}</span>
         <Button asChild variant="quiet" size="icon" className="size-11 text-inherit hover:bg-transparent">
           <Link to="/search" search={{}} aria-label="Search">
             <Search />
           </Link>
         </Button>
-      </div>
+        {atLeast(me.role, 'editor') && (
+          <Button asChild variant="quiet" size="icon" className="size-11 text-inherit hover:bg-transparent">
+            <Link to="/transactions/new" aria-label="New transaction">
+              <Plus />
+            </Link>
+          </Button>
+        )}
+      </header>
 
       <main id="content" tabIndex={-1} className="min-w-0 outline-none">
         <Toolbar canEdit={atLeast(me.role, 'editor')} />
@@ -194,7 +233,7 @@ function Toolbar({ canEdit }: { canEdit: boolean }) {
           setText('')
         }}
       >
-        <Search className="pointer-events-none absolute left-2.5 top-2 size-4 text-ink-soft" aria-hidden />
+        <Search className="pointer-events-none absolute inset-y-0 left-2.5 my-auto size-4 text-ink-soft" aria-hidden />
         <Input
           ref={box}
           type="search"

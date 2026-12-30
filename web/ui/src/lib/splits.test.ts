@@ -82,3 +82,11 @@ describe('finish', () => {
     expect(finish(draft(lines), byId).body!.splits[0]).toMatchObject({ value: '-110.00', amount: '-100' })
   })
 })
+
+describe('finish', () => {
+  it('refuses a year typed with two digits', () => {
+    const draft: Draft = { date: '0026-01-05', num: '', description: '', notes: '', currency: 'USD', lines: [] }
+    expect(finish(draft, new Map()).problems.date).toBe('Enter all four digits of the year.')
+    expect(finish({ ...draft, date: '2026-01-05' }, new Map()).problems.date).toBeUndefined()
+  })
+})
