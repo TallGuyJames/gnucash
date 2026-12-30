@@ -347,7 +347,8 @@ def test_no_choice_gets_a_row_into_a_closed_period(bank, book, choice):
     before = database(book)
     draft = bank.fill(draft, action=choice)
     error = bank.confirm(draft, 409)["error"]
-    assert (error["code"], error["field"]) == ("conflict", "rows.0") and "closed through" in error["message"]
+    assert (error["code"], error["field"]) == ("conflict", "rows.0")
+    assert error["message"] == "The book is closed through 2026-01-31. Skip this row, or open the period again."
     assert database(book) == before
     draft = bank("GET", f"/imports/{draft['id']}")
     draft = bank("PATCH", f"/imports/{draft['id']}", {

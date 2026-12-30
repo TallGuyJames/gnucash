@@ -20,11 +20,11 @@ def closed_through(book):
     return max(ends, default=None)
 
 
-def check_open(book, date, field="date"):
+def check_open(book, date, field="date", advice="Use a later date."):
     """Refuse to enter anything on a day in a closed period."""
     last = closed_through(book)
     if last and date <= last:
-        raise conflict(f"The book is closed through {last}. Use a later date.", field)
+        raise conflict(f"The book is closed through {last}. {advice}", field)
 
 
 def check_not_closed(book, transaction):

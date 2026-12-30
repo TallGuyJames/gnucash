@@ -105,7 +105,7 @@ def opening_balances(book, *, date, balances, request_id=None):
 
     Amounts are in the account's currency with the engine's sign: money owed is negative.
     """
-    check_open(book, parse_date(date))
+    day = parse_date(date)
     request = book.request_guid("setup.opening_balances", request_id)
     if not isinstance(balances, list) or not balances or len(balances) > 1000:
         raise invalid("Enter between 1 and 1000 balances.", "balances")
@@ -135,6 +135,8 @@ def opening_balances(book, *, date, balances, request_id=None):
         amount = parse_amount(given["amount"], commodity.get_fraction(), f"{field}.amount")
         part = request and f"{request}:{guid}"
         done = part and book.find_transaction(book.request_guid("transactions.create", part))
+        if not done:  # a repeat gets its first answer, even if the period was closed since
+            check_open(book, day)
         if not done and _has_opening_balance(account):
             raise conflict("This account already has an opening balance. Edit that instead.",
                            f"{field}.account_id")
