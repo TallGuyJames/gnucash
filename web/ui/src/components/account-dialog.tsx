@@ -39,7 +39,7 @@ const valuesFrom = (a: Account): Values => ({
 /** Create, edit and move an account. Mount it only while it is open. */
 export function AccountDialog({ account, parent, onClose }: { account?: Account; parent?: Account; onClose: () => void }) {
   const { list, byId } = useAccounts()
-  const book = useMe().data?.currency ?? 'USD'
+  const book = useMe().data?.currency ?? undefined
   const requestId = useRequestId()
   const [base, setBase] = useState(account)
   const [stale, setStale] = useState(false)
@@ -66,7 +66,8 @@ export function AccountDialog({ account, parent, onClose }: { account?: Account;
         const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => before[k as keyof Values] !== v))
         return api<Account>('PATCH', `/accounts/${base.id}`, { body: { ...changed, version: base.version } })
       }
-      const body = { ...values, currency: values.currency.toUpperCase() || inherited }
+      // Left out, the engine takes the parent's currency, or the book's.
+      const body = { ...values, currency: values.currency.toUpperCase() || undefined }
       return api<Account>('POST', '/accounts', { body: { ...body, request_id: requestId.idFor(body) } })
     },
     {
@@ -155,7 +156,7 @@ export function AccountDialog({ account, parent, onClose }: { account?: Account;
         <Field
           label={isSecurityType(type) ? 'Security' : 'Currency'}
           error={errors.currency?.message}
-          hint={isSecurityType(type) ? 'Exchange and symbol, such as NASDAQ::ACME.' : base ? undefined : `Leave empty for ${unitName(inherited)}.`}
+          hint={isSecurityType(type) ? 'Exchange and symbol, such as NASDAQ::ACME.' : base ? undefined : `Leave empty for ${inherited ? unitName(inherited) : 'the main currency'}.`}
         >
           <Input {...form.register('currency')} className="uppercase" />
         </Field>

@@ -5,6 +5,7 @@ import { rootRoute } from '@/app/root'
 import { Page, Sheet } from '@/components/page'
 import { Notice, QueryState } from '@/components/states'
 import { emptyDraft, TransactionEditor } from '@/components/transaction-editor'
+import { Button } from '@/components/ui'
 import { useMe, useTransaction } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
 
@@ -21,12 +22,18 @@ export const newTransactionRoute = createRoute({
   path: '/transactions/new',
   component: function NewTransaction() {
     const canEdit = useCan('editor')
-    const currency = useMe().data?.currency ?? 'USD'
+    const me = useMe()
+    const currency = me.data?.currency
     const [count, setCount] = useState(0)
     const goBack = useGoBack()
     return (
       <Page title="New transaction">
-        {canEdit ? (
+        {canEdit && !currency ? (
+          // Never guess: a wrong currency would be saved without a sign of trouble.
+          <Notice actions={<Button size="sm" busy={me.isFetching} onClick={() => void me.refetch()}>Try again</Button>}>
+            The accounting engine is still starting, so the currency of this book is not known yet.
+          </Notice>
+        ) : canEdit && currency ? (
           <Sheet>
             {/* A fresh form after each save, ready for the next entry. */}
             <TransactionEditor key={count} start={emptyDraft(currency)} onSaved={() => setCount(count + 1)} onCancel={goBack} />

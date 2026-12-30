@@ -83,6 +83,15 @@ describe('accounts', () => {
   })
 })
 
+it('never guesses a currency for a new transaction', async () => {
+  const app = renderApp('/transactions/new', { me: { currency: null } })
+  expect(await screen.findByText(/the currency of this book is not known yet/)).toBeInTheDocument()
+  expect(screen.queryByRole('form', { name: 'New transaction' })).not.toBeInTheDocument()
+  app.replies['GET /me'] = { email: 'pat@example.com', role: 'editor', instance_name: 'Example Trading', currency: 'CAD' }
+  await app.user.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByRole('form', { name: 'New transaction' })).toBeInTheDocument()
+})
+
 describe('overview', () => {
   it('hides figures the server does not have, and flips what we owe', async () => {
     renderApp('/', { replies: { 'GET /dashboard': { currency: 'USD', cash: '900.00', payables: '-250.00', recent: [PAPER] } } })

@@ -26,7 +26,7 @@ import { Button, Field, Input, Textarea } from './ui'
 type Props = {
   /** Leave out for a new transaction. */
   transaction?: Transaction
-  /** Starting values for a new transaction. */
+  /** Starting values. Required for a new transaction, because they carry its currency. */
   start?: Draft
   onSaved: (saved: Transaction) => void
   onDeleted?: () => void
@@ -104,7 +104,7 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
   // The version being edited. Moves on only when somebody resolves a clash.
   const [base, setBase] = useState(transaction)
   const [draft, setDraft] = useState<Draft>(() => {
-    const d = transaction ? draftFrom(transaction) : (start ?? emptyDraft('USD'))
+    const d = transaction ? draftFrom(transaction) : (start!)
     return { ...d, lines: withSpare(d.lines) }
   })
   const [problems, setProblems] = useState<Problems>(NO_PROBLEMS)

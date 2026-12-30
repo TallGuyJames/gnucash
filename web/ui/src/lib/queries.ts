@@ -16,7 +16,13 @@ export const createQueryClient = () =>
     },
   })
 
-export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => api<Me>('GET', '/me'), staleTime: 300_000 })
+export const useMe = () =>
+  useQuery({
+    queryKey: ['me'],
+    queryFn: () => api<Me>('GET', '/me'),
+    // Without a currency the engine was not ready yet, so ask again soon.
+    staleTime: (q) => (q.state.data?.currency ? 300_000 : 0),
+  })
 
 const NONE: Account[] = []
 
