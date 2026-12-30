@@ -38,11 +38,11 @@ COMPANY = {"name": "Company Name", "address": "Company Address",
            "contact": "Company Contact Person", "phone": "Company Phone Number",
            "fax": "Company Fax Number", "email": "Company Email Address",
            "website": "Company Website URL", "tax_id": "Company ID"}
-DEFAULT_NOTE = b"gncweb-default-printed-note"  # ours, so GnuCash keeps it but does not show it
+DEFAULT_NOTE = "gncweb-default-printed-note"  # ours, so GnuCash keeps it but does not show it
 
 
 def default_printed_note(book):
-    return (_get_option(native.pointer(book.qof), DEFAULT_NOTE) or b"").decode()
+    return native.get_book_text(book.qof, DEFAULT_NOTE)
 
 
 @op("setup.charts")
@@ -207,7 +207,7 @@ def update_settings(book, *, version, company=UNSET, fiscal_year_start=UNSET,
     for key, value in changes.items():
         _set_option(qof, f"options/Business/{COMPANY[key]}".encode(), value.encode())
     if default_printed_note is not UNSET:
-        _set_option(qof, DEFAULT_NOTE, default_printed_note.encode())
+        native.set_book_text(book.qof, DEFAULT_NOTE, default_printed_note)
     if fiscal_year_start is not UNSET:
         last = start + datetime.timedelta(364)
         end = _new_date(last.day, last.month, last.year)
