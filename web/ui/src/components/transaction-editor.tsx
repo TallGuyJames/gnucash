@@ -6,11 +6,11 @@ import { api, ApiError, isStale, messageOf, useRequestId } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { today } from '@/lib/dates'
 import { useUnsavedWarning } from '@/lib/hooks'
-import { absolute, add, isZero, parseInput, sign } from '@/lib/money'
+import { absolute, add, equal, isZero, parseInput, sign } from '@/lib/money'
 import { fetchTransaction, useAccounts, useWrite } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
 import {
-  absorb, blankLine, draftFrom, finish, imbalance, isBlank, touchesReconciled, type Draft, type Line, type Problems,
+  absorb, blankLine, draftFrom, finish, imbalance, isBlank, lineValue, touchesReconciled, type Draft, type Line, type Problems,
 } from '@/lib/splits'
 import type { Transaction } from '@/lib/types'
 import { AccountPicker } from './account-picker'
@@ -119,20 +119,35 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
   const dirty = comparable(draft) !== original
   useUnsavedWarning(dirty && !done)
 
-  const left = imbalance(draft.lines)
+  const left = imbalance(draft.lines, draft.currency)
   const balanced = isZero(left)
   const foreign = draft.lines.some((l) => l.account_id && (byId.get(l.account_id)?.currency ?? draft.currency) !== draft.currency)
   const reconciled = base ? touchesReconciled(base) : false
 
-  const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }))
+  // While a save is on its way the form stays as it was sent. Anything typed now would vanish with it.
+  const edit = (change: (d: Draft) => Draft) => !save.isPending && setDraft(change)
+  const set = (change: Partial<Draft>) => edit((d) => ({ ...d, ...change }))
   const setLine = (key: string, change: Partial<Line>) =>
-    setDraft((d) => {
-      let lines = d.lines.map((l) => (l.key === key ? { ...l, ...change } : l))
+    edit((d) => {
+      let lines = d.lines.map((l) => (l.key === key ? forgetAmount(l, { ...l, ...change }, d.currency) : l))
       const line = lines.find((l) => l.key === key)
       // Choosing an account on an empty line offers whatever is still missing.
       if (change.account_id && line && !line.id && !line.debit && !line.credit) lines = absorb(lines, key, d.currency)
       return { ...d, lines: withSpare(lines) }
     })
+
+  /**
+   * The saved amount in the account's own currency belongs to the saved value. When that value or
+   * the currency changes, ask for it again instead of changing the exchange rate unseen.
+   */
+  const forgetAmount = (old: Line, line: Line, currency: string): Line => {
+    const unit = (l: Line) => (l.account_id && byId.get(l.account_id)?.currency) || currency
+    if (unit(old) !== unit(line)) return { ...line, amount: '' }
+    const saved = base?.splits.find((s) => s.id === line.id)
+    if (!saved || unit(line) === currency || line.amount !== old.amount || line.amount !== absolute(saved.amount)) return line
+    const [was, is] = [lineValue(old, currency), lineValue(line, currency)]
+    return was !== null && is !== null && equal(was, is) ? line : { ...line, amount: '' }
+  }
 
   const onError = (error: Error) => {
     if (isStale(error)) setStale(true)
@@ -209,8 +224,8 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
 
   const saveError = save.error && !isStale(save.error) && !needsConfirming(save.error) ? save.error : null
   const removeError = remove.error && !isStale(remove.error) ? remove.error : null
-  const total = add(...draft.lines.map((l) => (l.debit.trim() && parseInput(l.debit)) || '0'))
-  const totalCredit = add(...draft.lines.map((l) => (l.credit.trim() && parseInput(l.credit)) || '0'))
+  const total = add(...draft.lines.map((l) => (l.debit.trim() && parseInput(l.debit, draft.currency)) || '0'))
+  const totalCredit = add(...draft.lines.map((l) => (l.credit.trim() && parseInput(l.credit, draft.currency)) || '0'))
   const cols = foreign
     ? 'md:grid-cols-[minmax(12rem,3fr)_minmax(8rem,2fr)_7.5rem_7.5rem_7.5rem_2rem]'
     : 'md:grid-cols-[minmax(12rem,3fr)_minmax(8rem,2fr)_8rem_8rem_2rem]'
@@ -315,7 +330,7 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
                         size="icon"
                         className="col-start-3 row-start-1 justify-self-end md:col-start-auto md:row-start-auto"
                         aria-label={`Remove line ${n}`}
-                        onClick={() => setDraft((d) => ({ ...d, lines: withSpare(d.lines.filter((l) => l.key !== line.key)) }))}
+                        onClick={() => edit((d) => ({ ...d, lines: withSpare(d.lines.filter((l) => l.key !== line.key)) }))}
                       >
                         <X />
                       </Button>
@@ -388,7 +403,9 @@ function Editor({ transaction, start, onSaved, onDeleted, onCancel }: Props) {
           <Button type="submit" variant="primary" busy={save.isPending} disabled={!balanced || stale}>
             {base ? 'Save changes' : 'Add transaction'}
           </Button>
-          <Button onClick={onCancel}>Cancel</Button>
+          <Button onClick={onCancel} disabled={save.isPending}>
+            Cancel
+          </Button>
           {base && (
             <div className="flex gap-2 sm:ml-auto">
               <Button variant="quiet" disabled={dirty || stale} onClick={() => setAsking('void')}>
