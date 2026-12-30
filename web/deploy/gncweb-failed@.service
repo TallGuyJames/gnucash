@@ -1,0 +1,21 @@
+[Unit]
+Description=Tell someone that %i failed
+
+[Service]
+Type=oneshot
+User=gncweb
+Group=gncweb
+EnvironmentFile=/etc/gncweb/gncweb.env
+Environment=GNCWEB_FAILED=%i
+# Without a command in the settings this does nothing.
+ExecStart=/bin/bash -c 'eval "$${GNCWEB_ON_FAILURE:-}"'
+TimeoutStartSec=2min
+UMask=0077
+
+# Lighter than the other units, because the command is yours: it may need the network.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes

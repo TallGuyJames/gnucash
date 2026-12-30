@@ -16,7 +16,7 @@ machine with the same Debian release and run-time packages.
 
     from web.engine import worker              # does not load gnucash in the caller
     process, conn = worker.start(path, create=False)
-    conn.recv()    # {"ready": True} or {"ready": False, "error": {...}}
+    conn.recv()    # {"ready": True, "writes": [...]} or {"ready": False, "error": {...}}
     conn.send({"id": 1, "op": "accounts.list", "args": {}, "user": "a@example.com"})
     conn.recv()    # {"id": 1, "ok": True, "result": ...} or {"ok": False, "error": ...}
     conn.send(None); process.join()            # clean stop; SIGTERM or closing also work
@@ -35,6 +35,8 @@ Put them in `ops_<domain>.py`. The worker imports every such module.
     @op("things.create", write=True)
     def create(book, *, name, request_id=None):
 
+- Mark one that only reads with `write=False`. The API refuses to run any other outside its
+  write path, so an operation without a mark counts as a write.
 - `book` is `web.engine.book.Book`: `.qof` (gnucash Book), `.root`, `.user`, `.readonly`,
   `.account(id, field)`, `.find_account(id)`, `.transaction(id)`, `.commodity(name)`,
   `.default_currency()`, `.request_guid(op, request_id)`.

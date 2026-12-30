@@ -214,5 +214,5 @@ def test_full_disk_is_reported_as_such(tmp_path):
     db.con.execute(f"PRAGMA max_page_count = {pages}")
     with pytest.raises(sqlite3.OperationalError, match="full"):
         for _ in range(50):
-            db.begin_write("a@example.com", "x.create", None, {"text": "x" * 3000}, None, "")
+            db.begin_write("a@example.com", "x.create", None, {"text": "x" * 3000}, None, "", None)
     assert not db.con.in_transaction

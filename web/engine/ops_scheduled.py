@@ -194,7 +194,7 @@ def _serialize(book, raw):
     }
 
 
-@op("scheduled.list")
+@op("scheduled.list", write=False)
 def list_scheduled(book):
     items = [_serialize(book, planning.read_scheduled(book, sx))
              for sx in planning.scheduled(book)]
@@ -202,7 +202,7 @@ def list_scheduled(book):
     return {"items": items, "next_cursor": None}
 
 
-@op("scheduled.get")
+@op("scheduled.get", write=False)
 def get(book, *, id):
     return _serialize(book, _find(book, id)[1])
 
@@ -401,14 +401,14 @@ def _occurrences(book, through, today):
     return {"items": items, "next_cursor": None}
 
 
-@op("scheduled.due")
+@op("scheduled.due", write=False)
 def due(book, *, today=None):
     """What there is to post or skip now, and what the engine reminds about."""
     today = _today(today)
     return _occurrences(book, today, today)
 
 
-@op("scheduled.upcoming")
+@op("scheduled.upcoming", write=False)
 def upcoming(book, *, days=30, today=None):
     today = _today(today)
     _whole(days, "days", 0, DAYS_AHEAD, f"Choose from 0 to {DAYS_AHEAD} days.")

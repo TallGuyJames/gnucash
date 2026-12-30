@@ -58,7 +58,7 @@ def serialize(transaction):
     return content | {"version": content_version(own)}
 
 
-@op("transactions.get")
+@op("transactions.get", write=False)
 def get(book, *, id):
     return serialize(book.transaction(id))
 
@@ -337,7 +337,7 @@ def _after(items, cursor, key):
     raise OpError("stale", "The list changed. Start again from the first page.", "cursor")
 
 
-@op("accounts.register")
+@op("accounts.register", write=False)
 def register(book, *, account_id, limit=100, cursor=None, date_from=None, date_to=None,
              order="desc"):
     """Rows of one account with the engine's running balance. Newest first by default."""
@@ -403,7 +403,7 @@ def _search(book, text, first, last, low, high, account):
         query.destroy()
 
 
-@op("transactions.list")
+@op("transactions.list", write=False)
 def list_transactions(book, *, text=None, date_from=None, date_to=None, amount_min=None,
                       amount_max=None, account_id=None, limit=100, cursor=None):
     """Newest first. Amounts are compared without their sign. When several filters are

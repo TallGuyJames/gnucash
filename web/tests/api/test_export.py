@@ -103,7 +103,7 @@ def test_starts_again_when_the_book_changes(client, app, changes, tries, sign):
         if len(seen) <= changes:
             if sign == "stale":
                 raise ApiError("stale", "The list changed.")
-            db.begin_write("a", "x.y", None, None, None, "")
+            db.begin_write("a", "x.y", None, None, None, "", None)
         return {"items": [len(seen)], "next_cursor": None}
 
     if changes >= tries:

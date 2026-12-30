@@ -46,9 +46,22 @@ name=$(date -u +%Y%m%dT%H%M%SZ)
 mv .partial "$name"
 echo "Saved $GNCWEB_BACKUPS/$name"
 
-# Names sort by age. Anything not named by this script is left alone.
-find . -maxdepth 1 -type d -regextype posix-extended -regex '\./[0-9]{8}T[0-9]{6}Z' -printf '%f\n' |
-    sort -r | tail -n "+$((keep + 1))" | while read -r old; do
-        rm -rf -- "./$old"
-        echo "Removed $old"
-    done
+prune() { # Names sort by age. Anything not named by this script is left alone.
+    find . -maxdepth 1 -type d -regextype posix-extended -regex '\./[0-9]{8}T[0-9]{6}Z' -printf '%f\n' |
+        sort -r | tail -n "+$((keep + 1))" | while read -r old; do
+            rm -rf -- "./$old"
+            echo "Removed $old from $PWD"
+        done
+}
+prune
+
+[[ -n ${GNCWEB_BACKUPS_COPY:-} ]] || exit 0
+# Not created here: if it is on a disk or share that is not mounted, this must fail.
+cd "$GNCWEB_BACKUPS_COPY"
+rm -rf .partial
+cp -r "$GNCWEB_BACKUPS/$name" .partial
+(cd .partial && sha256sum --quiet -c SHA256SUMS)
+sync -f .partial
+mv .partial "$name"
+echo "Copied to $GNCWEB_BACKUPS_COPY/$name"
+prune

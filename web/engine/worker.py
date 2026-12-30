@@ -3,7 +3,8 @@
 Requests arrive on a pipe as dicts and are answered in order:
     {"id", "op", "args", "user"} -> {"id", "ok": True, "result"}
                                  or {"id", "ok": False, "error": {"code", "message", "field"}}
-The first message out, before any request, is {"ready": True} or {"ready": False, "error"}.
+The first message out, before any request, is {"ready": True, "writes"} or
+{"ready": False, "error"}. "writes" names every operation that may change the book.
 Send None, close the pipe, or send SIGTERM to stop it cleanly.
 """
 import logging
@@ -41,7 +42,7 @@ def main(connection, path, create=False):
     signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
-        registry.load_ops()
+        ops = registry.load_ops()
         if create and not os.path.exists(path):
             book = Book.create(path)
         elif os.path.exists(path) and not is_sqlite(path):
@@ -55,7 +56,7 @@ def main(connection, path, create=False):
         connection.send({"ready": False, "error": {
             "code": "unavailable", "message": message, "field": None}})
         return
-    connection.send({"ready": True})
+    connection.send({"ready": True, "writes": [name for name in ops if registry.is_write(name)]})
 
     while not stopping:
         try:

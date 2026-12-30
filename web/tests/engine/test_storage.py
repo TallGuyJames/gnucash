@@ -173,13 +173,13 @@ def test_simultaneous_users(sample, start):
 
 def test_second_writer_is_refused(sample, start):
     first, second = start(sample), start(sample)
-    assert first.ready == {"ready": True}
+    assert first.ready["ready"] is True
     assert not second.ready["ready"] and second.ready["error"]["code"] == "unavailable"
     second.process.join(10)
     first("transactions.create", **purchase(ids(first)))
     first.stop()
     third = start(sample)
-    assert third.ready == {"ready": True}
+    assert third.ready["ready"] is True
 
 
 def set_lock(path, host, pid):
@@ -300,7 +300,7 @@ def test_killed_worker_loses_nothing_it_answered(sample, start):
     thread.join()
 
     again = start(sample)
-    assert again.ready == {"ready": True}
+    assert again.ready["ready"] is True
     found = {t["id"]: t for t in again("transactions.list", limit=1000)["items"]}
     assert all(found[t["id"]] == t for t in answered)
     assert len(found) - before - len(answered) in (0, 1)  # one may have been saved unanswered

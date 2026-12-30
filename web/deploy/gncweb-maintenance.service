@@ -1,6 +1,7 @@
 [Unit]
 Description=Daily maintenance of the GnuCash web book
 After=gncweb.service
+OnFailure=gncweb-failed@%p.service
 
 [Service]
 Type=oneshot

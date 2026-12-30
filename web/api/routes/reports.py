@@ -5,7 +5,7 @@ from pydantic import Field
 from web.reports import catalogue
 
 from ..auth import Viewer
-from ..deps import Body, Guid
+from ..deps import Body, Guid, Read
 
 router = APIRouter(prefix="/reports")
 
@@ -23,8 +23,9 @@ class Run(Body):
 
 
 @router.get("")
-async def list_reports(user: Viewer):
-    return {"items": catalogue(), "next_cursor": None}
+async def list_reports(user: Viewer, read: Read):
+    year_start = (await read("book.settings"))["fiscal_year_start"]
+    return {"items": catalogue(fiscal_year_start=year_start), "next_cursor": None}
 
 
 @router.post("/{report}/run")

@@ -8,6 +8,7 @@ import asyncio
 import logging
 import multiprocessing
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from .errors import ApiError
@@ -17,6 +18,7 @@ log = logging.getLogger("gncweb.worker")
 
 DOWN = "The accounting engine is not running. Try again shortly."
 BUSY = "The accounting engine is busy. Try again shortly."
+TOO_MANY = "You already have many requests waiting. Try again shortly."
 LOST = "The accounting engine stopped before it answered. Check whether your change was saved."
 
 
@@ -30,6 +32,7 @@ def _exchange(conn, message: dict | None, timeout: float):
 
 class Supervisor:
     QUEUE = 64
+    PER_USER = 16  # So that one person, or one bad script, cannot fill the queue for everybody.
     SHUTDOWN = 20.0
 
     def __init__(self, target: str, book: str, timeout: float = 30.0, start_timeout: float = 120.0):
@@ -39,6 +42,8 @@ class Supervisor:
         self.pool = ThreadPoolExecutor(1, "worker-pipe")
         self.process = self.conn = None
         self.next_id = self.failures = self.waiting = 0
+        self.asked: Counter[str] = Counter()  # Requests in the queue, by user.
+        self.writes: frozenset[str] = frozenset()  # Every operation that may change the book.
         self.retry_at = 0.0
         self.closing = False
         self.tasks: set[asyncio.Task] = set()
@@ -52,19 +57,24 @@ class Supervisor:
         except ApiError:
             self._recover_soon()
 
-    async def call(self, op: str, args: dict, user: str, timeout: float | None = None):
+    async def call(self, op: str, args: dict, user: str, timeout: float | None = None, *, write: bool = False):
+        """Only Writer passes `write`. Otherwise an operation that changes the book is refused,
+        because the change would be missing from the audit log."""
         if self.closing:
             raise ApiError("unavailable", DOWN)
         if self.waiting >= self.QUEUE:
             raise ApiError("unavailable", BUSY)
+        if self.asked[user] >= self.PER_USER:
+            raise ApiError("unavailable", TOO_MANY)
         self.waiting += 1
+        self.asked[user] += 1
         # Shielded: a browser that hangs up must not free the pipe while a reply is due.
-        task = asyncio.create_task(self._call(op, args, user, timeout or self.timeout))
+        task = asyncio.create_task(self._call(op, args, user, timeout or self.timeout, write))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
         return await asyncio.shield(task)
 
-    async def _call(self, op, args, user, timeout):
+    async def _call(self, op, args, user, timeout, write):
         try:
             try:
                 await asyncio.wait_for(self.lock.acquire(), self.timeout)
@@ -74,11 +84,17 @@ class Supervisor:
                 if self.closing:
                     raise ApiError("unavailable", DOWN)
                 await self._ensure()
+                if write != (op in self.writes):
+                    log.error("%s was sent as a %s, but it is not one", op, "write" if write else "read")
+                    raise ApiError("internal", "Something went wrong on the server.")
                 return await self._request(op, args, user, timeout)
             finally:
                 self.lock.release()
         finally:
             self.waiting -= 1
+            self.asked[user] -= 1
+            if not self.asked[user]:
+                del self.asked[user]
 
     async def _request(self, op, args, user, timeout):
         self.next_id += 1
@@ -128,6 +144,7 @@ class Supervisor:
             reply = await self._send(None, self.start_timeout)
             if not reply["ready"]:
                 raise RuntimeError(reply["error"]["message"])
+            self.writes = frozenset(reply["writes"])
         except BaseException as exc:
             child.close()
             self._reap()

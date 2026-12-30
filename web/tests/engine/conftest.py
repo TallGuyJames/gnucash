@@ -1,4 +1,6 @@
+import sqlite3
 import threading
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -17,7 +19,14 @@ class Direct:
         self.book = book
 
     def __call__(self, op, user="tester", **args):
-        return registry.call(self.book, op, args, user)
+        if registry.is_write(op) or not self.book.sqlite:
+            return registry.call(self.book, op, args, user)
+        # Another connection's view changes as soon as anyone saves something.
+        with closing(sqlite3.connect(self.book.path)) as other:
+            before = other.execute("PRAGMA data_version").fetchone()
+            result = registry.call(self.book, op, args, user)
+            assert other.execute("PRAGMA data_version").fetchone() == before, f"{op} is not a read"
+        return result
 
 
 class Client:

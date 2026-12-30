@@ -58,7 +58,10 @@ Your settings, books, backups and any `systemctl edit` changes are never replace
   `systemctl status gncweb-maintenance`. Run it by hand with `systemctl start gncweb-maintenance`.
   New daily jobs go in `web/api/maintenance.py`.
 
-Set `TZ` in the settings if the machine's time zone is not yours: it decides what "today" is.
+Set `TZ` in the settings to your time zone: it decides what "today" is.
+
+To hear about a failed backup or daily job, set `GNCWEB_ON_FAILURE` to a command. Try it with
+`systemctl start gncweb-failed@test`.
 
 ## Backups
 

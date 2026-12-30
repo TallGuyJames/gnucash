@@ -78,9 +78,9 @@ class Writer:
             if "version" in args and before["version"] != args["version"]:
                 raise ApiError("stale", "Someone else changed this after you opened it. Reload and try again.")
         retry = bool(request_id and self.db.find_key(user.email, request_id))
-        audit_id = self.db.begin_write(user.email, op, args.get("id"), before, request_id, digest)
+        audit_id = self.db.begin_write(user.email, op, args.get("id"), before, request_id, digest, args)
         try:
-            result = await self.worker.call(op, args, user.email, timeout)
+            result = await self.worker.call(op, args, user.email, timeout, write=True)
         except ApiError as exc:
             # An engine failure is not a refusal: part of the change may have been saved.
             if not exc.unknown:

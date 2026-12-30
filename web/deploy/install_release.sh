@@ -35,7 +35,8 @@ command -v systemctl >/dev/null || fail "This needs a machine with systemd."
 
 base=/opt/$name config=/etc/$name/gncweb.env state=/var/lib/$name
 current=$base/current
-units=(gncweb.service gncweb-backup.service gncweb-backup.timer gncweb-maintenance.service gncweb-maintenance.timer)
+units=(gncweb.service gncweb-backup.service gncweb-backup.timer gncweb-maintenance.service gncweb-maintenance.timer
+    gncweb-failed@.service)
 export DEBIAN_FRONTEND=noninteractive
 
 exec 9>"/run/$name-install.lock"
@@ -86,7 +87,7 @@ id "$name" >/dev/null 2>&1 ||
 
 localize() { # The files in a release say gncweb and /opt/gnucash.
     sed -e "s#/opt/gnucash#$engine#g" -e "s#/opt/gncweb/#$base/#g" -e "s#/etc/gncweb/#/etc/$name/#g" \
-        -e "s#/var/lib/gncweb#$state#g" -e "s#gncweb\.service#$name.service#g" \
+        -e "s#/var/lib/gncweb#$state#g" -e "s#gncweb\.service#$name.service#g" -e "s#gncweb-failed@#$name-failed@#g" \
         -e "s#^\(User\|Group\|StateDirectory\)=gncweb\$#\1=$name#" "$1"
 }
 if [[ ! -e $config ]]; then

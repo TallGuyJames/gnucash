@@ -1,5 +1,6 @@
 [Unit]
 Description=Back up the GnuCash web book
+OnFailure=gncweb-failed@%p.service
 
 [Service]
 Type=oneshot

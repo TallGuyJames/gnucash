@@ -11,8 +11,10 @@ import httpx
 import pytest
 
 from web.api.app import create_app
+from web.api.auth import User
+from web.api.errors import ApiError
 
-from .conftest import ORIGIN, headers, transaction
+from .conftest import ADMIN, ORIGIN, PEOPLE, headers, transaction
 
 URL = "/api/v1/transactions"
 RID = "form-0001"
@@ -150,6 +152,54 @@ def test_long_queue_is_refused(scenario):
         found = await asyncio.gather(*(client.post(URL, json=transaction("slow")) for _ in range(4)))
         assert sorted(response.status_code for response in found) == [201, 201, 503, 503]
         assert await outcomes(client) == ["ok", "ok"]
+
+    scenario(test)
+
+
+def test_one_person_cannot_fill_the_queue(scenario):
+    async def test(client):
+        worker = client.app.state.worker
+        worker.PER_USER = 3
+        client.app.state.db.add_user(ADMIN, PEOPLE["editor"], "editor")
+        mine = [asyncio.create_task(client.post(URL, json=transaction("slow"))) for _ in range(5)]
+        await until(lambda: worker.waiting == 3)
+        assert (await client.post(URL, json=transaction(), headers=headers("editor"))).status_code == 201
+        found = [await task for task in mine]
+        assert sorted(response.status_code for response in found) == [201, 201, 201, 503, 503]
+        refused = next(response for response in found if response.status_code == 503)
+        assert "You already have many requests waiting" in refused.text
+        assert not worker.asked and worker.waiting == 0
+        assert (await client.get("/api/v1/accounts")).status_code == 200
+
+    scenario(test)
+
+
+def test_a_change_outside_the_write_path_is_never_sent(scenario, book):
+    async def test(client):
+        worker = client.app.state.worker
+        with pytest.raises(ApiError) as caught:
+            await worker.call("accounts.create", {"name": "Hidden"}, "a@example.com")
+        assert (caught.value.code, caught.value.unknown) == ("internal", False)
+        with pytest.raises(ApiError):  # Nor is a read recorded as a change.
+            await client.app.state.writer(User("a@example.com", "admin"), "accounts.list", {})
+        assert await outcomes(client) == []
+        assert (await client.get("/api/v1/audit?email=a@example.com")).json()["items"] == []
+
+    scenario(test)
+    assert book.count("accounts") == 0
+
+
+@pytest.mark.parametrize("mood", ["crash before", "crash after", "engine fault"])
+def test_a_change_in_doubt_keeps_what_was_asked(scenario, mood):
+    async def test(client):
+        sent = transaction(mood)
+        await client.post(URL, json=sent)
+        await client.post(URL, json=transaction("fine"))
+        fine, doubt = (await client.get("/api/v1/audit?op=transactions")).json()["items"]
+        assert (doubt["outcome"], doubt["after"]) == ("unknown", None)
+        assert doubt["request"]["description"] == mood
+        assert [split["value"] for split in doubt["request"]["splits"]] == ["60.00", "-60.00"]
+        assert (fine["outcome"], fine["request"]) == ("ok", None)
 
     scenario(test)
 

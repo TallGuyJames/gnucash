@@ -15,6 +15,13 @@ import uuid
 from pathlib import Path
 
 
+WRITES = ["scheduled.run_automatic", "setup.apply_chart", "setup.opening_balances", "book.update_settings"] + [
+    f"{domain}.{verb}"
+    for domain in ("accounts", "transactions")
+    for verb in ("create", "update", "delete", "void", "unvoid")
+]
+
+
 def error(code, message, field=None):
     return {"ok": False, "error": {"code": code, "message": message, "field": field}}
 
@@ -26,7 +33,7 @@ def versioned(item):
 
 def handle(state, op, args):
     if op in ("book.info", "book.currencies", "book.settings", "setup.charts"):
-        return {"ok": True, "result": {"op": op, "currency": "USD", "account_count": 0}}
+        return {"ok": True, "result": {"op": op, "currency": "USD", "account_count": 0, "fiscal_year_start": "01-01"}}
     domain, verb = op.split(".")
     if verb in ("list", "register"):
         return {"ok": True, "result": {"items": list(state["accounts"].values()), "next_cursor": None, "args": args}}
@@ -71,7 +78,7 @@ def main(conn, book):
         return
     state = json.loads(path.read_text()) if path.exists() else {"accounts": {}, "transactions": {}, "requests": {}}
     note(f"open {os.getpid()}")
-    conn.send({"ready": True})
+    conn.send({"ready": True, "writes": WRITES})
     if Path(book + ".fragile").exists():
         os._exit(1)
     while True:

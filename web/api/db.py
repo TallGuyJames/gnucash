@@ -139,10 +139,11 @@ class Database:
 
     # Audit
 
-    def _audit(self, email, op, object_id, before, after, outcome="ok") -> int:
+    def _audit(self, email, op, object_id, before, after, outcome="ok", request=None) -> int:
         return self.con.execute(
-            "INSERT INTO audit (at, email, op, object_id, before, after, outcome) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (now(), email, op, object_id, dump(before), dump(after), outcome),
+            "INSERT INTO audit (at, email, op, object_id, before, after, outcome, request) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (now(), email, op, object_id, dump(before), dump(after), outcome, dump(request)),
         ).lastrowid
 
     def audit(self, *, email=None, op=None, object_id=None, date_from=None, date_to=None, limit=50, cursor=None):
@@ -164,7 +165,7 @@ class Database:
         rows = self.con.execute(
             f"SELECT * FROM audit WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?", (*values, limit + 1)
         ).fetchall()
-        items = [{**dict(row), "before": load(row["before"]), "after": load(row["after"])} for row in rows[:limit]]
+        items = [dict(row) | {name: load(row[name]) for name in ("before", "after", "request")} for row in rows[:limit]]
         return {"items": items, "next_cursor": str(items[-1]["id"]) if len(rows) > limit else None}
 
     # Engine writes: begin before sending, then finish or abandon.
@@ -175,19 +176,20 @@ class Database:
         ).fetchone()
         return {"digest": row["digest"], "result": load(row["result"])} if row else None
 
-    def begin_write(self, email, op, object_id, before, request_id, digest) -> int:
+    def begin_write(self, email, op, object_id, before, request_id, digest, request) -> int:
+        """`request` stays in the audit row for as long as nobody knows whether it was saved."""
         with self.transaction():
             if request_id:
                 self.con.execute(
                     "INSERT INTO idempotency VALUES (?, ?, ?, NULL, ?) ON CONFLICT DO NOTHING",
                     (email, request_id, digest, now()),
                 )
-            return self._audit(email, op, object_id, before, None, "unknown")
+            return self._audit(email, op, object_id, before, None, "unknown", request)
 
     def finish_write(self, audit_id, email, object_id, after, request_id, result) -> None:
         with self.transaction():
             self.con.execute(
-                "UPDATE audit SET outcome = 'ok', object_id = ?, after = ? WHERE id = ?",
+                "UPDATE audit SET outcome = 'ok', object_id = ?, after = ?, request = NULL WHERE id = ?",
                 (object_id, dump(after), audit_id),
             )
             if request_id:

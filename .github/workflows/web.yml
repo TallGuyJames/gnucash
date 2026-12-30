@@ -143,7 +143,7 @@ jobs:
           mv /tmp/unpacked/gnucash /opt/gnucash
           apt-get update -qq
           xargs -a /tmp/unpacked/PACKAGES apt-get install -y -qq --no-install-recommends \
-            python3-pytest python3-pytest-xdist
+            python3-pytest python3-pytest-xdist poppler-utils
       - name: Test
         run: |
           useradd --create-home tester

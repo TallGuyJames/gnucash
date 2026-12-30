@@ -4,7 +4,7 @@
 #   make_release.sh BUILD_DIR [OUT_DIR]
 #
 # Run it as an ordinary user, from a checkout with everything committed. BUILD_DIR is a CMake
-# build of the same source, whose CMAKE_INSTALL_PREFIX is where the engine will live on the
+# build of the same commit, whose CMAKE_INSTALL_PREFIX is where the engine will live on the
 # target, normally /opt/gnucash. Nothing is installed on this machine. Needs npm, a compiler
 # and the same Debian release as the target.
 set -euo pipefail
@@ -18,20 +18,18 @@ cd "$(git -C "$(dirname "$(readlink -f "$0")")" rev-parse --show-toplevel)"
 fail() { echo "$*" >&2; exit 1; }
 cached() { sed -n "s/^$1:[A-Z]*=//p" "$build/CMakeCache.txt"; }
 
-# CMake rewrites this list of translatable files in the source folder. It does not matter here.
-changes=$(git status --porcelain -- . ':(exclude)po/POTFILES.in')
-[[ -z $changes ]] || fail "Commit or remove these changes first: $changes"
 commit=$(git rev-parse HEAD)
 source=$(cached CMAKE_HOME_DIRECTORY)
 prefix=$(cached CMAKE_INSTALL_PREFIX)
 [[ $prefix == /opt/?* ]] || fail "The engine must be built for a folder under /opt, not $prefix"
 [[ $(cached CMAKE_BUILD_TYPE) != Debug ]] || fail "This is a debug build"
-# The web app may differ from the build's checkout. The engine may not.
-if [[ $(realpath "$source") != "$PWD" ]]; then
-    git -C "$source" diff --quiet "$commit" -- . ':(exclude)web' ':(exclude).github' \
-        ':(exclude)po/POTFILES.in' ||
-        fail "$build was made from different engine source, in $source"
-fi
+[[ $(git -C "$source" rev-parse HEAD) == "$commit" ]] ||
+    fail "$build is a build of another commit, in $source. This checkout is at $commit."
+for folder in "$PWD" "$source"; do
+    # CMake rewrites this list of translatable files in the source folder. It does not matter here.
+    changes=$(git -C "$folder" status --porcelain -- . ':(exclude)po/POTFILES.in')
+    [[ -z $changes ]] || fail "Commit or remove these changes in $folder first: $changes"
+done
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -75,7 +73,8 @@ python3 -m compileall -q --invalidation-mode unchecked-hash "$root/web" "$root"/
 echo "Packages"
 {
     printf '%s\n' ca-certificates guile-3.0 libdbd-sqlite3 python3 python3-cryptography python3-fastapi \
-        python3-httpx python3-jwt python3-multipart python3-uvicorn sqlite3 tzdata util-linux
+        python3-httpx python3-jwt python3-multipart python3-uvicorn sqlite3 tzdata util-linux \
+        weasyprint fonts-liberation
     export LD_LIBRARY_PATH="$root/gnucash/lib:$root/gnucash/lib/gnucash"
     xargs -0 ldd <"$work/binaries" >"$work/ldd"
     if grep "not found" "$work/ldd" >&2; then fail "Some libraries are missing"; fi
