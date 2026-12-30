@@ -96,6 +96,16 @@ def _fresh(rows: list[dict]) -> list[dict]:
     return rows
 
 
+async def _card_warning(read, account_id: str, rows: list[dict]) -> list[str]:
+    """Many card companies show purchases as positive, which would import them as payments."""
+    if (await read("accounts.get", id=account_id))["type"] != "CREDIT":
+        return []
+    signs = [row["amount"].startswith("-") for row in rows if not row["problem"] and row["amount"].strip("-0.")]
+    if signs.count(False) <= signs.count(True):
+        return []
+    return ["Most rows in this file would lower what you owe on this card. If they are purchases, switch the signs."]
+
+
 async def _draft(read, imports, parsed, statement, account_id, options) -> dict:
     """Everything a draft holds, from what the reader made of the file."""
     rows = statement.pop("rows")
@@ -103,6 +113,8 @@ async def _draft(read, imports, parsed, statement, account_id, options) -> dict:
     ready = not parsed["needs"]
     if ready:
         rows = await _prepare(read, imports, statement, account_id, rows)
+        if account_id and "csv" in parsed and not options.get("negate"):
+            shown["warnings"] = [*shown["warnings"], *await _card_warning(read, account_id, rows)]
     else:
         rows = [{**row, "match": None, "suggested_account_id": None} for row in rows]
     return {
@@ -249,18 +261,36 @@ async def confirm(user: Editor, read: Read, write: Write, db: Db, id: Guid, body
         "rows": rows,
         "posted": posted,
         "bank_id": draft["statement"]["bank_id"],
+        "taken": [r["match"]["split_id"] for r in draft["rows"] if r["action"] == "skip" and r["match"]],
     }
     imports.confirming(user.email, id)
     try:
         result = await write(user, "import.confirm", args, timeout=300)
     except ApiError as error:
-        if not error.unknown:
+        if error.unknown:
+            raise await _lost(read, imports, id, rows) from None
+        else:
             imports.reopen(id)
             if error.code == "stale":
                 await _refresh(user, read, imports, id, body.version)
         raise
     imports.finish(user.email, id, result)
     return _view(imports, id)
+
+
+async def _lost(read, imports, id, rows) -> ApiError:
+    """The engine stopped before it answered. It saves all or nothing, and that process is
+    gone by now, so the book itself says which it was."""
+    try:
+        added = await read("import.added", draft_id=id, rows=[row["row"] for row in rows if row["action"] == "add"])
+    except ApiError:
+        what = "It is not known yet whether the rows were added."
+    else:
+        if not added["count"]:
+            imports.reopen(id)
+            return ApiError("unavailable", "The import did not finish, and nothing was added. Try again.", unknown=True)
+        what = "The rows were added, but the answer was lost."
+    return ApiError("unavailable", f"{what} Confirm again to see the result. Nothing is added twice.", unknown=True)
 
 
 async def _refresh(user, read, imports, id, version) -> None:

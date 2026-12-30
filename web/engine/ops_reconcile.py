@@ -21,6 +21,7 @@ from .values import content_version, format_ratio, parse_amount, parse_date
 OPEN = ("n", "c")  # not reconciled, or only cleared; leaves out reconciled, frozen and void
 NO_DATE = datetime.date(1970, 1, 2)  # how the engine stores "never", in any time zone
 EPOCH = 0
+MOST_OPEN = 2000  # auto-clear goes one call deeper for each split, and could run out of stack
 
 
 def noon(day):
@@ -141,6 +142,8 @@ def suggest(book, *, id, statement_date, ending_balance):
             balance += exact(split.GetAmount())
     if balance == exact(ending):
         return {"split_ids": cleared}
+    if sum(s.GetReconcile() == "n" for s in account.GetSplitList()) > MOST_OPEN:
+        return {"split_ids": None}
     end = noon(day) + 13 * 3600  # the end of that day; the engine compares times
     found = native_bank.autoclear(account, ending, end, 2.0)
     amounts = {split_id(s): exact(s.GetAmount()) for s in account.GetSplitList()}

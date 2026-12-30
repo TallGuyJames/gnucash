@@ -46,5 +46,6 @@ async def read_statement(data: bytes, options: dict) -> dict:
 
 async def convert_book(action: str, source: Path, target: Path) -> dict:
     env = {name: value for name, value in os.environ.items() if not name.startswith("GNCWEB_")}
+    env["TMPDIR"] = str(target.parent)  # So that its working copies go when that folder does.
     # What the engine prints goes to the server's own log.
     return await _run("-m", "web.engine.convert", action, str(source), str(target), data=None, env=env, timeout=600)

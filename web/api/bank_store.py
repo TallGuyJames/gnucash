@@ -12,6 +12,8 @@ from .errors import ApiError
 
 CHANGED = "Someone else changed this after you opened it. Reload and try again."
 
+SAVING = "This import is being saved. Confirm it again to see the result."
+
 
 def new_version() -> str:
     return secrets.token_hex(8)  # Random, so a draft that was deleted and started again differs.
@@ -179,7 +181,7 @@ class Imports:
             if draft["status"] == "done":
                 raise ApiError("conflict", "This import is already finished.")
             if draft["status"] == "confirming":
-                raise ApiError("conflict", "This import is being saved. Confirm it again to see the result.")
+                raise ApiError("conflict", SAVING)
             self._update(email, {**draft, **values, "version": new_version()})
 
     def _update(self, email: str, draft: dict) -> None:
@@ -234,7 +236,9 @@ class Imports:
     def discard(self, id: str, version: str) -> None:
         with self.db.transaction() as con:
             draft = self.get(id, version)
-            if draft["status"] in ("done", "confirming"):
+            if draft["status"] == "confirming":
+                raise ApiError("conflict", SAVING)
+            if draft["status"] == "done":
                 raise ApiError("conflict", "This import has been saved, so it cannot be thrown away.")
             con.execute("DELETE FROM imports WHERE id = ?", (id,))
             con.execute(

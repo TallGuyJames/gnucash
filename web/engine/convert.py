@@ -18,7 +18,7 @@ import zlib
 LARGEST = 400 * 1024 * 1024  # unpacked
 MEMORY = 2 * 1024 ** 3
 SECONDS = 300
-_START = re.compile(rb'<\?xml version="1\.0"( encoding="utf-8")?\s*\?>\s*(<!--.*?-->\s*)*<gnc-v2[\s>]',
+_START = re.compile(rb'<\?xml version="1\.0"( encoding="utf-8")?\s*\?>\s*(?:<!--(?>.*?-->)\s*)*+<gnc-v2[\s>]',
                     re.IGNORECASE | re.DOTALL)
 NOT_A_BOOK = "This is not a GnuCash XML book."
 

@@ -197,15 +197,26 @@ class Supervisor:
             if any((await self._request("book.counts", {}, user, self.timeout)).values()):
                 raise ApiError("conflict", not_empty)
             await self._stop()
-            book = Path(self.book)
+            book, old = Path(self.book), new.with_name("old.gnucash")
             try:
-                await asyncio.to_thread(_keep, book, kept, upload)
-                os.replace(new, book)
+                try:
+                    await asyncio.to_thread(_keep, book, kept, upload)
+                    os.link(book, old)
+                    os.replace(new, book)
+                except OSError as exc:
+                    log.error("Could not replace the book: %s", exc)
+                    shutil.rmtree(kept, ignore_errors=True)  # An incomplete copy.
+                    raise ApiError(
+                        "unavailable", "The new book could not be put in place, so your book has not been changed. "
+                        "The disk may be full."
+                    ) from None
                 try:
                     await self._ensure()
                 except ApiError:
-                    shutil.copy2(kept / "book.gnucash", new)
-                    os.replace(new, book)
+                    # What the new book left in its log must never be played into the old one.
+                    for ending in ("-wal", "-shm", "-journal"):
+                        Path(f"{book}{ending}").unlink(missing_ok=True)
+                    os.replace(old, book)  # Needs no space, unlike a copy.
                     self.retry_at = 0.0
                     raise ApiError("invalid", "The imported book could not be opened.", "file") from None
             finally:

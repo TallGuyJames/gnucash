@@ -165,9 +165,22 @@ def dates(texts, order=None):
         return [_read_date(text, order) for text in texts], False
     tried = {order: [_read_date(text, order) for text in texts] for order in ("mdy", "dmy")}
     bad = {order: found.count(None) for order, found in tried.items()}
-    best = min(tried, key=bad.get)
-    ambiguous = bad["mdy"] == bad["dmy"] and tried["mdy"] != tried["dmy"]
-    return tried[best], ambiguous
+    best = tried[min(tried, key=bad.get)]
+    # Dates that only one order can read settle it, unless others say the opposite.
+    pairs = list(zip(tried["mdy"], tried["dmy"]))
+    only_mdy, only_dmy = (any(pair[n] and not pair[1 - n] for pair in pairs) for n in (0, 1))
+    ambiguous = tried["mdy"] != tried["dmy"] and only_mdy == only_dmy
+    # 26/01/05 may start with the year. The right order gives dates that are close together.
+    year_first = [_read_date(text, "ymd") for text in texts]
+    if (year_first != best and any(best) and year_first.count(None) <= best.count(None)
+            and _spread(year_first) <= _spread(best)):
+        ambiguous = True
+    return best, ambiguous
+
+
+def _spread(found):
+    days = [datetime.date.fromisoformat(day) for day in found if day]
+    return max(days) - min(days)
 
 
 # Results
@@ -194,6 +207,10 @@ def check_ids(rows, warnings):
     for each in rows:
         if each["fitid"] in reused or not each["fitid"].strip("0"):
             each["fitid"] = ""
+    left = [each["fitid"] for each in rows if each["fitid"]]
+    if len(set(left)) < len(left):
+        warnings.append("Some rows are listed twice with the same id, date and amount. If that "
+                        "was one payment, skip one of them.")
     if reused:
         warnings.append("The bank used the same id for different transactions, so those ids "
                         "were ignored. Check for duplicates by hand.")

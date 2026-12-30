@@ -2,6 +2,7 @@
 
     python -I child.py '{"options": {...}}' < file > result.json
 """
+import codecs
 import json
 import resource
 import sys
@@ -30,6 +31,8 @@ def read(data, options):
 def main():
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     import web.importers.csvfile, web.importers.ofx, web.importers.qif  # noqa: E401, F401
+    for name in ("utf-8", "utf-16-le", "utf-16-be", "cp1252", "latin-1"):
+        codecs.lookup(name)  # loads the decoder from disk, which the limits below forbid
     for limit, value in ((resource.RLIMIT_AS, MEMORY), (resource.RLIMIT_CPU, SECONDS),
                          (resource.RLIMIT_FSIZE, 0), (resource.RLIMIT_CORE, 0),
                          (resource.RLIMIT_NOFILE, 3), (resource.RLIMIT_NPROC, 0)):

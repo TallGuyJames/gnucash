@@ -24,6 +24,16 @@ router = APIRouter(prefix="/book")
 NOT_EMPTY = "This book already has accounts or transactions. A GnuCash file can only be imported into an empty book."
 
 
+def _prefix(settings) -> str:
+    return f".import-{settings.book.name}-"
+
+
+def sweep(settings) -> None:
+    """Remove the working folders of a server that was killed. They hold whole books."""
+    for folder in (*settings.data.glob("export-*"), *settings.book.absolute().parent.glob(f"{_prefix(settings)}*")):
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def _snapshot(book: Path, target: Path) -> None:
     with closing(sqlite3.connect(f"{book.absolute().as_uri()}?mode=ro", uri=True, timeout=30)) as source:
         with closing(sqlite3.connect(target)) as copy:
@@ -86,7 +96,7 @@ async def import_book(user: Admin, read: Read, db: Db, request: Request):
     data = await request.body()
     if not data:
         raise ApiError("invalid", "The file is empty.", "file")
-    folder = Path(tempfile.mkdtemp(prefix=".import-", dir=settings.book.absolute().parent))
+    folder = Path(tempfile.mkdtemp(prefix=_prefix(settings), dir=settings.book.absolute().parent))
     try:
         await asyncio.to_thread(_write, folder / "upload", data)
         counts = await convert_book("import", folder / "upload", folder / "new.gnucash")
