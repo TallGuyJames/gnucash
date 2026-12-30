@@ -79,6 +79,12 @@ Shapes are in `web/ARCHITECTURE.md`; additions are listed below.
 | `transactions.void` W | `id, version, reason, confirm_reconciled?` | Transaction |
 | `transactions.unvoid` W | `id, version` | Transaction |
 
+| `setup.charts` | | list of `{id, title, short_description, description, accounts: [{full_name, type}]}` |
+| `setup.apply_chart` W | `chart, currency?` | list of Account |
+| `setup.opening_balances` W | `date, balances: [{account_id, amount}], request_id?` | list of Transaction |
+| `book.settings` | | `{company: {name, address, contact, phone, fax, email, website, tax_id}, fiscal_year_start, version}` |
+| `book.update_settings` W | `version, company?, fiscal_year_start?` | as `book.settings` |
+
 W is a write. "List of" means `{"items": [...], "next_cursor": null}`. `limit` is 1 to 1000.
 
 **Accounts.** `parent_id` is null at the top level, and `accounts.update` with
@@ -100,6 +106,10 @@ sent back as it is.
 Otherwise the error is `conflict` with field `confirm_reconciled`. A changed split goes back
 to `n`, and so does every split of a voided transaction that is restored.
 
+**Trading accounts.** Books with that option on work normally. The engine adds the splits in
+TRADING accounts and keeps them right after an edit, whether or not they are sent back. New
+splits there are `invalid`.
+
 **Refused with `conflict`:** editing a void transaction, or one that belongs to an invoice,
 bill or payment; deleting an account that has children, transactions or other users. New
 splits in RECEIVABLE and PAYABLE accounts are `invalid`; use the business operations.
@@ -111,6 +121,25 @@ gives `stale`; start again from the first page.
 **Amounts** must fit the currency (`60.005` USD is refused; `60.000` is fine). Output has at
 least the currency's places. A stored value with no finite decimal form is returned as a
 fraction such as `1/3` instead of being rounded.
+
+## Setting up a book
+
+    web/deploy/new_book.sh /path/to/book.gnucash --chart business [--currency USD]
+        [--company "Name"] [--fiscal-year-start 01-01]
+    web/deploy/new_book.sh --list
+
+It never replaces a file, makes the book readable by its owner only, and leaves nothing behind
+if it fails. Run it as the user the service runs as.
+
+- Charts come from GnuCash (`share/gnucash/accounts/C`, its US English set) and `web/charts`,
+  in the same format, through the engine's loader. Add-on charts without an Opening Balances
+  account, and charts with securities, are left out. A chart goes only into an empty book.
+- `setup.opening_balances` makes one transaction per account, all or none. Amounts use the
+  engine's sign: money owed is negative. Zero amounts are skipped. An account that has an
+  opening balance already gives `conflict`. Receivables and payables need their real invoices
+  and bills, and securities a purchase.
+- `book.settings` are GnuCash's own book options, so its reports and invoices use them.
+  `fiscal_year_start` is `MM-DD`. Fields left out of `company` are kept.
 
 ## Storage
 
