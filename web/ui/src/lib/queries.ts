@@ -36,11 +36,11 @@ export function useAccounts() {
   return { ...query, list, byId }
 }
 
-async function fetchAll<T>(path: string): Promise<T[]> {
+export async function fetchAll<T>(path: string, params: Record<string, string> = {}): Promise<T[]> {
   const items: T[] = []
   let cursor: string | null = null
   do {
-    const page: Page<T> = await api<Page<T>>('GET', path, { params: { cursor } })
+    const page: Page<T> = await api<Page<T>>('GET', path, { params: { ...params, cursor } })
     items.push(...page.items)
     cursor = page.next_cursor
   } while (cursor)

@@ -32,6 +32,12 @@ export function add(...values: Decimal[]): Decimal {
   return text({ units: all.reduce((sum, p) => sum + raise(p, scale), 0n), scale })
 }
 
+/** Exact: every decimal is kept. */
+export function multiply(a: Decimal, b: Decimal): Decimal {
+  const [x, y] = [parts(a), parts(b)]
+  return text({ units: x.units * y.units, scale: x.scale + y.scale })
+}
+
 export function negate(value: Decimal): Decimal {
   if (FRACTION.test(value)) return value.startsWith('-') ? value.slice(1) : `-${value}`
   const p = parts(value)

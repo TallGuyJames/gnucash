@@ -1,0 +1,221 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import { expect, it } from 'vitest'
+
+import type { BusinessDocument, DocumentLine, DocumentSummary, OpenItems, Owner, Payment } from '@/lib/business-types'
+import { ACCOUNTS, CHECKING, LOST, Refuse, renderApp, SALES, SUPPLIES } from '@/test/app'
+
+const page = (items: unknown[]) => ({ items, next_cursor: null })
+const NO_ADDRESS = { name: '', line1: '', line2: '', line3: '', line4: '', phone: '', fax: '', email: '' }
+const OWNER: Owner = {
+  id: 'c1', number: '000001', name: 'Riverside Bakery', active: true, currency: 'USD', address: { ...NO_ADDRESS, line1: '4 Mill Road', line2: 'Springfield' },
+  notes: '', terms_id: 't1', tax_table_id: 'x1', tax_included: null, shipping_address: NO_ADDRESS, discount: '10', credit_limit: '0.00', balance: '150.00',
+  unused_credit: '0.00', version: 'o1',
+}
+const VENDOR: Owner = { ...OWNER, id: 'v1', name: 'Paper Supply', tax_table_id: null, shipping_address: undefined, discount: undefined, credit_limit: undefined }
+const LINE: DocumentLine = {
+  id: 'l1', date: '2026-03-02', description: 'Menus', action: '', notes: '', account_id: SALES.id, account_name: SALES.full_name, quantity: '10', price: '12.50',
+  taxable: true, tax_table_id: 'x1', tax_table_name: 'Sales tax', tax_included: false, subtotal: '112.50', tax: '9.28', discount: '10', discount_type: 'percent',
+  discount_how: 'before_tax',
+}
+const SUMMARY: DocumentSummary = {
+  id: 'i1', kind: 'invoice', credit_note: false, number: '000007', owner_id: 'c1', owner_name: 'Riverside Bakery', reference: '', date_opened: '2026-03-02',
+  date_posted: null, due_date: null, currency: 'USD', total: '121.78', balance: '121.78', status: 'draft',
+}
+const DRAFT: BusinessDocument = {
+  ...SUMMARY, terms_id: 't1', terms_name: 'Net 30', notes: '', lines: [LINE], subtotal: '112.50', tax: '9.28',
+  taxes: [{ account_id: 'a', account_name: 'Liabilities:Sales tax', amount: '9.28' }], applied: [], posted_account_id: null, transaction_id: null, version: 'd1',
+}
+const POSTED: BusinessDocument = { ...DRAFT, status: 'open', date_posted: '2026-03-02', due_date: '2026-04-01', posted_account_id: 'ar', transaction_id: 'tx', version: 'd2' }
+const row = (id: string, number: string, balance: string): DocumentSummary => ({ ...SUMMARY, id, number, balance, total: balance, status: 'open', date_posted: '2026-03-02', due_date: '2026-04-01' })
+const OPEN: OpenItems = { owner: OWNER, documents: [row('i2', '000002', '100.00'), row('i3', '000003', '50.00')], credits: [] }
+const PAID: Payment = {
+  id: 'p1', kind: 'payment', owner_kind: 'customer', owner_id: 'c1', owner_name: 'Riverside Bakery', date: '2026-03-09', number: '', memo: '', currency: 'USD', amount: '120.00',
+  account_id: CHECKING.id, account_name: CHECKING.full_name, transfer_amount: '120.00', transfer_currency: 'USD',
+  documents: [{ id: 'i2', kind: 'invoice', label: 'Invoice 000002', amount: '100.00' }], unused: '20.00', reconciled: false, version: 'p1',
+}
+const base = {
+  'GET /accounts': page([...ACCOUNTS]),
+  'GET /customers': page([OWNER]), 'GET /customers/c1': OWNER, 'GET /customers/c1/open_items': OPEN, 'GET /customers/c1/activity': page([]),
+  'GET /vendors': page([VENDOR]), 'GET /vendors/v1': VENDOR, 'GET /invoices': page([SUMMARY]), 'GET /invoices/i1': DRAFT, 'GET /payments/p1': PAID,
+  'GET /terms': page([{ id: 't1', name: 'Net 30', description: '', type: 'days', due_days: 30, discount_days: 0, discount: '0', cutoff: 0, version: 't' }]),
+  'GET /terms/t1/due_date': { due_date: '2026-04-01' },
+  'GET /tax_tables': page([{ id: 'x1', name: 'Sales tax', entries: [], version: 'x' }]),
+  'GET /currencies': page([]),
+}
+const editor = (path: string, extra = {}) => renderApp(path, { replies: { ...base, ...extra } })
+
+it('asks for no more than the server allows in one page', async () => {
+  const { calls } = editor('/invoices/new')
+  await screen.findByRole('option', { name: 'Riverside Bakery' })
+  for (const c of calls) expect(parseInt(c.params.get('limit') ?? '1', 10)).toBeLessThanOrEqual(500)
+})
+
+it('sends a new customer as typed, with the address on its own lines', async () => {
+  const { user, writes } = editor('/customers', { 'POST /customers': OWNER })
+  await user.click(await screen.findByRole('button', { name: 'New customer' }))
+  await user.type(screen.getByLabelText('Name'), 'Riverside Bakery')
+  await user.type(screen.getByLabelText('Billing address'), '4 Mill Road{Enter}Springfield')
+  await user.type(screen.getByLabelText('Usual discount (%)'), '10%')
+  await user.click(screen.getByRole('button', { name: 'Add customer' }))
+  expect(await screen.findByRole('heading', { name: 'Riverside Bakery' })).toBeVisible()
+  expect(writes()[0]!.body).toEqual({
+    name: 'Riverside Bakery', address: { line1: '4 Mill Road', line2: 'Springfield' }, discount: '10', request_id: expect.any(String),
+  })
+})
+
+it('sends only what changed when a customer is edited', async () => {
+  const { user, writes } = editor('/customers/c1', { 'PATCH /customers/c1': OWNER })
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  await user.type(screen.getByLabelText('Phone'), '555 0101')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(writes()[0]?.body).toEqual({ version: 'o1', address: { phone: '555 0101' } }))
+})
+
+it('hides every change from a viewer', async () => {
+  renderApp('/customers/c1', { role: 'viewer', replies: base })
+  expect(await screen.findByRole('link', { name: 'Statement' })).toBeVisible()
+  for (const name of [/New invoice/, /Receive payment/]) expect(screen.queryByRole('link', { name })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+})
+
+it('shows a draft to a viewer without fields', async () => {
+  renderApp('/invoices/i1', { role: 'viewer', replies: base })
+  expect((await screen.findAllByText('121.78')).length).toBeGreaterThan(0)
+  expect(screen.queryByLabelText('Date')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Post' })).toBeNull()
+})
+
+it('writes an invoice with the keyboard and leaves the arithmetic to the server', async () => {
+  const { user, writes } = editor('/invoices/new?owner=c1', { 'POST /invoices': DRAFT })
+  await user.click(await screen.findByLabelText('Description, line 1'))
+  await user.keyboard('Menus{Tab}sales{Tab}10{Tab}12.5{Tab}')
+  // The customer's own discount is already there.
+  expect(screen.getByLabelText('Discount, line 1')).toHaveValue('10%')
+  expect(screen.getByText('Save to work out the total.')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  expect(await screen.findByRole('heading', { name: 'Invoice 000007' })).toBeVisible()
+  expect(writes()).toHaveLength(1)
+  expect(writes()[0]!.body).toMatchObject({
+    owner_id: 'c1', credit_note: false, lines: [{ description: 'Menus', account_id: SALES.id, quantity: '10', price: '12.50', discount: '10', discount_type: 'percent' }],
+  })
+  // Terms and tax were left alone, so the server's rules for this customer decide.
+  expect(writes()[0]!.body).not.toHaveProperty('terms_id')
+  expect((writes()[0]!.body.lines as object[])[0]).not.toHaveProperty('tax_table_id')
+})
+
+it('uses the same request id when the answer was lost', async () => {
+  let answer: unknown = LOST
+  const { user, writes } = editor('/invoices/new?owner=c1', { 'POST /invoices': () => answer })
+  await user.click(await screen.findByLabelText('Description, line 1'))
+  await user.keyboard('Menus{Tab}sales{Tab}{Tab}5{Tab}')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  expect(await screen.findByText(/it will not be entered twice/)).toBeVisible()
+  answer = DRAFT
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  await screen.findByRole('heading', { name: 'Invoice 000007' })
+  expect(writes()[1]!.body.request_id).toBe(writes()[0]!.body.request_id)
+})
+
+it('puts a refused line on that line, not counting blank ones', async () => {
+  const { user } = editor('/invoices/i1', { 'PATCH /invoices/i1': new Refuse(422, 'invalid', 'That line is too large.', 'lines.1.price') })
+  await user.type(await screen.findByLabelText('Description, line 2'), 'Gold leaf')
+  await user.type(screen.getByLabelText('Price, line 2'), '9')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  expect(await screen.findByText('That line is too large.')).toBeVisible()
+  expect(screen.getByLabelText('Price, line 2')).toBeInvalid()
+  expect(screen.getByLabelText('Price, line 1')).toBeValid()
+})
+
+it('saves before it posts, and lets the terms set the due date', async () => {
+  const { user, writes } = editor('/invoices/i1', { 'PATCH /invoices/i1': { ...DRAFT, version: 'd9' }, 'POST /invoices/i1/post': POSTED })
+  await user.type(await screen.findByLabelText('Their reference'), 'PO 7')
+  await user.click(screen.getByRole('button', { name: 'Save and post' }))
+  const box = await screen.findByRole('dialog')
+  await waitFor(() => expect(within(box).getByLabelText('Due')).toHaveValue('2026-04-01'))
+  await user.click(within(box).getByRole('button', { name: 'Post' }))
+  await waitFor(() => expect(writes()).toHaveLength(2))
+  expect(writes()[0]!.method).toBe('PATCH')
+  expect(writes()[1]!.body).toMatchObject({ date: '2026-03-02' })
+  expect(writes()[1]!.body).not.toHaveProperty('due_date')
+})
+
+it('has no discount on a bill', async () => {
+  const { user, writes } = editor('/bills/new?owner=v1', { 'POST /bills': { ...DRAFT, kind: 'bill', owner_id: 'v1' }, 'GET /bills/i1': { ...DRAFT, kind: 'bill', owner_id: 'v1' } })
+  await user.click(await screen.findByLabelText('Description, line 1'))
+  expect(screen.queryByLabelText('Discount, line 1')).toBeNull()
+  await user.keyboard('Paper{Tab}office{Tab}2{Tab}31.40{Tab}')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  await waitFor(() => expect(writes()[0]?.body.lines).toEqual([{ description: 'Paper', account_id: SUPPLIES.id, quantity: '2', price: '31.40' }]))
+})
+
+it('says why a paid invoice cannot be unposted', async () => {
+  const { user } = editor('/invoices/i1', { 'GET /invoices/i1': POSTED, 'POST /invoices/i1/unpost': new Refuse(409, 'conflict', 'This invoice has payments or credits on it.') })
+  await user.click(await screen.findByRole('button', { name: /^More for/ }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Unpost' }))
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Unpost' }))
+  expect(await screen.findByText('This invoice has payments or credits on it.')).toBeVisible()
+})
+
+it('offers only credit that sits in the same account', async () => {
+  const credit = (id: string, account_id: string) => ({ kind: 'payment', id, number: id, date: '2026-03-01', account_id, available: '20.00' })
+  const { user, writes } = editor('/invoices/i1', {
+    'GET /invoices/i1': POSTED, 'GET /customers/c1/open_items': { ...OPEN, credits: [credit('k1', 'ar'), credit('k2', 'elsewhere')] }, 'POST /invoices/i1/apply_credit': POSTED,
+  })
+  await user.click(await screen.findByRole('button', { name: 'Use credit' }))
+  const box = await screen.findByRole('dialog')
+  expect(within(box).getAllByRole('checkbox')).toHaveLength(1)
+  await user.click(within(box).getByRole('button', { name: 'Use credit' }))
+  await waitFor(() => expect(writes()[0]?.body).toEqual({ credit_ids: ['k1'] }))
+})
+
+const payment = () => editor('/payments/new?side=customer&owner=c1', { 'POST /payments': PAID })
+
+it('shares a payment over open invoices, oldest first, and names what is left as credit', async () => {
+  const { user, writes } = payment()
+  await user.type(await screen.findByLabelText('Amount (USD)'), '170')
+  expect(screen.getByLabelText('Pay 000002')).toHaveValue('100.00')
+  expect(screen.getByLabelText('Pay 000003')).toHaveValue('50.00')
+  expect(screen.getByText(/will stay as credit for Riverside Bakery/)).toHaveTextContent('20.00')
+  await user.click(screen.getByRole('button', { name: 'Save payment' }))
+  // The only bank account in dollars was chosen already.
+  await waitFor(() => expect(writes()[0]?.body).toMatchObject({
+    owner_id: 'c1', amount: '170.00', account_id: CHECKING.id, documents: [{ id: 'i2', amount: '100.00' }, { id: 'i3', amount: '50.00' }],
+  }))
+})
+
+it('never changes a typed amount when a row changes', async () => {
+  const { user } = payment()
+  await user.type(await screen.findByLabelText('Amount (USD)'), '100')
+  await user.clear(screen.getByLabelText('Pay 000002'))
+  await user.type(screen.getByLabelText('Pay 000002'), '60')
+  expect(screen.getByLabelText('Amount (USD)')).toHaveValue('100.00')
+  expect(screen.getByText(/will stay as credit/)).toHaveTextContent('40.00')
+})
+
+it('adds up the rows while no amount is typed, and refuses too much', async () => {
+  const { user, writes } = payment()
+  await user.click(await screen.findByRole('button', { name: 'All of 000002' }))
+  await user.click(screen.getByRole('button', { name: 'All of 000003' }))
+  expect(screen.getByLabelText('Amount (USD)')).toHaveValue('150.00')
+  await user.clear(screen.getByLabelText('Pay 000003'))
+  await user.type(screen.getByLabelText('Pay 000003'), '50.01')
+  await user.click(screen.getByRole('button', { name: 'Save payment' }))
+  expect(await screen.findByText('This is more than what is left.')).toBeVisible()
+  expect(writes()).toHaveLength(0)
+})
+
+it('asks before a reconciled payment is deleted, and says so to the server', async () => {
+  const { user, calls } = editor('/payments/p1', { 'GET /payments/p1': { ...PAID, reconciled: true }, 'DELETE /payments/p1': {} })
+  await user.click(await screen.findByRole('button', { name: 'Delete' }))
+  const box = await screen.findByRole('dialog')
+  expect(box).toHaveTextContent(/has been reconciled/)
+  await user.click(within(box).getByRole('button', { name: 'Delete payment' }))
+  await waitFor(() => expect(calls.find((c) => c.method === 'DELETE')?.params.get('confirm_reconciled')).toBe('true'))
+})
+
+it('keeps the filter in the address, so a list of overdue invoices can be bookmarked', async () => {
+  const { user, calls, router } = editor('/invoices')
+  await user.selectOptions(await screen.findByLabelText('Status'), 'overdue')
+  await waitFor(() => expect(router.state.location.search).toEqual({ status: 'overdue' }))
+  await waitFor(() => expect(calls.some((c) => c.path === '/invoices' && c.params.get('status') === 'overdue')).toBe(true))
+})

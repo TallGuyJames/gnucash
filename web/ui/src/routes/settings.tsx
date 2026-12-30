@@ -4,6 +4,7 @@ import { rootRoute } from '@/app/root'
 import { CompanyForm } from '@/components/company-form'
 import { Page, Sheet } from '@/components/page'
 import { QueryState } from '@/components/states'
+import { TermsAndTaxes } from '@/components/terms-tax'
 import { Button } from '@/components/ui'
 import { useMe, useSettings, useUsers } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
@@ -35,6 +36,7 @@ function Settings() {
             The name and colour in the menu ({me?.instance_name}) are set on the server, not here. The main currency is {me?.currency ?? 'not known yet'}.
           </p>
         </section>
+        <TermsAndTaxes />
         <section>
           <h2 className="px-4 pb-2 font-semibold md:px-0">People</h2>
           <Sheet className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
