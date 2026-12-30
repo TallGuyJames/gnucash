@@ -29,7 +29,9 @@
 #include <gnc-optiondb.hpp>
 #include <glib.h>
 #include <glib/gstdio.h>
+#ifdef WITH_GTK
 #include <gtk/gtk.h>
+#endif
 #include <libguile.h>
 #include <stdio.h>
 #include <string.h>
@@ -301,6 +303,9 @@ gnc_run_report_id_string_with_error_handling (const char * id_string, char **dat
 gchar*
 gnc_get_default_report_font_family(void)
 {
+#ifndef WITH_GTK
+    return g_strdup ("Arial");
+#else
     GList                *top_list;
     GtkWidget            *top_widget;
     PangoFontDescription *font_desc;
@@ -329,6 +334,7 @@ gnc_get_default_report_font_family(void)
     }
     else
         return default_font_family;
+#endif
 }
 
 static gboolean

@@ -20,8 +20,7 @@ _find_equity = native._declare("gnc_find_or_create_equity_account", _ptr, _ptr, 
 _mark_opening_feature = native._declare("gnc_set_use_equity_type_opening_balance_account", None,
                                         _ptr, library=_app)
 _get_guid = native._declare("qof_instance_get_guid", _ptr, _ptr)
-_get_option = native._declare("qof_book_get_string_option", _text, _ptr, _text)
-_set_option = native._declare("qof_book_set_string_option", None, _ptr, _text, _text)
+_get_option, _set_option = native._get_text, native._set_text
 _begin_edit = native._declare("qof_book_begin_edit", None, _ptr)
 _commit_edit = native._declare("qof_book_commit_edit", None, _ptr)
 _new_date = native._declare("g_date_new_dmy", _ptr, ctypes.c_uint8, ctypes.c_int, ctypes.c_uint16)
@@ -105,7 +104,7 @@ def opening_balances(book, *, date, balances, request_id=None):
 
     Amounts are in the account's currency with the engine's sign: money owed is negative.
     """
-    parse_date(date)
+    ops_transactions.check_open(book, parse_date(date))
     request = book.request_guid("setup.opening_balances", request_id)
     if not isinstance(balances, list) or not balances or len(balances) > 1000:
         raise invalid("Enter between 1 and 1000 balances.", "balances")

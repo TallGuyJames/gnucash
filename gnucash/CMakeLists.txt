@@ -1,5 +1,12 @@
 # CMakeLists.txt for gnucash/
 
+# Reports need no GUI. Without WITH_GNUCASH they are all that is built here.
+if (NOT WITH_GNUCASH)
+  add_subdirectory (report)
+  set (gnucash_DIST ${report_DIST} PARENT_SCOPE)
+  return()
+endif()
+
 # Preparations for macro add_gschema_targets and gschemas.compiled target
 set(SCHEMADIR_BUILD ${DATADIR_BUILD}/glib-2.0/schemas)
 file(MAKE_DIRECTORY ${SCHEMADIR_BUILD})

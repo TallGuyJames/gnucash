@@ -53,6 +53,11 @@ Put them in `ops_<domain>.py`. The worker imports every such module.
 - Safe repeats: `guid = book.request_guid(op, request_id)`; if an object with that GUID exists,
   return it; otherwise `native.set_guid(new_object, guid)`. The id is stored in the book, so
   this survives a worker crash between saving and answering. The user is part of the id.
+  If the object was deleted since, `request_guid` raises `conflict` on `request_id`. For that,
+  the book remembers the last 5000 ids given to operations named `*.delete`, so give every
+  operation that deletes something such a name and an `id` argument.
+- Closed periods: before entering anything on a date, call `ops_transactions.check_open(book,
+  date)`. The engine itself protects only what is already there.
 - `native.py` calls engine functions the bindings do not export, without changing upstream.
 
 ## Operations
@@ -150,8 +155,9 @@ operation, an object left open for editing, or a transaction or other record lef
 a fault.
 
 Opening a book for writing switches it to SQLite's write-ahead log, which is stored in the
-file. The engine never waits for a lock, so without this a report or backup reading the book
-would make a save fail. While the worker runs, copy the book only with SQLite's online backup
+file. Without this, a report or backup reading the book would make a save fail. An operation
+that writes first waits up to 2 seconds for any other program that is writing. After that it
+fails with `engine`, and the worker restarts. While the worker runs, copy the book only with SQLite's online backup
 API: the newest changes may still be in `<book>-wal`. Inside the worker, never open the book
 file directly, because closing it would drop SQLite's locks.
 

@@ -1,0 +1,25 @@
+[Unit]
+Description=Back up the GnuCash web book
+
+[Service]
+Type=oneshot
+User=gncweb
+Group=gncweb
+EnvironmentFile=/etc/gncweb/gncweb.env
+ExecStart=/opt/gncweb/web/deploy/backup.sh
+StateDirectory=gncweb
+StateDirectoryMode=0700
+UMask=0077
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# If GNCWEB_BACKUPS is outside /var/lib/gncweb, add: ReadWritePaths=/that/folder
