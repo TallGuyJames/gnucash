@@ -165,34 +165,39 @@ healthy() { # The web server, the engine with the book open, and the UI all answ
 # can still go back after a power cut.
 pending=$base/upgrade-in-progress
 undo=0 switched=0 backup=
+put_back() { # The book and app.db as they were before the upgrade.
+    local aside
+    aside=before-rollback-$(date -u +%Y%m%dT%H%M%SZ)
+    # shellcheck disable=SC2016  # Expanded by the inner shell, which has the settings.
+    as_service bash -euc '
+        keep() { mkdir -p "$1/$aside"; for f in "$2" "$2-wal" "$2-shm"; do [[ ! -e $f ]] || mv "$f" "$1/$aside/"; done; }
+        aside=$2 book=$GNCWEB_BOOK.restored app=$GNCWEB_DATA/app.db.restored
+        trap "rm -f \"\$book\" \"\$app\"" EXIT
+        # Copied in full before anything is moved, so that a full disk changes nothing.
+        cp "$1/book.gnucash" "$book"
+        cp "$1/app.db" "$app"
+        sync "$book" "$app"
+        keep "$(dirname "$GNCWEB_BOOK")" "$GNCWEB_BOOK"
+        keep "$GNCWEB_DATA" "$GNCWEB_DATA/app.db"
+        mv "$book" "$GNCWEB_BOOK"
+        mv "$app" "$GNCWEB_DATA/app.db"
+        echo "Restored $1. The newer files are in $aside, beside the restored ones."
+    ' restore "$backup" "$aside"
+}
 roll_back() {
-    local status=$? aside restored=1
+    local status=$? restored=1
     trap - EXIT
     [[ $undo == 1 ]] || exit "$status"
     set +e
     say "Going back to $(basename "$previous")"
     systemctl stop "$name.service"
     if [[ $switched == 1 ]]; then
-        aside=before-rollback-$(date -u +%Y%m%dT%H%M%SZ)
-        # shellcheck disable=SC2016  # Expanded by the inner shell, which has the settings.
-        [[ -z $backup ]] || as_service bash -euc '
-            keep() { mkdir -p "$1/$aside"; for f in "$2" "$2-wal" "$2-shm"; do [[ ! -e $f ]] || mv "$f" "$1/$aside/"; done; }
-            aside=$2 book=$GNCWEB_BOOK.restored app=$GNCWEB_DATA/app.db.restored
-            trap "rm -f \"\$book\" \"\$app\"" EXIT
-            # Copied in full before anything is moved, so that a full disk changes nothing.
-            cp "$1/book.gnucash" "$book"
-            cp "$1/app.db" "$app"
-            sync "$book" "$app"
-            keep "$(dirname "$GNCWEB_BOOK")" "$GNCWEB_BOOK"
-            keep "$GNCWEB_DATA" "$GNCWEB_DATA/app.db"
-            mv "$book" "$GNCWEB_BOOK"
-            mv "$app" "$GNCWEB_DATA/app.db"
-            echo "Restored $1. The newer files are in $aside, beside the restored ones."
-        ' restore "$backup" "$aside" || restored=0
+        put_back || restored=0
         switch "$previous"
     fi
     if [[ $restored == 1 ]]; then
         rm -f "$pending"
+        sync "$base"
         trial "rm -f"
     fi
     systemctl reset-failed "$name.service" 2>/dev/null
@@ -217,10 +222,11 @@ if [[ -f $pending ]] && trial "test -e"; then
     say "An upgrade from $(basename "$previous") was interrupted. Carrying on"
     undo=1 switched=1
     systemctl stop "${timers[@]}" "$name.service"
+    put_back  # It may have been cut off while going back, with a file missing.
 elif ! as_service bash -c '[[ -f $GNCWEB_DATA/app.db ]]'; then
-    # An empty book must never take the place of a lost one.
-    with_settings root bash -c '[[ -e $GNCWEB_BOOK ]] || ! compgen -G "$GNCWEB_BACKUPS/2*" >/dev/null' ||
-        fail "The book is missing, but there are backups. Restore one first: see web/deploy/README.md."
+    # An empty book, or an empty list of users, must never take the place of a lost one.
+    with_settings root bash -c '! compgen -G "$GNCWEB_BACKUPS/2*" >/dev/null' ||
+        fail "app.db is missing, but there are backups. Restore one first: see web/deploy/README.md."
     # Never started before. Only now may a missing book mean that a new one is wanted.
     as_service bash -c '[[ -e $GNCWEB_BOOK ]] || {
         . web/env.sh
@@ -235,7 +241,10 @@ elif [[ $previous != "$release" ]]; then
     backup=$(with_settings root "$current/web/deploy/backup.sh" | sed -n 's/^Saved //p')
     [[ -n $backup ]] || fail "The backup did not work, so nothing was changed."
     say "Backed up to $backup"
+    rm -f "$pending"  # An older one would name an older backup.
+    sync "$base"
     trial touch
+    trial sync
     printf '%s\n' "$previous" "$backup" >"$pending.new"
     sync "$pending.new"
     mv "$pending.new" "$pending"

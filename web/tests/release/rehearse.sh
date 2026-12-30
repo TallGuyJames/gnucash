@@ -122,18 +122,27 @@ cut() { # FILE UNTIL-COMMAND
     sleep 1
     systemctl stop $name.service
     systemctl reset-failed $name.service 2>/dev/null || true
-    systemctl start $name.service  # As at boot.
+    systemctl start $name.service || true  # As at boot.
 }
 cut "$work/90.3.tar.gz" '[[ $(running) == 90.3 ]]'
 must_not "$work/90.3.tar.gz"
 is "power cut while a broken release is tried: still goes back" "$(running) $(count)" "90.1 3"
-cut "$work/90.3.tar.gz" '[[ -n $(find $state -maxdepth 2 -name "app.db.restored") ]]'
+asides() { find $state -name 'before-rollback-*' | wc -l; }
+# shellcheck disable=SC2034  # Used by the next line, inside cut.
+before=$(asides)
+cut "$work/90.3.tar.gz" '[[ $(asides) -gt $before ]]'
 must_not "$work/90.3.tar.gz"
 is "power cut while going back" "$(running) $(count)" "90.1 3"
+cut "$work/90.3.tar.gz" '[[ $(running) == 90.3 ]]'
+systemctl stop $name.service
+mv $state/data/app.db $state/data/cut-off-here  # The moment between moving it away and putting it back.
+must "$archive"
+is "power cut while going back, then a good release" "$(running) $(count) $(ask 'audit?op=accounts.create' | grep -o '"op"' | wc -l)" "$first 3 3"
+must "$work/90.1.tar.gz"
 cut "$work/90.4.tar.gz" 'systemctl is-active --quiet $name && [[ $(running) == 90.4 ]]'
 must_not "$work/90.4.tar.gz"
 add Drawer
-is "power cut, then changes are allowed again" "$(running) $(count) $(ls /opt/$name | grep -c upgrade || true)" "90.1 4 0"
+is "power cut, then changes are allowed again" "$(running) $(count) $(find /opt/$name -maxdepth 1 -name "upgrade*" | wc -l)" "90.1 4 0"
 
 echo GNCWEB_BACKUPS_KEEP=0 >>/etc/$name/gncweb.env
 must_not "$archive"
@@ -214,7 +223,7 @@ chown root:$name /etc/$name/gncweb.env && chmod 640 /etc/$name/gncweb.env
 mkdir -p $backups
 cp -r "$work/saved" "$backups/$id"
 must_not "$archive"
-is "no empty book in place of a lost one" "$(grep -c 'there are backups' "$work/log") $(ls $state | grep -c book || true)" "1 0"
+is "no empty book in place of a lost one" "$(grep -c 'there are backups' "$work/log") $(find $state -name "book*" | wc -l)" "1 0"
 systemctl stop $name
 (cd "$backups/$id" && sha256sum --quiet -c SHA256SUMS)
 cd $state
