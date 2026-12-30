@@ -2,7 +2,7 @@
 
 One server owns one book. For a second business, use a second machine or container.
 Cloudflare Access must sit in front: the server listens on 127.0.0.1 and refuses any request
-without a valid Access token.
+without a valid Access token, except `/healthz`.
 
 ## Install
 

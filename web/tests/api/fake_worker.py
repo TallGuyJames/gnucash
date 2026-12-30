@@ -72,6 +72,8 @@ def main(conn, book):
     state = json.loads(path.read_text()) if path.exists() else {"accounts": {}, "transactions": {}, "requests": {}}
     note(f"open {os.getpid()}")
     conn.send({"ready": True})
+    if Path(book + ".fragile").exists():
+        os._exit(1)
     while True:
         try:
             message = conn.recv()

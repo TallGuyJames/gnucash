@@ -20,6 +20,7 @@ log = logging.getLogger("gncweb.auth")
 
 HEADER = "cf-access-jwt-assertion"
 ROLES = ("viewer", "editor", "admin")
+NO_ACCESS = "You are signed in, but nobody has given you access to this book."
 SIGN_IN = "Your sign-in could not be checked. Reload the page to sign in again."
 
 
@@ -62,7 +63,6 @@ class Keys:
             return self.keys.get(kid)
 
     async def _fetch(self) -> None:
-        self.tried = self.clock()
         try:
             response = await self.client.get(self.url)
             response.raise_for_status()
@@ -75,6 +75,9 @@ class Keys:
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError, jwt.PyJWTError) as exc:
             log.error("Could not fetch the sign-in keys: %s", exc)
             raise ApiError("unavailable", "Sign-in cannot be checked right now. Try again shortly.") from None
+        finally:
+            # Counted from the end: requests that waited for a slow failure must not each repeat it.
+            self.tried = self.clock()
         self.keys = keys
         self.fetched = self.clock()
 
@@ -124,8 +127,8 @@ class Auth:
                 leeway=10,
                 options={"require": ["exp", "iat", "iss", "aud"]},
             )
-        except (jwt.PyJWTError, ValueError) as exc:
-            log.warning("Refused a sign-in token: %s", exc)
+        except (jwt.PyJWTError, ValueError, OverflowError, RecursionError) as exc:
+            log.warning("Refused a sign-in token: %.200r", exc)  # Quoted: the sender chose some of it.
             raise ApiError("unauthenticated", SIGN_IN) from None
         try:
             return clean_email(claims.get("email") or "")
@@ -140,8 +143,13 @@ class Require:
     def __init__(self, role: str):
         self.role = role
 
-    def __call__(self, request: Request) -> User:
-        user: User = request.state.user
+    async def __call__(self, request: Request) -> User:
+        """Looks the person up again: this runs after the body has arrived, and someone who
+        sends one slowly may have lost their role since the request began."""
+        found = request.app.state.db.user(request.state.user.email)
+        if not found:
+            raise ApiError("no_access", NO_ACCESS)
+        user = User(found["email"], found["role"])
         if ROLES.index(user.role) < ROLES.index(self.role):
             raise ApiError("forbidden", f"You need the {self.role} role to do this.")
         return user
@@ -170,7 +178,12 @@ def route_role(route: APIRoute) -> str | None:
 
 def check_roles(app: FastAPI) -> None:
     for route in app.routes:
-        if not isinstance(route, APIRoute) or route.path in PUBLIC:
+        if not isinstance(route, APIRoute):
+            # A mounted app, a WebSocket or a plain route has no role that could be checked.
+            if route.path.startswith("/api"):
+                raise RuntimeError(f"{route.path} is not an ordinary route, so its role cannot be checked")
+            continue
+        if route.path in PUBLIC:
             continue
         role = route_role(route)
         if role is None:
