@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 
 import { account, CHECKING, LOST, OWED, Refuse, renderApp } from '@/test/app'
@@ -100,6 +100,33 @@ it('keeps only my own changes when somebody else saved the settings first', asyn
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   await waitFor(() => expect(writes()).toHaveLength(2))
   expect(writes()[1]!.body).toEqual({ version: 's2', company: { phone: '555 0100' } })
+})
+
+it('closes a period, then still saves the company form without a clash', async () => {
+  const open = { ...SETTINGS, closed_through: null }
+  const { user, replies, writes } = renderApp('/settings', { role: 'admin', replies: { ...base, 'GET /settings': open } })
+  replies['PATCH /settings'] = () => (replies['GET /settings'] = { ...open, closed_through: '2025-12-31', version: 's2' })
+  await user.type(await screen.findByLabelText('Phone'), '555 0100')
+  await user.click(screen.getByRole('button', { name: 'Close a period' }))
+  await user.type(screen.getByLabelText('Closed through'), '2999-01-01')
+  await user.click(screen.getByRole('button', { name: 'Close period' }))
+  expect(screen.getByText('This date cannot be after today.')).toBeVisible()
+  await user.clear(screen.getByLabelText('Closed through'))
+  await user.type(screen.getByLabelText('Closed through'), '2025-12-31')
+  await user.click(screen.getByRole('button', { name: 'Close period' }))
+  expect(await screen.findByText(/^Closed through/)).toHaveTextContent('2025')
+  expect(writes()[0]!.body).toEqual({ version: 's1', closed_through: '2025-12-31' })
+  expect(screen.getByLabelText('Phone')).toHaveValue('555 0100')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(writes()[1]?.body).toEqual({ version: 's2', company: { phone: '555 0100' } }))
+})
+
+it('opens every period again', async () => {
+  const closed = { ...SETTINGS, closed_through: '2025-12-31' }
+  const { user, writes } = renderApp('/settings', { role: 'admin', replies: { ...base, 'GET /settings': closed, 'PATCH /settings': { ...closed, closed_through: null } } })
+  await user.click(await screen.findByRole('button', { name: 'Open all periods' }))
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Open all periods' }))
+  await waitFor(() => expect(writes()[0]?.body).toEqual({ version: 's1', closed_through: null }))
 })
 
 it('refuses a balance in another currency, and a year half typed', async () => {

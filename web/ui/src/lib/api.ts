@@ -38,7 +38,7 @@ const watch = (run: () => void) => {
 /** True from the first request that was sent to the sign-in page until one gets through again. */
 export const useSignedOut = () => useSyncExternalStore(watch, () => signedOut)
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 type Params = Record<string, string | boolean | null | undefined>
 
 /** Address of a file to open in a new tab. To save one, use DownloadButton. */
@@ -58,14 +58,15 @@ type Options = { params?: Params; body?: unknown }
 
 /** Send, and sort out the answers that did not come from the app itself. */
 async function send(method: Method, path: string, options: Options): Promise<Response> {
+  const file = options.body instanceof Blob ? options.body : null
   const search = queryOf(options.params)
 
   let response: Response
   try {
     response = await fetch(`${BASE}${path}${search}`, {
       method,
-      headers: options.body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      headers: options.body === undefined ? undefined : { 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
+      body: file ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
       credentials: 'same-origin',
       // A redirect here is always the sign-in page, which a fetch cannot follow.
       redirect: 'manual',

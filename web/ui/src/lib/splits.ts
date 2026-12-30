@@ -143,4 +143,7 @@ export function finish(draft: Draft, accounts: ReadonlyMap<string, Account>): { 
   return { body: { date, num: num.trim(), description: description.trim(), notes, currency, splits }, problems }
 }
 
+/** Nothing moves: no value, and no units of a security or other currency either. */
+export const movesNothing = (body: TransactionBody): boolean => body.splits.every((s) => isZero(s.value) && isZero(s.amount))
+
 export const touchesReconciled = (t: Transaction): boolean => t.splits.some((s) => s.reconcile === 'y' || s.reconcile === 'f')

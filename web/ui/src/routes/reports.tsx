@@ -50,7 +50,7 @@ export const reportsRoute = createRoute({
   },
 })
 
-const values = z.record(z.union([z.string(), z.boolean(), z.array(z.string())]))
+const values = z.record(z.string(), z.union([z.string(), z.boolean(), z.array(z.string())]))
 /** `with` holds the options of the report on screen, so a report can be linked to, bookmarked and gone back to. */
 const search = z.object({ with: values.optional().catch(undefined) })
 

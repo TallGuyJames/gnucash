@@ -22,7 +22,7 @@ const SUMMARY: DocumentSummary = {
   date_posted: null, due_date: null, currency: 'USD', total: '121.78', balance: '121.78', status: 'draft',
 }
 const DRAFT: BusinessDocument = {
-  ...SUMMARY, terms_id: 't1', terms_name: 'Net 30', notes: '', lines: [LINE], subtotal: '112.50', tax: '9.28',
+  ...SUMMARY, terms_id: 't1', terms_name: 'Net 30', notes: '', printed_note: '', lines: [LINE], subtotal: '112.50', tax: '9.28',
   taxes: [{ account_id: 'a', account_name: 'Liabilities:Sales tax', amount: '9.28' }], applied: [], posted_account_id: null, transaction_id: null, version: 'd1',
 }
 const POSTED: BusinessDocument = { ...DRAFT, status: 'open', date_posted: '2026-03-02', due_date: '2026-04-01', posted_account_id: 'ar', transaction_id: 'tx', version: 'd2' }
@@ -220,6 +220,37 @@ it('keeps the filter in the address, so a list of overdue invoices can be bookma
   await waitFor(() => expect(calls.some((c) => c.path === '/invoices' && c.params.get('status') === 'overdue')).toBe(true))
 })
 
+it('takes a retried draft as saved when the lost save did land', async () => {
+  let answer: unknown = LOST
+  const { user, replies, writes } = editor('/invoices/i1', { 'PATCH /invoices/i1': () => answer })
+  await user.type(await screen.findByLabelText('Their reference'), 'PO 7')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  await screen.findByRole('alert')
+  replies['GET /invoices/i1'] = { ...DRAFT, reference: 'PO 7', version: 'd2' }
+  answer = new Refuse(409, 'stale', 'Changed.')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  expect(await screen.findByText('Draft saved')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull()
+  // The next change goes on top of the version that did land.
+  answer = DRAFT
+  await user.type(screen.getByLabelText('Their reference'), '1')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  await waitFor(() => expect(writes()[2]?.body.version).toBe('d2'))
+})
+
+it('does the same for a customer, and still shows a real clash', async () => {
+  const { user, replies } = editor('/customers/c1', { 'PATCH /customers/c1': new Refuse(409, 'stale', 'Changed.') })
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  await user.type(screen.getByLabelText('Phone'), '555 0101')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByRole('button', { name: 'Reload' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Reload' }))
+  await user.click(await screen.findByRole('button', { name: 'Keep what I typed' }))
+  replies['GET /customers/c1'] = { ...OWNER, address: { ...OWNER.address, phone: '555 0101' }, version: 'o2' }
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
 it('asks before a half-written customer is closed', async () => {
   const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
   const { user } = editor('/customers')
@@ -308,4 +339,12 @@ it('closes the question when the answer was lost but the invoice was posted', as
 it('names the discount under a line, for screens too narrow for its column', async () => {
   editor('/invoices/i1', { 'GET /invoices/i1': POSTED })
   expect((await screen.findByText('Menus')).closest('td')).toHaveTextContent('10 at 12.50Discount 10%')
+})
+
+it('keeps what the customer reads apart from what is only for us', async () => {
+  const { user, writes } = editor('/invoices/i1', { 'PATCH /invoices/i1': { ...DRAFT, printed_note: 'Pay within 30 days', notes: 'Slow payer' } })
+  await user.type(await screen.findByLabelText('Printed on the invoice'), 'Pay within 30 days')
+  await user.type(screen.getByLabelText('Internal, never printed'), 'Slow payer')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  await waitFor(() => expect(writes()[0]?.body).toMatchObject({ printed_note: 'Pay within 30 days', notes: 'Slow payer' }))
 })

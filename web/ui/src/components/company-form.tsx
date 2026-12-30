@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
-import { api, ApiError, isStale, messageOf } from '@/lib/api'
+import { ApiError, isStale, messageOf } from '@/lib/api'
 import { useUnsavedWarning } from '@/lib/hooks'
+import { patch } from '@/lib/landed'
 import { fetchSettings, useWrite } from '@/lib/queries'
 import type { BookSettings, Company } from '@/lib/types'
 import { StaleNotice } from './stale'
@@ -20,7 +21,7 @@ const FIELDS: { key: keyof Company; label: string; type?: string; hint?: string 
   { key: 'tax_id', label: 'Tax ID' },
 ]
 
-const monthName = new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: 'UTC' })
+const monthName = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' })
 const MONTHS = Array.from({ length: 12 }, (_, i) => ({
   value: `${i + 1}`.padStart(2, '0'),
   label: monthName.format(new Date(Date.UTC(2026, i, 1))),
@@ -46,6 +47,8 @@ export function CompanyForm({
   const [base, setBase] = useState(settings)
   const [form, setForm] = useState(() => formOf(settings))
   const [stale, setStale] = useState(false)
+  // Another part of the settings was saved. Nothing on this form differs, so it is no clash.
+  if (settings.version !== base.version && JSON.stringify(formOf(settings)) === JSON.stringify(formOf(base))) setBase(settings)
   const client = useQueryClient()
   const [month = '01', day = '01'] = form.fiscal_year_start.split('-')
   const days = MONTHS.find((m) => m.value === month)?.days ?? 31
@@ -62,12 +65,9 @@ export function CompanyForm({
 
   const save = useWrite(
     () =>
-      api<BookSettings>('PATCH', '/settings', {
-        body: {
-          version: base.version,
-          ...(Object.keys(changed).length ? { company: changed } : {}),
-          ...(form.fiscal_year_start !== base.fiscal_year_start ? { fiscal_year_start: form.fiscal_year_start } : {}),
-        },
+      patch<BookSettings>('/settings', base.version, {
+        ...(Object.keys(changed).length ? { company: changed } : {}),
+        ...(form.fiscal_year_start !== base.fiscal_year_start ? { fiscal_year_start: form.fiscal_year_start } : {}),
       }),
     {
       onSuccess: (saved) => {

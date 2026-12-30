@@ -28,12 +28,17 @@ class _List(ctypes.Structure):
 _List._fields_ = [("data", c_void_p), ("next", POINTER(_List)), ("prev", POINTER(_List))]
 
 
+class _GValue(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_size_t), ("data", c_int64 * 2)]
+
+
 class _AccountValue(ctypes.Structure):
     _fields_ = [("account", c_void_p), ("value", _Numeric)]
 
 
 _get_guid = _declare("qof_instance_get_guid", c_void_p, c_void_p)
 _set_dirty = _declare("qof_instance_set_dirty", None, c_void_p)
+_mark_clean = _declare("qof_instance_mark_clean", None, c_void_p)
 _neutral_time = _declare("gnc_dmy2time64_neutral", c_int64, c_int, c_int, c_int)
 _owner_from_lot = _declare("gncOwnerGetOwnerFromLot", c_int, c_void_p, POINTER(_Owner))
 _end_owner = _declare("gncOwnerGetEndOwner", POINTER(_Owner), POINTER(_Owner))
@@ -56,6 +61,15 @@ _compute = _declare(
     c_int, POINTER(_Numeric), POINTER(_Numeric), POINTER(POINTER(_List)))
 _add_values = _declare("gncAccountValueAddList", POINTER(_List), POINTER(_List), POINTER(_List))
 _merge_splits = _declare("xaccScrubMergeLotSubSplits", c_int, c_void_p, c_int)
+
+_value_init = _declare("g_value_init", c_void_p, POINTER(_GValue), ctypes.c_size_t)
+_value_set = _declare("g_value_set_string", None, POINTER(_GValue), c_char_p)
+_value_get = _declare("g_value_get_string", c_char_p, POINTER(_GValue))
+_value_unset = _declare("g_value_unset", None, POINTER(_GValue))
+_slot_get, _slot_set = (  # the last argument is the first of a C "..." list
+    _declare(name, None, c_void_p, POINTER(_GValue), ctypes.c_uint)
+    for name in ("qof_instance_get_kvp", "qof_instance_set_kvp"))
+_G_TYPE_STRING = 16 << 2
 
 
 def _items(node):
@@ -88,6 +102,11 @@ def guid(obj):
 def mark_changed(obj):
     """Make the next commit of an object write it out."""
     _set_dirty(pointer(obj))
+
+
+def mark_unchanged(obj):
+    """Keep the next commit of an object from writing it out."""
+    _mark_clean(pointer(obj))
 
 
 def day_time(day):
@@ -183,3 +202,29 @@ def can_compute(lines):
         _free_values(taxes)
     _free_values(totals)
     return fits
+
+
+def get_slot(obj, name):
+    """Text kept in one of an object's slots, where GnuCash keeps optional extras. GnuCash
+    itself saves and carries along slots it does not know."""
+    value = _GValue()
+    _slot_get(pointer(obj), value, 1, c_char_p(name.encode()))
+    if not value.type:
+        return ""
+    text = _value_get(value) or b""
+    _value_unset(value)
+    return text.decode()
+
+
+def set_slot(obj, name, text):
+    """Inside an open edit. Empty text removes the slot."""
+    key = c_char_p(name.encode())
+    if text:
+        value = _GValue()
+        _value_init(value, _G_TYPE_STRING)
+        _value_set(value, text.encode())
+        _slot_set(pointer(obj), value, 1, key)
+        _value_unset(value)
+    else:
+        _slot_set(pointer(obj), None, 1, key)
+    _set_dirty(pointer(obj))

@@ -24,7 +24,8 @@ export function useDebounced<T>(value: T, ms = 250): T {
   return settled
 }
 
-const askToLeave = () => window.confirm('Leave without saving? What you typed here will be lost.')
+/** Ask before throwing away what was typed. */
+export const askToLeave = () => window.confirm('Leave without saving? What you typed here will be lost.')
 const unsaved = new Set<object>()
 
 /** Call before opening another record where an editor is already open. Asks only if something was typed. */

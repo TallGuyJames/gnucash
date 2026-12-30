@@ -18,7 +18,7 @@ export function addDays(iso: string, days: number): string {
 }
 
 const short = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' })
-const moment = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const moment = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit' })
 
 export const dateParts = (iso: string): { type: string; value: string }[] =>
   isIsoDate(iso) ? short.formatToParts(asUtc(iso)) : [{ type: 'text', value: iso }]

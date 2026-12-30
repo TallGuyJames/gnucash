@@ -23,7 +23,7 @@ export function Page({
 }) {
   useTitle(title, useMe().data?.instance_name)
   return (
-    <div className="mx-auto w-full max-w-[90rem] pb-10 md:px-6">
+    <div className="mx-auto w-full max-w-[90rem] pb-10 md:px-4 xl:px-6">
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 pb-3 pt-4 md:px-0">
         <div className="min-w-0">
           {above && <div className="text-sm text-ink-soft">{above}</div>}

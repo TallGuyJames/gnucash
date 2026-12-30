@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { short, sideOf } from '@/lib/business'
+import { printedLabel, short, sideOf } from '@/lib/business'
 import type { BusinessDocument, DocumentLine } from '@/lib/business-types'
 import { format, isZero } from '@/lib/money'
 import { DocumentLink, OwnerLink, PaymentLink } from './business-links'
@@ -138,11 +138,18 @@ export function DocumentView({ document: d }: { document: BusinessDocument }) {
           </ul>
         </section>
       )}
-      {d.notes && (
-        <dl>
-          <Fact label="Private notes">
-            <span className="block max-w-prose whitespace-pre-wrap">{d.notes}</span>
-          </Fact>
+      {(d.printed_note || d.notes) && (
+        <dl className="space-y-3">
+          {d.printed_note && (
+            <Fact label={printedLabel(d)}>
+              <span className="block max-w-prose whitespace-pre-wrap">{d.printed_note}</span>
+            </Fact>
+          )}
+          {d.notes && (
+            <Fact label="Internal, never printed">
+              <span className="block max-w-prose whitespace-pre-wrap">{d.notes}</span>
+            </Fact>
+          )}
         </dl>
       )}
     </div>

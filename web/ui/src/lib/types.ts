@@ -133,5 +133,5 @@ export type Company = {
   website: string
   tax_id: string
 }
-export type BookSettings = { company: Company; /** "MM-DD" */ fiscal_year_start: string; version: string }
+export type BookSettings = { company: Company; /** "MM-DD" */ fiscal_year_start: string; /** Absent on a server that cannot close periods. */ closed_through?: string | null; version: string }
 export type Chart = { id: string; title: string; short_description: string; description: string; accounts: { full_name: string; type: AccountType }[] }

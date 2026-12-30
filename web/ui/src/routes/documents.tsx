@@ -17,7 +17,7 @@ import { RowMenu } from '@/components/row-menu'
 import { Empty, ErrorState, Loading, Notice, QueryState } from '@/components/states'
 import { toast } from '@/components/toast'
 import { Button, Field, Input, Select } from '@/components/ui'
-import { api, ApiError, downloadUrl, isStale, messageOf, useRequestId } from '@/lib/api'
+import { api, ApiError, downloadUrl, messageOf, useRequestId } from '@/lib/api'
 import { documentTitle, SIDES, STATUS, useDocument, useDocuments, useOpenItems, useOwner, type Side } from '@/lib/business'
 import type { BusinessDocument, DocumentStatus, Owner } from '@/lib/business-types'
 import { isIsoDate } from '@/lib/dates'
@@ -25,6 +25,7 @@ import { useDebounced } from '@/lib/hooks'
 import { sign } from '@/lib/money'
 import { useWrite } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
+import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
 
 const text = z.union([z.string(), z.number().transform((n) => `${n}`)]).optional().catch(undefined)
 const day = z.string().refine(isIsoDate).optional().catch(undefined)
@@ -233,12 +234,16 @@ function DocumentPage({ side, document: d, post }: { side: Side; document: Busin
     if (post) void navigate({ to: onePath(side), params: { documentId: d.id }, search: {}, replace: true })
   }
 
+  const refresh = useRefreshWhenOutdated()
   const unpost = useWrite(
     (confirmed: boolean) =>
       api<BusinessDocument>('POST', `/${side.documents}/${d.id}/unpost`, { body: { version: d.version, ...(confirmed ? { confirm_reconciled: true } : {}) } }),
     {
       onSuccess: () => (toast(`${title} ${d.number} is a draft again`), setAsking(null)),
-      onError: (error) => error instanceof ApiError && error.field === 'confirm_reconciled' && setAsking('reconciled'),
+      onError: (error) => {
+        refresh(error)
+        if (error instanceof ApiError && error.field === 'confirm_reconciled') setAsking('reconciled')
+      },
     },
   )
   const copy = useWrite(
@@ -260,11 +265,11 @@ function DocumentPage({ side, document: d, post }: { side: Side; document: Busin
       toast(`${title} ${d.number} deleted`)
       void navigate({ to: listPath(side), replace: true })
     },
+    onError: refresh,
   })
   if (deleted) return null
 
   const canPay = canEdit && !draft && sign(d.balance) > 0
-  const why = (error: Error | null) => (error ? (isStale(error) ? 'Someone else changed this. Close this box, look again, then try once more.' : messageOf(error)) : undefined)
   const unpostError = unpost.error instanceof ApiError && unpost.error.field === 'confirm_reconciled' ? null : unpost.error
 
   return (
@@ -333,7 +338,7 @@ function DocumentPage({ side, document: d, post }: { side: Side; document: Busin
         confirmLabel="Unpost"
         danger={false}
         busy={unpost.isPending}
-        error={why(unpostError)}
+        error={outdatedMessage(unpostError)}
         onConfirm={() => unpost.mutate(false)}
       />
       <ConfirmDialog
@@ -343,7 +348,7 @@ function DocumentPage({ side, document: d, post }: { side: Side; document: Busin
         description="It matches a statement you already reconciled. After this the two may no longer agree."
         confirmLabel="Unpost it anyway"
         busy={unpost.isPending}
-        error={why(unpostError)}
+        error={outdatedMessage(unpostError)}
         onConfirm={() => unpost.mutate(true)}
       />
       <ConfirmDialog
@@ -353,7 +358,7 @@ function DocumentPage({ side, document: d, post }: { side: Side; document: Busin
         description={`This draft for ${d.owner_name} will be gone. Nothing in the accounts changes.`}
         confirmLabel="Delete draft"
         busy={remove.isPending}
-        error={why(remove.error)}
+        error={outdatedMessage(remove.error)}
         onConfirm={() => remove.mutate(undefined)}
       />
     </Page>
