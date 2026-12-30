@@ -1,3 +1,4 @@
+import ctypes
 import sqlite3
 from decimal import Decimal
 
@@ -246,3 +247,24 @@ def test_the_upstream_loader_accepts_the_book(sample, tmp_path):
         assert [call(op) for op in ("budgets.list", "scheduled.list",
                                     "accounts.list")] == before
         assert call("budgets.get", id=made["id"]) == amounts
+
+
+def test_budget_from_an_older_version(tmp_path):
+    """Income was stored as a positive number, and the book has no mark that says otherwise."""
+    path = tmp_path / "old.gnucash"
+    with Book.create(path) as book:
+        call = Direct(book)
+        a = {name: call("accounts.create", name=name, type=kind, currency="USD")["id"]
+             for name, kind in (("Sales", "INCOME"), ("Rent", "EXPENSE"))}
+        made = call("budgets.create", name="Old", start_date="2026-01-01", periods=1)
+        call("budgets.set_amounts", id=made["id"], version=made["version"], amounts=[
+            {"account_id": a["Sales"], "period": 0, "amount": "300"},
+            {"account_id": a["Rent"], "period": 0, "amount": "700"}])
+        with book.atomic():
+            native._declare("gnc_features_set_unused", None, native._ptr, ctypes.c_char_p)(
+                native.pointer(book.qof), b"Use natural signs in budget amounts")
+    for _ in range(2):  # turned round once only
+        with Book.open(path) as book:
+            found = Direct(book)("budgets.get", id=made["id"])["amounts"]
+            assert {row["account_name"]: row["amounts"] for row in found} == {
+                "Sales": ["-300.00"], "Rent": ["700.00"]}

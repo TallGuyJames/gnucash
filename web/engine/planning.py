@@ -131,10 +131,8 @@ delete_budget = _budget_destroy
 
 
 def write_budget(book, budget, fields, source=None, guid=None):
-    # Budgets made by older versions have some signs reversed. The desktop program fixes
-    # that when it opens a book, and marks the book, so do the same before changing one.
-    native.fix_budget_signs(book.qof)
     made = _budget_write(native.pointer(book.qof), budget, source, _guid(guid), fields)
+    # Without this mark the signs would be turned round when the book is next opened.
     _use_feature(native.pointer(book.qof), b"Use natural signs in budget amounts")
     return made
 
