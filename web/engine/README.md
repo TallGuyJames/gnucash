@@ -131,6 +131,7 @@ Customers and vendors take the same operations, and so do invoices and bills:
 | `scheduled.delete` W | `id, version` | `{id, deleted}` |
 | `scheduled.due` | `today?` | list of Occurrence |
 | `scheduled.upcoming` | `days?=30, today?` | list of Occurrence, those due included |
+| `scheduled.preview` | `frequency, start_date, interval?, days?, weekend?, end_date? or count?, id?, dates?=6` | `{schedule_text, dates}`, the next dates before saving |
 | `scheduled.process` W | `items: [{scheduled_id, date, action: "post" or "skip"}], today?` | `{transactions, posted, skipped}` |
 | `scheduled.run_automatic` W | `today?` | `{transactions, posted, problems: [{scheduled_id, name, problem}]}` |
 | `budgets.list` | | list of Budget without amounts |
@@ -140,7 +141,7 @@ Customers and vendors take the same operations, and so do invoices and bills:
 | `budgets.update` W | `id, version, name?, description?, start_date?, frequency?, periods?` | Budget |
 | `budgets.set_amounts` W | `id, version, amounts: [{account_id, period, amount or null}]` | Budget |
 | `budgets.fill` W | `id, version, from_date?, account_ids?` | Budget |
-| `budgets.report` | `id` | Budget without amounts, and `items` of `{account_id, account_name, name, parent_id, type, currency, periods: [Cell], total: Cell}` |
+| `budgets.report` | `id` | Budget without amounts, and `items` of `{account_id, account_name, name, parent_id, type, currency, periods: [Cell], total: Cell}`, and `totals` of all income and expenses, `{currency, periods, total}` for each currency |
 | `budgets.delete` W | `id, version` | `{id, deleted}` |
 | `securities.list`, `securities.get` | `id` for get | Security |
 | `securities.create` W | `symbol, name, exchange?="OTHER", code?, places?=4, request_id?` | Security |
@@ -155,7 +156,7 @@ Customers and vendors take the same operations, and so do invoices and bills:
 | `investments.dividend` W | `account_id, date, amount, cash_account_id, income_account_id, description?, notes?, request_id?` | Trade |
 | `investments.split` W | `account_id, date, new_shares, old_shares, price?, currency?, description?, notes?, request_id?` | Trade |
 | `investments.work_out_gains` W | `account_id, gain_account_id` | `{id, items}` as `gains` |
-| `investments.holdings` | | list of `{account_id, account_name, security, symbol, name, quantity, currency, cost, price, value, unrealised_gain, price_outdated, needs_gains}` |
+| `investments.holdings` | | list of `{account_id, account_name, security, symbol, name, quantity, currency, cost, price, value, unrealised_gain, price_outdated, needs_gains}`, and `totals` of `{currency, cost, value, unrealised_gain}` |
 | `investments.gains` | `account_id?, date_from?, date_to?` | list of `{transaction_id, date, account_id, account_name, security, currency, shares, proceeds, cost, gain}` |
 
 W is a write. "List of" means `{"items": [...], "next_cursor": null}`. `limit` is 1 to 1000.
@@ -270,7 +271,8 @@ no online quotes: the engine gets them by running Perl with Finance::Quote.
 
 Trade is the Transaction with `realised_gain`, null unless it is a sale. The engine matches the
 oldest shares first, and of several purchases on one day the last one first. It records each
-gain in a transaction of its own. A fee without `fee_account_id` is part of the cost, or comes
+gain in a transaction of its own. Returned capital, a split with money and no shares, does not lower
+the cost used for a gain, though `holdings` does count it. A fee without `fee_account_id` is part of the cost, or comes
 off the proceeds. Trades must follow the account's last sale or stock split.
 
 `cost` and `gain` are null, and `needs_gains` true, while an account has sales that were never

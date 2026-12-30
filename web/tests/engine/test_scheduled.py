@@ -87,6 +87,8 @@ def test_dates_match_the_calendar(call, accounts, schedule, expected):
     start = datetime.date.fromisoformat(schedule["start_date"])
     made = call("scheduled.create", **rent(accounts, **schedule))
     found = dates(call, (start - datetime.timedelta(days=1)).isoformat())
+    shown = call("scheduled.preview", dates=len(expected), **schedule)
+    assert (shown["dates"], shown["schedule_text"]) == (expected, made["schedule_text"])
     assert found[:len(expected)] == expected
     assert schedule["frequency"] != "once" or found == expected
     for key in schedule:
@@ -128,7 +130,16 @@ def test_end_date_and_count(call, accounts):
     assert dates(call, "2026-01-01", id=b["id"]) == ["2026-01-31", "2026-02-28"]
     due = [i for i in call("scheduled.due", today="2026-06-01")["items"]
            if i["scheduled_id"] == b["id"]]
+    assert call("scheduled.preview", id=b["id"], frequency="monthly", count=4,
+                start_date="2026-01-31")["dates"] == ["2026-01-31", "2026-02-28",
+                                                      "2026-03-31", "2026-04-30"]
     call("scheduled.process", items=pick(due[:1]), today="2026-06-01")
+    # One of the four is done.
+    assert call("scheduled.preview", id=b["id"], frequency="monthly", count=4,
+                start_date="2026-01-31")["dates"] == ["2026-02-28", "2026-03-31",
+                                                      "2026-04-30"]
+    assert call("scheduled.preview", frequency="weekly", start_date="2026-01-01",
+                end_date="2026-01-14")["dates"] == ["2026-01-01", "2026-01-08"]
     now = call("scheduled.get", id=b["id"])
     assert (now["count"], now["remaining"], now["next_date"]) == (2, 1, "2026-02-28")
     more = call("scheduled.update", id=b["id"], version=now["version"], count=4)

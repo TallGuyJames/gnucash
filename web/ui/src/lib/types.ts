@@ -93,10 +93,48 @@ export type AuditEntry = {
   after: unknown
 }
 
+export type Period = { date_from: string; date_to: string; income: Decimal | null; expense: Decimal | null; net: Decimal | null }
+
+/** What is owed is positive on both sides. A figure is null when part of it has no exchange rate. */
 export type Dashboard = {
   currency?: string
   cash?: Decimal | null
   receivables?: Decimal | null
+  receivables_overdue?: Decimal | null
   payables?: Decimal | null
+  payables_overdue?: Decimal | null
+  /** Payments and credit notes not used on anything yet. */
+  customer_credit?: Decimal | null
+  vendor_credit?: Decimal | null
+  month?: Period
+  fiscal_year?: Period
   recent?: Transaction[] | null
 }
+
+export type Book = { currency: string; read_only: boolean; account_count: number }
+export type Currency = { code: string; name: string; fraction: number }
+
+export type ReportOption = {
+  id: string
+  label: string
+  type: 'date' | 'choice' | 'bool' | 'text' | 'account' | 'accounts' | 'currency' | 'customer' | 'vendor' | 'invoice' | 'budget'
+  required: boolean
+  default: string | boolean | string[] | null
+  choices: { value: string; label: string }[]
+  help: string
+}
+export type Report = { id: string; title: string; description: string; group: string; options: ReportOption[] }
+export type ReportValues = Record<string, string | boolean | string[]>
+
+export type Company = {
+  name: string
+  address: string
+  contact: string
+  phone: string
+  fax: string
+  email: string
+  website: string
+  tax_id: string
+}
+export type BookSettings = { company: Company; /** "MM-DD" */ fiscal_year_start: string; /** What a new invoice says until it is changed there. */ default_printed_note: string; /** Absent on a server that cannot close periods. */ closed_through?: string | null; version: string }
+export type Chart = { id: string; title: string; short_description: string; description: string; accounts: { full_name: string; type: AccountType }[] }

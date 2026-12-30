@@ -5,6 +5,7 @@ import { rootRoute } from '@/app/root'
 import { AccountDialog } from '@/components/account-dialog'
 import { DataTable } from '@/components/data-table'
 import { DateInput } from '@/components/date-input'
+import { DownloadButton, fileName } from '@/components/download-button'
 import { DateText } from '@/components/date-text'
 import { EntryForm, EntryRow } from '@/components/entry-row'
 import { Money } from '@/components/money'
@@ -14,7 +15,7 @@ import { TransactionEditor } from '@/components/transaction-editor'
 import { ReconcileMark } from '@/components/transaction-view'
 import { Button, Tag } from '@/components/ui'
 import { forDisplay, isBusinessType, isSecurityType, typeInfo } from '@/lib/accounts'
-import { downloadUrl } from '@/lib/api'
+import { hasStatements } from '@/lib/bank'
 import { isIsoDate } from '@/lib/dates'
 import { mayCloseEditor, useIsPhone } from '@/lib/hooks'
 import { absolute, sign } from '@/lib/money'
@@ -54,6 +55,7 @@ function Register({ account }: { account: Account }) {
   const [held, setHeld] = useState<Held | null>(null)
   const [adding, setAdding] = useState<Draft | 'quick' | null>(null)
   const [editing, setEditing] = useState(false)
+  const [more, setMore] = useState(false)
   const range = { date_from: isIsoDate(from) ? from : undefined, date_to: isIsoDate(to) ? to : undefined }
   const query = useRegister(account.id, range)
   const rows = held?.rows ?? query.items
@@ -99,8 +101,8 @@ function Register({ account }: { account: Account }) {
     { key: 'description', header: 'Description', className: 'w-[34%]', cell: description },
     { key: 'transfer', header: 'Other account', className: 'w-[26%]', cell: (r: RegisterRow) => r.transfer_label },
     { key: 'state', header: <span className="sr-only">Reconciled</span>, className: 'w-8', cell: mark },
-    { key: 'debit', header: info.debit, align: 'right' as const, className: 'min-w-[7rem]', cell: (r: RegisterRow) => inColumn(r, 1) },
-    { key: 'credit', header: info.credit, align: 'right' as const, className: 'min-w-[7rem]', cell: (r: RegisterRow) => inColumn(r, -1) },
+    { key: 'debit', header: info.debit, align: 'right' as const, className: 'min-w-[6.5rem] xl:min-w-[7rem]', cell: (r: RegisterRow) => inColumn(r, 1) },
+    { key: 'credit', header: info.credit, align: 'right' as const, className: 'min-w-[6.5rem] xl:min-w-[7rem]', cell: (r: RegisterRow) => inColumn(r, -1) },
     { key: 'balance', header: 'Balance', align: 'right' as const, className: 'min-w-[8rem]', cell: balance },
   ]
 
@@ -137,26 +139,40 @@ function Register({ account }: { account: Account }) {
       }
       actions={
         <>
-          <div className="flex w-full items-center gap-2 sm:w-auto">
-            <DateInput aria-label="From date" title="From date" className="sm:w-[8.75rem]" value={from} onChange={setFrom} />
-            <span className="text-ink-soft">to</span>
-            <DateInput aria-label="To date" title="To date" className="sm:w-[8.75rem]" value={to} onChange={setTo} />
-          </div>
-          <Button asChild>
-            <Link to="/search" search={{ account_id: account.id }}>
-              Search this account
-            </Link>
-          </Button>
-          <Button asChild>
-            <a download href={downloadUrl(`/accounts/${account.id}/register.csv`, range)}>
-              Download CSV
-            </a>
-          </Button>
-          {canEdit && <Button onClick={() => setEditing(true)}>Edit account</Button>}
           {isPhone && quick && adding === null && (
-            <Button variant="primary" className="w-full" onClick={() => setAdding('quick')}>
+            <Button variant="primary" onClick={() => setAdding('quick')}>
               Add transaction
             </Button>
+          )}
+          {isPhone && (
+            <Button aria-expanded={more} onClick={() => setMore(!more)}>
+              {from || to ? 'Filter and more (dates set)' : 'Filter and more'}
+            </Button>
+          )}
+          {(!isPhone || more) && (
+            <>
+              <div className="flex w-full items-center gap-2 sm:w-auto">
+                <DateInput aria-label="From date" title="From date" className="sm:w-[8.75rem]" value={from} onChange={setFrom} />
+                <span className="text-ink-soft">to</span>
+                <DateInput aria-label="To date" title="To date" className="sm:w-[8.75rem]" value={to} onChange={setTo} />
+              </div>
+              <Button asChild>
+                <Link to="/search" search={{ account_id: account.id }}>
+                  Search this account
+                </Link>
+              </Button>
+              <DownloadButton path={`/accounts/${account.id}/register.csv`} params={range} name={`${fileName(account.name)}.csv`}>
+                Download CSV
+              </DownloadButton>
+              {canEdit && hasStatements(account) && (
+                <Button asChild>
+                  <Link to="/reconcile/$accountId" params={{ accountId: account.id }}>
+                    Reconcile
+                  </Link>
+                </Button>
+              )}
+              {canEdit && <Button onClick={() => setEditing(true)}>Edit account</Button>}
+            </>
           )}
         </>
       }

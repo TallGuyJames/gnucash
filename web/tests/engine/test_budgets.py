@@ -94,6 +94,10 @@ def test_actual_figures(book):
             ("60.00", "35.55"), ("250.00", "300.00")]
     assert found["Sales"]["periods"][1] == {"budget": "-300.00", "actual": "-400.00",
                                             "difference": "100.00"}
+    total, = book("budgets.report", id=made["id"])["totals"]
+    assert (total["currency"], total["periods"][1], total["total"]) == (
+        "USD", {"budget": "-50.00", "actual": "-100.00", "difference": "50.00"},
+        {"budget": "-290.00", "actual": "-64.45", "difference": "-225.55"})
     # With one, that amount wins.
     book("budgets.set_amounts", id=made["id"], version=made["version"],
          amounts=cells(book, Office=["500"]))

@@ -214,6 +214,34 @@ def get(book, *, id):
     return _serialize(book, _find(book, id)[1])
 
 
+@op("scheduled.preview")
+def preview(book, *, frequency, start_date, interval=1, days=None, weekend="keep",
+            end_date=None, count=None, id=None, dates=6):
+    """The next dates of a schedule that is not saved yet. With `id`, those that would follow
+    what that scheduled transaction has already dealt with."""
+    start = parse_date(start_date, "start_date")
+    end = parse_date(end_date, "end_date") if end_date is not None else None
+    count = _read_count(count)
+    raw = _find(book, id)[1] if id is not None else None
+    if raw is None or planning.day_number(start) != _shown_start(raw):
+        _check_start(start, end, count)
+    else:
+        _check_end(start, end, count)
+    _whole(dates, "dates", 1, 24, "Choose from 1 to 24 dates.")
+    schedule = _read_schedule(frequency, interval, days, weekend, start)
+    after = planning.day_number(_engine_start(start, schedule)) - 1
+    if raw:
+        after = max(after, raw["last"])
+        if count:
+            count = max(count - _done(raw), 0)
+            dates = min(dates, count)
+    elif count:
+        dates = min(dates, count)
+    text, found = planning.schedule_dates(schedule, after, dates)
+    return {"schedule_text": text, "dates": [
+        planning.day_text(day) for day in found if not end or day <= planning.day_number(end)]}
+
+
 # Changing
 
 def _read_template(book, splits, currency, description, num, notes):
@@ -278,6 +306,12 @@ def _read_common(name, enabled, auto_create, create_days_before, remind_days_bef
     return fields
 
 
+def _done(raw):
+    """How many occurrences have been dealt with."""
+    return (raw["count"] - raw["remaining"] if raw["count"]
+            else max(raw["instances"] - 1, 0))
+
+
 def _read_count(count):
     return 0 if count is None else _whole(count, "count", 1, 9999,
                                           "Choose a number of times from 1 to 9999.")
@@ -340,8 +374,7 @@ def update(book, *, id, version, name=UNSET, frequency=UNSET, interval=UNSET, da
     if end_date is not UNSET or moved:
         fields["end"] = planning.day_number(end)
     if new_count != raw["count"]:
-        done = (raw["count"] - raw["remaining"] if raw["count"]
-                else max(raw["instances"] - 1, 0))
+        done = _done(raw)
         if new_count and new_count < done:
             raise invalid(f"This has already happened {done} times.", "count")
         fields["count"] = new_count

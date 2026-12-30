@@ -5,13 +5,13 @@ import { z } from 'zod'
 import { rootRoute } from '@/app/root'
 import { AccountPicker } from '@/components/account-picker'
 import { DateInput } from '@/components/date-input'
+import { DownloadButton } from '@/components/download-button'
 import { MoneyInput } from '@/components/money'
 import { Page, Sheet, ShowMore } from '@/components/page'
 import { Empty, ErrorState, Loading } from '@/components/states'
 import { TransactionEditor } from '@/components/transaction-editor'
 import { TransactionTable } from '@/components/transaction-table'
 import { Button, Field, Input } from '@/components/ui'
-import { downloadUrl } from '@/lib/api'
 import { isIsoDate } from '@/lib/dates'
 import { mayCloseEditor } from '@/lib/hooks'
 import { parseInput } from '@/lib/money'
@@ -21,7 +21,7 @@ import type { Account, Transaction } from '@/lib/types'
 const date = z.string().refine(isIsoDate).optional().catch(undefined)
 // "250" in the address arrives as a number. Turn it back into the text it was.
 const text = z.union([z.string(), z.number().transform((n) => `${n}`)]).optional().catch(undefined)
-const amount = text.transform((t) => (t === undefined ? undefined : (parseInput(t) ?? undefined)))
+const amount = text.transform((t) => (t === undefined ? undefined : (parseInput(t) ?? undefined))).optional()
 const filters = z.object({ text, account_id: z.string().optional().catch(undefined), date_from: date, date_to: date, amount_min: amount, amount_max: amount })
 type Filters = z.infer<typeof filters>
 
@@ -52,11 +52,9 @@ function Search({ search }: { search: Filters }) {
       title="Search"
       actions={
         active && (
-          <Button asChild>
-            <a download href={downloadUrl('/search.csv', search)}>
-              Download CSV
-            </a>
-          </Button>
+          <DownloadButton path="/search.csv" params={search} name="search.csv">
+            Download CSV
+          </DownloadButton>
         )
       }
     >

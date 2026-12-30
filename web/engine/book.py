@@ -433,13 +433,18 @@ def convert_to_sqlite(source, target, snapshot=False):
 
     A target ending in .xml is written as XML. `snapshot` says the source is a private copy
     of a book in use, so the lock copied along with it means nothing.
+
+    Returns the postponed dates of scheduled transactions, {"name", "date"} each. SQLite
+    books cannot hold them, so these are lost.
     """
+    from . import planning
     with build(target) as unfinished, tempfile.TemporaryDirectory() as folder:
         copy = shutil.copy(source, os.path.join(folder, "book"))
         old = Book(copy, SessionOpenMode.SESSION_BREAK_LOCK if snapshot
                    else SessionOpenMode.SESSION_NORMAL_OPEN)
         new = Book(unfinished, SessionOpenMode.SESSION_NEW_STORE)
         native.fix_budget_signs(old.qof)
+        lost = planning.postponed(old)
         old.session.swap_data(new.session)
         new._write_all()
         new.close()
@@ -447,3 +452,4 @@ def convert_to_sqlite(source, target, snapshot=False):
         old.session.destroy()
         old.session = None
         old._guard.release(clean=True)
+    return lost

@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
-import type { FormEvent, ReactNode } from 'react'
+import { useEffect, useRef, type FormEvent, type ReactNode } from 'react'
 
 import { cn } from '@/lib/cn'
 import { Notice } from './states'
@@ -49,7 +49,7 @@ export function Modal({ open, onClose, title, description, children, wide }: Mod
 
 type FormDialogProps = ModalProps & {
   onSubmit: (event: FormEvent) => void
-  /** Says exactly what happens, such as "Create account". */
+  /** Says exactly what happens, such as "Add account". */
   submitLabel: string
   busy?: boolean
   /** A problem with the whole form. Problems with one field go on the field. */
@@ -59,6 +59,11 @@ type FormDialogProps = ModalProps & {
 
 /** Every small form in the app: title, fields, one named action, and Cancel. */
 export function FormDialog({ onSubmit, submitLabel, busy, error, danger, children, ...modal }: FormDialogProps) {
+  const typing = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    // A locked field loses the keyboard. Give it back when the save did not go through.
+    if (!busy && typing.current?.isConnected && document.activeElement?.matches('body, [role=dialog]')) typing.current.focus()
+  }, [busy])
   return (
     <Modal {...modal}>
       <form
@@ -68,11 +73,15 @@ export function FormDialog({ onSubmit, submitLabel, busy, error, danger, childre
           // A dialog opened from inside another form must not submit that form too.
           e.stopPropagation()
           e.preventDefault()
+          typing.current = document.activeElement as HTMLElement | null
           onSubmit(e)
         }}
       >
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-2">
-          {children}
+          {/* The dialog closes when the save works, so anything typed meanwhile would be lost. */}
+          <fieldset disabled={busy} className="min-w-0 space-y-4">
+            {children}
+          </fieldset>
           {error && (typeof error === 'string' ? <Notice tone="danger">{error}</Notice> : error)}
         </div>
         <div className="flex flex-row-reverse justify-start gap-2 px-5 pb-4 pt-3">

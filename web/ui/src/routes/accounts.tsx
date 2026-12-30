@@ -13,11 +13,12 @@ import { Empty, Notice, QueryState } from '@/components/states'
 import { toast } from '@/components/toast'
 import { Button, Checkbox, Tag } from '@/components/ui'
 import { forDisplay, treeRows, typeInfo, type TreeRow } from '@/lib/accounts'
-import { api, messageOf } from '@/lib/api'
+import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { useAccounts, useMe, useWrite } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
 import type { Account } from '@/lib/types'
+import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
 
 export const accountsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/accounts', component: Accounts })
 
@@ -28,19 +29,21 @@ const INDENT = ['pl-6', 'pl-12', 'pl-[4.5rem]', 'pl-24', 'pl-[7.5rem]', 'pl-36',
 function Accounts() {
   const accounts = useAccounts()
   const canEdit = useCan('editor')
+  const isAdmin = useCan('admin')
   const main = useMe().data?.currency ?? undefined
   const [showHidden, setShowHidden] = useState(false)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const close = () => setDialog(null)
 
+  const refresh = useRefreshWhenOutdated()
   const hide = useWrite(
     (a: Account) => api<Account>('PATCH', `/accounts/${a.id}`, { body: { version: a.version, hidden: !a.hidden } }),
-    { onSuccess: (a) => toast(a.hidden ? `${a.name} hidden` : `${a.name} shown again`), onError: () => void accounts.refetch() },
+    { onSuccess: (a) => toast(a.hidden ? `${a.name} hidden` : `${a.name} shown again`), onError: refresh },
   )
   const remove = useWrite(
     (a: Account) => api<unknown>('DELETE', `/accounts/${a.id}`, { params: { version: a.version } }),
-    { onSuccess: (_result, a) => (toast(`${a.name} deleted`), close()) },
+    { onSuccess: (_result, a) => (toast(`${a.name} deleted`), close()), onError: refresh },
   )
 
   const toggle = (id: string) =>
@@ -122,14 +125,23 @@ function Accounts() {
     >
       {hide.error && (
         <Notice tone="danger" className="mb-3">
-          {messageOf(hide.error)}
+          {outdatedMessage(hide.error)}
         </Notice>
       )}
       <Sheet>
         <QueryState query={accounts}>
           {(list) =>
             list.length === 0 ? (
-              <Empty title="This book has no accounts yet">
+              <Empty
+                title="This book has no accounts yet"
+                action={
+                  isAdmin && (
+                    <Button asChild variant="primary">
+                      <Link to="/setup">Set up this book</Link>
+                    </Button>
+                  )
+                }
+              >
                 Start with the accounts you use most: your bank account, sales, and a few kinds of expense.
               </Empty>
             ) : (
@@ -173,7 +185,7 @@ function Accounts() {
           description="Only an empty account can be deleted. To keep its history and stop using it, hide it instead."
           confirmLabel="Delete account"
           busy={remove.isPending}
-          error={remove.error ? messageOf(remove.error) : undefined}
+          error={outdatedMessage(remove.error)}
           onConfirm={() => remove.mutate(dialog.account)}
         />
       )}

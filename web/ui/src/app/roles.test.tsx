@@ -3,13 +3,14 @@ import { describe, expect, it } from 'vitest'
 
 import { CHECKING, LOST, PAPER, Refuse, renderApp } from '@/test/app'
 
+const PLANNING = ['Scheduled', 'Budgets', 'Investments', 'Prices']
 const menu = async () => within(await screen.findByRole('navigation', { name: 'Main' })).getAllByRole('link').map((a) => a.textContent)
 
 describe('what each role sees', () => {
   it('viewer: reads everything, changes nothing', async () => {
     const app = renderApp('/accounts', { role: 'viewer' })
     await screen.findByRole('link', { name: 'Checking' })
-    expect(await menu()).toEqual(['Overview', 'Accounts', 'Search'])
+    expect(await menu()).toEqual(['Overview', 'Accounts', 'Search', 'Reports', 'Customers', 'Invoices', 'Payments', 'Vendors', 'Bills', ...PLANNING])
     expect(screen.queryByRole('button', { name: /New account|Actions for/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'New transaction' })).not.toBeInTheDocument()
 
@@ -30,14 +31,14 @@ describe('what each role sees', () => {
   it('editor: can edit, but sees no admin screens and asks for no admin data', async () => {
     const app = renderApp('/users', { role: 'editor' })
     expect(await screen.findByText('Only admins can see this.')).toBeInTheDocument()
-    expect(await menu()).toEqual(['Overview', 'Accounts', 'Search'])
+    expect(await menu()).toEqual(['Overview', 'Accounts', 'Search', 'Reconcile', 'Import', 'Reports', 'Customers', 'Invoices', 'Payments', 'Vendors', 'Bills', ...PLANNING])
     expect(app.calls.some((c) => c.path === '/users')).toBe(false)
   })
 
   it('admin: gets the admin screens', async () => {
     renderApp('/users', { role: 'admin', replies: { 'GET /users': { items: [{ email: 'pat@example.com', role: 'admin' }], next_cursor: null } } })
     expect(await screen.findByRole('combobox', { name: 'Role for pat@example.com' })).toHaveValue('admin')
-    expect(await menu()).toEqual(['Overview', 'Accounts', 'Search', 'People', 'History'])
+    expect(await menu()).toEqual(['Overview', 'Accounts', 'Search', 'Reconcile', 'Import', 'Reports', 'Customers', 'Invoices', 'Payments', 'Vendors', 'Bills', ...PLANNING, 'People', 'History', 'Whole book', 'Settings'])
   })
 })
 
@@ -93,10 +94,24 @@ it('never guesses a currency for a new transaction', async () => {
 })
 
 describe('overview', () => {
-  it('hides figures the server does not have, and flips what we owe', async () => {
-    renderApp('/', { replies: { 'GET /dashboard': { currency: 'USD', cash: '900.00', payables: '-250.00', recent: [PAPER] } } })
+  it('shows unused credit as its own figure, only when there is some', async () => {
+    renderApp('/', { replies: { 'GET /dashboard': { currency: 'USD', cash: '900.00', receivables: '150.00', customer_credit: '35.00', vendor_credit: '0.00', recent: [PAPER] } } })
+    expect((await screen.findByText('Unused customer credit')).parentElement).toHaveTextContent('35.00')
+    expect(screen.queryByText('Unused vendor credit')).not.toBeInTheDocument()
+  })
+
+  it('hides figures the server does not have, and shows what is owed as positive', async () => {
+    renderApp('/', { replies: { 'GET /dashboard': { currency: 'USD', cash: '900.00', payables: '250.00', payables_overdue: '40.00', receivables_overdue: '0.00', recent: [PAPER] } } })
     expect((await screen.findByText('We owe vendors')).parentElement).toHaveTextContent('We owe vendors250.00')
+    expect(screen.getByRole('link', { name: '40.00 overdue' })).toHaveAttribute('href', '/bills?status=overdue')
     expect(screen.queryByText('Customers owe us')).not.toBeInTheDocument()
+  })
+  it('shows profit or loss, and never a guessed total', async () => {
+    const period = { date_from: '2026-03-01', date_to: '2026-03-09', income: '100.00', expense: '130.00', net: '-30.00' }
+    renderApp('/', { replies: { 'GET /dashboard': { currency: 'USD', cash: null, month: period, fiscal_year: { ...period, expense: '20.00', net: '80.00' }, recent: [PAPER] } } })
+    expect((await screen.findByText('Loss')).parentElement).toHaveTextContent('30.00')
+    expect(screen.getByText('Profit').parentElement).toHaveTextContent('Profit80.00')
+    expect(screen.getByText('Cash').parentElement).toHaveTextContent('Needs an exchange rate')
   })
   it('works without a dashboard at all', async () => {
     renderApp('/')

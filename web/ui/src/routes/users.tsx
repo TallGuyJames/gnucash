@@ -16,6 +16,7 @@ import { api, ApiError, messageOf } from '@/lib/api'
 import { useMe, useUsers, useWrite } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
 import type { Role, User } from '@/lib/types'
+import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
 
 export const usersRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -45,11 +46,14 @@ function Users() {
   const [adding, setAdding] = useState(false)
   const [leaving, setLeaving] = useState<User | null>(null)
 
+  const refresh = useRefreshWhenOutdated()
   const change = useWrite((u: User) => api<User>('PATCH', `/users/${encodeURIComponent(u.email)}`, { body: { role: u.role } }), {
     onSuccess: (u) => toast(`${u.email} saved`),
+    onError: refresh,
   })
   const remove = useWrite((u: User) => api<unknown>('DELETE', `/users/${encodeURIComponent(u.email)}`), {
     onSuccess: (_result, u) => (toast(`${u.email} removed`), setLeaving(null)),
+    onError: refresh,
   })
 
   const email = (u: User) => (
@@ -87,7 +91,7 @@ function Users() {
         <p className="px-4 text-ink-soft md:px-0">
           People who can edit may enter and change transactions and accounts. Admins can also add people and see the full history.
         </p>
-        {change.error && <Notice tone="danger">{messageOf(change.error)}</Notice>}
+        {change.error && <Notice tone="danger">{outdatedMessage(change.error)}</Notice>}
         <Sheet>
           <QueryState query={users}>
             {(list) => (
@@ -122,7 +126,7 @@ function Users() {
         description={leaving && `${leaving.email} will no longer be able to open this book. Everything they entered stays.`}
         confirmLabel="Remove access"
         busy={remove.isPending}
-        error={remove.error ? messageOf(remove.error) : undefined}
+        error={outdatedMessage(remove.error)}
         onConfirm={() => leaving && remove.mutate(leaving)}
       />
     </Page>

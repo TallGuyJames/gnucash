@@ -1,10 +1,12 @@
 import {
   QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient, type UseMutationOptions,
 } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 
 import { api, ApiError } from './api'
-import type { Account, AuditEntry, Dashboard, Me, Page, RegisterRow, Transaction, User } from './types'
+import type {
+  Account, AuditEntry, Book, BookSettings, Chart, Currency, Dashboard, Me, Page, RegisterRow, Report, Transaction, User,
+} from './types'
 
 export const createQueryClient = () =>
   new QueryClient({
@@ -34,11 +36,11 @@ export function useAccounts() {
   return { ...query, list, byId }
 }
 
-async function fetchAll<T>(path: string): Promise<T[]> {
+export async function fetchAll<T>(path: string, params: Record<string, string> = {}): Promise<T[]> {
   const items: T[] = []
   let cursor: string | null = null
   do {
-    const page: Page<T> = await api<Page<T>>('GET', path, { params: { cursor } })
+    const page: Page<T> = await api<Page<T>>('GET', path, { params: { ...params, cursor } })
     items.push(...page.items)
     cursor = page.next_cursor
   } while (cursor)
@@ -85,23 +87,43 @@ export const useUsers = () => useQuery({ queryKey: ['users'], queryFn: () => fet
 export const useAudit = (filters: Range & { email?: string; op?: string; object_id?: string }) =>
   usePaged<AuditEntry>(['audit'], '/audit', { ...filters, limit: '100' })
 
+export const useBook = () => useQuery({ queryKey: ['book'], queryFn: () => api<Book>('GET', '/book') })
+export const useCurrencies = () =>
+  useQuery({ queryKey: ['currencies'], queryFn: () => fetchAll<Currency>('/currencies'), staleTime: Infinity })
+export const fetchSettings = () => api<BookSettings>('GET', '/settings')
+export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: fetchSettings })
+export const useCharts = () => useQuery({ queryKey: ['charts'], queryFn: () => fetchAll<Chart>('/setup/charts'), staleTime: Infinity })
+export const useReports = () => useQuery({ queryKey: ['reports'], queryFn: () => fetchAll<Report>('/reports'), staleTime: 300_000 })
+
 /**
  * Any write. One posting can move balances, registers, totals and the log, so every
  * query except the signed-in person is refreshed. A lost answer refreshes too: the
- * write may have landed.
+ * write may have landed. The same write again while it is still on its way is ignored:
+ * the second click of a double click would clash with the first.
  */
 export function useWrite<TResult, TInput>(
   run: (input: TInput) => Promise<TResult>,
   options: Omit<UseMutationOptions<TResult, Error, TInput>, 'mutationFn' | 'onSettled'> = {},
 ) {
   const client = useQueryClient()
-  return useMutation({
+  const sending = useRef(new Set<string>())
+  const write = useMutation({
     ...options,
     mutationFn: run,
-    onSettled: (_result, error) => {
+    onSettled: (_result, error, input) => {
+      sending.current.delete(JSON.stringify(input))
       if (!error || (error instanceof ApiError && error.unconfirmed)) {
         void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'me' })
       }
     },
   })
+  const { mutate } = write
+  const once = useCallback((input: TInput) => {
+    // The button is only disabled at the next render, which can be too late.
+    const key = JSON.stringify(input)
+    if (sending.current.has(key)) return
+    sending.current.add(key)
+    mutate(input)
+  }, [mutate])
+  return { ...write, mutate: once }
 }

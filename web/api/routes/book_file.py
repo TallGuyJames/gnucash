@@ -8,7 +8,7 @@ import shutil
 import sqlite3
 import tempfile
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -82,6 +82,15 @@ async def export(user: Admin, db: Db, request: Request):
     )
 
 
+def _lost_dates(lost: list[dict]) -> str:
+    shown = [f"{item['name'][:80]} on {date.fromisoformat(item['date']):%B %-d, %Y}" if item["date"] else item["name"][:80] for item in lost[:20]]
+    more = f", and {len(lost) - 20} more" if len(lost) > 20 else ""
+    return (
+        f"Some scheduled dates were postponed in the desktop program, and they will be lost here: {'; '.join(shown)}{more}. "
+        "Nothing is imported yet. Post them in the desktop program and save the file again, or write them down and enter them here afterwards."
+    )
+
+
 def _write(path: Path, data: bytes) -> None:
     with open(path, "wb") as file:
         file.write(data)
@@ -89,9 +98,12 @@ def _write(path: Path, data: bytes) -> None:
 
 
 @router.post("/import", status_code=201)
-async def import_book(user: Admin, read: Read, db: Db, request: Request):
+async def import_book(user: Admin, read: Read, db: Db, request: Request, confirm_lost_dates: bool = False):
     """The body is a GnuCash XML book, compressed or not. It becomes this book. The empty
-    book it replaces and the uploaded file are both kept in the data folder."""
+    book it replaces and the uploaded file are both kept in the data folder.
+
+    Postponed dates of scheduled transactions cannot be kept. If the file has any, this answers
+    `conflict` on `confirm_lost_dates` and names them. Send it again with that set to go on."""
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/octet-stream":
         raise ApiError("invalid", "Send the file as application/octet-stream.", "file")
     settings, worker = request.app.state.settings, request.app.state.worker
@@ -104,6 +116,8 @@ async def import_book(user: Admin, read: Read, db: Db, request: Request):
     try:
         await asyncio.to_thread(_write, folder / "upload", data)
         counts = await convert_book("import", folder / "upload", folder / "new.gnucash", settings.import_memory)
+        if counts["lost_dates"] and not confirm_lost_dates:
+            raise ApiError("conflict", _lost_dates(counts["lost_dates"]), "confirm_lost_dates")
         kept = settings.data / "replaced" / datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
         row = db.begin_write(user.email, "book.import", None, None, None, "")
         try:
