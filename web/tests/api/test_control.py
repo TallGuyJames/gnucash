@@ -3,9 +3,11 @@ import os
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from web.api import maintenance
 from web.api.control import ask
@@ -59,8 +61,6 @@ def test_nothing_changes_while_a_release_is_tried(client, data, settings, book):
 
 
 def test_socket_is_private_and_goes_away(app, data):
-    from fastapi.testclient import TestClient
-
     data.mkdir()
     (data / "control.sock").write_text("left by a crash")
     with TestClient(app):
@@ -118,8 +118,20 @@ def test_command_line(data):
         return subprocess.run(command, cwd=REPO, env={**os.environ, **env}, capture_output=True, text=True)
 
     assert "Use:" in run("other").stderr
-    result = run("maintain", GNCWEB_DATA=str(data))
+    result = run("maintain", GNCWEB_DATA=str(data), GNCWEB_START_TIMEOUT="1")
     assert result.returncode == 1 and "did not answer" in result.stderr
+
+
+def test_daily_job_waits_for_a_server_that_is_starting(app, data):
+    data.mkdir()
+    env = {**os.environ, "GNCWEB_DATA": str(data), "GNCWEB_START_TIMEOUT": "60"}
+    job = subprocess.Popen([sys.executable, "-m", "web.api.control", "maintain"], cwd=REPO, env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)  # fmt: skip
+    time.sleep(2)
+    assert job.poll() is None
+    with TestClient(app):
+        out, _ = job.communicate(timeout=30)
+    assert "scheduled_transactions" in out
 
 
 def test_daily_job_with_nothing_due(call, real):  # noqa: F811

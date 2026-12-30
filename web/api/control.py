@@ -15,6 +15,7 @@ import os
 import socket
 import struct
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -69,6 +70,17 @@ class Control:
             writer.close()
 
 
+def _wait_for_server(data: Path, seconds: float) -> None:
+    """After a restart of the machine the daily job may start before the server has opened the book."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            with socket.socket(socket.AF_UNIX) as conn:
+                return _open(data, conn.connect)
+        except (FileNotFoundError, ConnectionRefusedError):
+            time.sleep(0.5)
+
+
 def ask(data: Path, command: str, timeout: float) -> dict:
     with socket.socket(socket.AF_UNIX) as conn:
         conn.settimeout(timeout)
@@ -92,6 +104,8 @@ def main() -> int:
         sys.exit("Use: python3 -m web.api.control check|maintain")
     command = sys.argv[1]
     try:
+        if command == "maintain":
+            _wait_for_server(Path(os.environ["GNCWEB_DATA"]), float(os.environ.get("GNCWEB_START_TIMEOUT") or 120))
         reply = ask(Path(os.environ["GNCWEB_DATA"]), command, 60 if command == "check" else 900)
         if command == "check":
             _check_web()

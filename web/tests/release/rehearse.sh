@@ -58,6 +58,7 @@ first=$(tar -xzOf "$archive" --wildcards '*/VERSION')
 must "$archive"
 is "first run waits for settings" "$(grep -c 'Not started' "$work/log") $(systemctl is-active $name || true)" "1 inactive"
 sed -i -e '/GNCWEB_CF_/d' -e '/^GNCWEB_ADMIN_EMAIL/d' -e "s/^GNCWEB_PORT=.*/GNCWEB_PORT=$port/" \
+    -e '$a GNCWEB_START_TIMEOUT=60' \
     -e '$a GNCWEB_DEV_USER=dev@example.com' /etc/$name/gncweb.env
 must_not "$archive"
 is "the sign-in bypass is refused" "$(grep -c 'without signing in' "$work/log") $(systemctl is-active $name || true)" "1 inactive"
