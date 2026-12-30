@@ -46,8 +46,8 @@ th { font-size: 8.5pt; color: #5a5a60; text-align: left }
 .lines tr { break-inside: avoid }
 .lines small { display: block; font-size: 8pt; color: #5a5a60 }
 .lines .n, .sums .n { text-align: right; overflow-wrap: anywhere }
-.sums { margin-left: auto; width: 88mm; break-inside: avoid-page }
-.sums .n { width: 36mm }
+.sums { margin-left: auto; width: 104mm; break-inside: avoid-page }
+.sums .n { width: 42mm }
 .sums td { padding: 1mm 0 1mm 6mm; overflow-wrap: anywhere }
 .sums td:first-child { padding-left: 0 }
 .sums .total td { border-top: 0.3mm solid #1d1d1f; font-weight: bold }
