@@ -201,8 +201,18 @@ class Book:
     def open(cls, path, readonly=False):
         if not os.path.isfile(path):
             raise FileNotFoundError(path)
-        return cls(path, SessionOpenMode.SESSION_READ_ONLY if readonly
-                   else SessionOpenMode.SESSION_NORMAL_OPEN)
+        if readonly:
+            return cls(path, SessionOpenMode.SESSION_READ_ONLY)
+        book = cls(path, SessionOpenMode.SESSION_NORMAL_OPEN)
+        try:
+            # Budgets made by older versions have some signs reversed. The desktop program
+            # fixes that, once, when it opens a book.
+            with book.atomic():
+                native.fix_budget_signs(book.qof)
+        except BaseException:
+            book.close()
+            raise
+        return book
 
     @classmethod
     def create(cls, path):
@@ -388,12 +398,18 @@ def commodity_name(commodity):
             else commodity.get_unique_name())
 
 
-def convert_to_sqlite(source, target):
-    """Copy any book the engine can read into a new SQLite book. The source is untouched."""
+def convert_to_sqlite(source, target, snapshot=False):
+    """Copy any book the engine can read into a new SQLite book. The source is untouched.
+
+    A target ending in .xml is written as XML. `snapshot` says the source is a private copy
+    of a book in use, so the lock copied along with it means nothing.
+    """
     with build(target) as unfinished, tempfile.TemporaryDirectory() as folder:
         copy = shutil.copy(source, os.path.join(folder, "book"))
-        old = Book(copy, SessionOpenMode.SESSION_NORMAL_OPEN)
+        old = Book(copy, SessionOpenMode.SESSION_BREAK_LOCK if snapshot
+                   else SessionOpenMode.SESSION_NORMAL_OPEN)
         new = Book(unfinished, SessionOpenMode.SESSION_NEW_STORE)
+        native.fix_budget_signs(old.qof)
         old.session.swap_data(new.session)
         new._write_all()
         new.close()

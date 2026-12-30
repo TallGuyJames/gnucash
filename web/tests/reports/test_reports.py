@@ -131,6 +131,45 @@ def assets(facts, day="2025-06-30"):
     return held["checking"] + held["savings"] + held["receivable"] + held["stock"] * 60
 
 
+# Paper
+
+CHROMIUM = os.environ.get("GNCWEB_CHROMIUM") or next(
+    map(str, Path.home().glob(".cache/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell")), None)
+MONTHS = {"date": "2025-12-31", "compare": "MonthDelta"}
+
+
+@pytest.mark.skipif(not (CHROMIUM and shutil.which("pdftotext")), reason="needs Chromium and pdftotext")
+@pytest.mark.parametrize("report, options, wide", [
+    ("balance_sheet", {}, False),
+    ("balance_sheet", MONTHS | {"start": "2025-09-30"}, False),
+    ("balance_sheet", MONTHS | {"start": "2025-01-31"}, True),
+    ("budget_report", {}, True),
+    ("investment_portfolio", {}, True),
+    ("customer_report", {}, False),
+    ("invoice", {}, False),
+])
+def test_nothing_is_cut_off_on_letter_paper(report, options, wide, run, tmp_path):
+    html = run(report, **options)
+    (tmp_path / "page.html").write_text(html, "utf-8")
+    subprocess.run([CHROMIUM, "--no-sandbox", "--no-pdf-header-footer", f"--print-to-pdf={tmp_path}/page.pdf",
+                    f"file://{tmp_path}/page.html"], check=True, capture_output=True, timeout=60)
+    words = subprocess.run(["pdftotext", "-bbox", tmp_path / "page.pdf", "-"],
+                           check=True, capture_output=True, text=True).stdout
+    width, height = map(float, re.search(r'<page width="([\d.]+)" height="([\d.]+)"', words).groups())
+    assert (width, height) == ((792, 612) if wide else (612, 792))
+    assert max(map(float, re.findall(r'xMax="([\d.]+)"', words))) < width - 20
+    money = r"\$[\d,]+\.\d\d"
+    assert re.findall(money, words) and len(re.findall(money, words)) == len(re.findall(money, html))
+
+
+def test_very_wide_and_very_long_text_still_fits():
+    page = clean("<table><tr>" + "<td>$1,234,567.89</td>" * 60 + "</tr></table>", "T")
+    width = int(re.search(r"@page { size: (\d+)pt", page)[1])
+    assert width > 60 * 13 * 5 * 0.45 and "font-size: 5.0pt" in page
+    page = clean(f"<table><tr><td>{'x' * 100}</td><td>2025-06-30</td></tr></table>", "T")
+    assert "size: portrait" in page and page.count("<wbr>") == 3 and '<span class="day">2025-06-30</span>' in page
+
+
 # Safety
 
 
@@ -280,6 +319,15 @@ def test_trial_balance(run, facts):
     assert [cents(text) for text in texts[-2:]] == [debits, credits]
 
 
+def test_trial_balance_amounts_are_under_their_headings(run):
+    rows = [[unescape(re.sub("<[^>]*>", "", cell)).strip() for cell in re.findall("<t[dh].*?</t[dh]>", row, re.S)]
+            for row in re.findall("<tr.*?</tr>", run("trial_balance"), re.S)]
+    head = next(row for row in rows if "Debit" in row)
+    found = {row[0]: row for row in rows}
+    assert cents(found["Checking"][head.index("Debit")]) and not found["Checking"][head.index("Credit")]
+    assert cents(found["Sales"][head.index("Credit")]) and not found["Sales"][head.index("Debit")]
+
+
 def test_general_ledger(run, facts):
     texts = cells(run("general_ledger"))
     held = facts["balances"]["2025-06-30"]
@@ -399,6 +447,105 @@ def test_awkward_profit_ignores_closing_and_void(run_awkward, awkward):
     assert amounts(html, "Total For Income") == [income]
     assert amounts(html, "Total For Expense") == [spent]
     assert amounts(html, "Total For Net Income") == [income - spent]
+
+
+def note(html):
+    found = re.search('<p class="note">(.*?)</p>', html)
+    return found and unescape(found[1])
+
+
+@pytest.fixture
+def run_unpriced(awkward, tmp_path):
+    """A dollar book with euro accounts and no exchange rate."""
+    book = tmp_path / "book.gnucash"
+    book.write_bytes(awkward[0].read_bytes())
+    with closing(sqlite3.connect(book)) as db:
+        db.execute("DELETE FROM prices")
+        db.commit()
+    return lambda report, options: asyncio.run(run_report(book, report, options))
+
+
+def test_an_empty_account_without_an_exchange_rate_adds_no_line(run_unpriced):
+    # The euro expense account had nothing in it in these months, nor any account before the start.
+    html = run_unpriced("income_statement", PERIOD | {"compare": "QuarterDelta"})
+    assert "€" not in html[html.index("<body>"):] and amounts(html, "Total For Income")
+    assert note(html) is None
+    html = run_unpriced("balance_sheet", {"date": "2024-06-29"})
+    assert "€" not in html[html.index("<body>"):] and note(html) is None
+
+
+def test_amounts_without_an_exchange_rate_are_shown_and_explained(run_unpriced, run_awkward):
+    for report, options, amount in (
+        ("balance_sheet", DAY, "€900.00"),
+        ("balance_sheet", DAY | {"start": "2025-03-31", "compare": "MonthDelta"}, "€900.00"),
+        ("income_statement", YEAR, "€100.00"),
+    ):
+        html = run_unpriced(report, options)
+        assert amount in html and "€0.00" not in html
+        assert note(html) == (
+            "Amounts in EUR could not be converted to USD, because an exchange rate or price is missing. "
+            "They are listed separately and are not in the USD totals."
+        )
+        # With a rate everything is converted, and there is nothing to explain.
+        assert note(run_awkward(report, options)) is None
+
+
+def test_an_empty_book_shows_zero_totals(book, tmp_path):
+    empty = tmp_path / "book.gnucash"
+    empty.write_bytes(book[0].read_bytes())
+    with closing(sqlite3.connect(empty)) as db:
+        for table in ("transactions", "splits", "prices", "entries", "invoices", "lots"):
+            db.execute(f"DELETE FROM {table}")
+        db.execute("DELETE FROM accounts WHERE name = 'Example Corp'")
+        db.commit()
+    check_empty_statements(empty)
+
+
+def check_empty_statements(path):
+    for report, options, labels in (
+        ("balance_sheet", DAY, ("Asset", "Liability", "Equity", "Liability and Equity")),
+        ("balance_sheet", DAY | {"start": "2025-03-31", "compare": "MonthDelta"}, ("Asset", "Liability and Equity")),
+        ("income_statement", PERIOD, ("Income", "Expense", "Net Income")),
+    ):
+        html = asyncio.run(run_report(path, report, options))
+        for label in labels:
+            assert set(amounts(html, f"Total For {label}")) == {0}, (report, label)
+        assert note(html) is None
+
+
+CHARTS = ("medical_contractor", "security_consulting", "travel_agency", "business")
+
+
+@pytest.mark.skipif(
+    not (Path(os.environ["GNCWEB_GNUCASH"]) / "lib/libgncweb.so").exists(),
+    reason="needs an engine installed with web/deploy/install_engine.sh",
+)
+@pytest.mark.parametrize("chart", CHARTS)
+def test_every_report_works_on_a_new_book(chart, tmp_path):
+    prefix, path = Path(os.environ["GNCWEB_GNUCASH"]), tmp_path / "new.gnucash"
+    env = reports._environment(tmp_path) | {
+        "PYTHONPATH": f"{next(prefix.glob('lib/python3*/site-packages'))}:{Path(__file__).parents[3]}",
+        "GSETTINGS_SCHEMA_DIR": str(prefix / "share/glib-2.0/schemas"), "GSETTINGS_BACKEND": "memory",
+    }
+    subprocess.run([sys.executable, "-m", "web.engine.new_book", path, "--chart", chart],
+                   env=env, check=True, capture_output=True, timeout=60)
+    with closing(sqlite3.connect(path)) as db:
+        account = db.execute("SELECT guid FROM accounts WHERE account_type = 'BANK'").fetchone()[0]
+    check_empty_statements(path)
+    for report, spec in REPORTS.items():
+        needs = {option.id for option in spec.options if option.required}
+        if needs - {"account"}:
+            continue  # a new book has no customer, vendor, invoice or budget to choose
+        html = asyncio.run(run_report(path, report, {"account": account} if needs else {}))
+        assert len(cells(html)) > 1 and not re.search(r"(?i)error|#[ft]\b|\bnan\b", " ".join(cells(html))), report
+        assert "Options panel" not in html and "Edit report options" not in html
+        if report in ("account_summary", "general_journal"):
+            assert note(html) == "There is nothing to show for the dates and accounts you chose."
+        elif report in ("general_ledger", "transaction_report", "reconcile_report"):
+            assert "There are no transactions for the dates and accounts you chose." in html
+            assert len(re.findall("General Ledger", html[html.index("<body>"):])) == (report == "general_ledger")
+        else:
+            assert note(html) is None, report
 
 
 def test_awkward_equity_leaves_closing_entries_out(run_awkward, awkward):
