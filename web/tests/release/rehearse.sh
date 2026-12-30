@@ -163,6 +163,10 @@ customer=$(ask customers -d '{"name": "Example Customer"}' | made)
 id=$(ask invoices -d "{\"owner_id\": \"$customer\", \"date_opened\": \"2026-01-05\",
     \"lines\": [{\"account_id\": \"$sales\", \"description\": \"Work\", \"price\": \"20.00\"}]}" | made)
 is "an invoice as PDF" "$(ask "invoices/$id.pdf" | head -c 5)" "%PDF-"
+printf '%%PDF-1.7 a receipt' >"$work/receipt"
+file=$(curl -sSf -H "Origin: $url" -H 'Content-Type: application/octet-stream' --data-binary @"$work/receipt" \
+    "$url/api/v1/attachments?kind=invoice&object_id=$id&name=Receipt.pdf" | made)
+is "an attached file" "$(ask "attachments/$file/file")" "$(<"$work/receipt")"
 food=$(ask accounts -d '{"name": "Food", "type": "EXPENSE"}' | made)
 bank=$(ask accounts | python3 -c 'import json, sys; print(next(a["id"] for a in json.load(sys.stdin)["items"] if a["name"] == "Checking"))')
 ask scheduled -d "{\"name\": \"Lunch\", \"frequency\": \"monthly\", \"start_date\": \"$(date +%F)\", \"auto_create\": true,
@@ -217,6 +221,7 @@ is "Cloudflare sign-in: goes back" "$(running) $(accounts) $(find $state/data -n
 newest=$(find $backups -mindepth 1 -maxdepth 1 -name '2*' | sort | tail -1)
 id=$(basename "$newest")
 cp -r "$newest" "$work/saved"
+cp -r $backups/files "$work/files"
 cp /etc/$name/gncweb.env "$work/saved.env"
 remove
 is "empty machine" "$(ls -d /opt/$name $state $backups /etc/$name 2>/dev/null | wc -l)" 0
@@ -226,6 +231,7 @@ cp "$work/saved.env" /etc/$name/gncweb.env
 chown root:$name /etc/$name/gncweb.env && chmod 640 /etc/$name/gncweb.env
 mkdir -p $backups
 cp -r "$work/saved" "$backups/$id"
+cp -r "$work/files" $backups/
 must_not "$archive"
 is "no empty book in place of a lost one" "$(grep -c 'there are backups' "$work/log") $(find $state -name "book*" | wc -l)" "1 0"
 systemctl stop $name
@@ -233,10 +239,14 @@ systemctl stop $name
 cd $state
 aside=before-restore-$(date +%Y%m%dT%H%M%S)
 command install -d -o $name -g $name -m 700 data "$aside"
-find . data -maxdepth 1 \( -name 'book.gnucash*' -o -name 'app.db*' \) -exec mv -t "$aside" {} +
+find . data -maxdepth 1 \( -name 'book.gnucash*' -o -name 'app.db*' -o -name files \) -exec mv -t "$aside" {} +
 command install -o $name -g $name -m 600 "$backups/$id/book.gnucash" book.gnucash
 command install -o $name -g $name -m 600 "$backups/$id/app.db" data/app.db
+command install -d -o $name -g $name -m 700 data/files
+# shellcheck disable=SC2033  # find runs the real install.
+find $backups/files -type f -name '[0-9a-f]*' -exec install -o $name -g $name -m 600 -t data/files {} +
 cd /
+is "the attached file is back" "$(cat $state/data/files/*) $(stat -c '%a %U' $state/data/files/*)" "$(<"$work/receipt") 600 $name"
 must "$archive"
 is "restored on an empty machine" "$(running) $(accounts) $(sqlite3 $state/data/app.db 'SELECT group_concat(email) FROM (SELECT email FROM users ORDER BY email)')" \
     "$first 7 dev@example.com"
