@@ -28,7 +28,7 @@ def clean_email(value: str) -> str:
     """Lower-case an email. ASCII only: some other letters lower-case into ASCII ones,
     which would let one address stand in for another."""
     value = value.strip()
-    if not value.isascii() or len(value) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+", value):
+    if not (value.isascii() and value.isprintable()) or len(value) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+", value):
         raise ValueError("Enter a valid email address.")
     return value.lower()
 

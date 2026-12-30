@@ -47,10 +47,12 @@ class Database:
         self.con.execute("BEGIN IMMEDIATE")
         try:
             yield self.con
+            self.con.execute("COMMIT")
         except BaseException:
-            self.con.execute("ROLLBACK")
+            # SQLite has already rolled back after some errors, such as a full disk.
+            if self.con.in_transaction:
+                self.con.execute("ROLLBACK")
             raise
-        self.con.execute("COMMIT")
 
     def _migrate(self, folder: Path) -> None:
         """Apply each .sql file once, in name order. Tracked by name, so features built in

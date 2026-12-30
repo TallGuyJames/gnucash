@@ -92,6 +92,10 @@
   (N_ "Closing Entries Pattern is regular expression"))
 (define opthelp-closing-regexp
   (N_ "Causes the Closing Entries Pattern to be treated as a regular expression."))
+(define optname-skip-closing
+  (N_ "Leave closing entries out of investments and withdrawals"))
+(define opthelp-skip-closing
+  (N_ "Without this, closing entries add the same amount to both figures."))
 
 ;; options generator
 (define (equity-statement-options-generator)
@@ -155,13 +159,16 @@
     (gnc-register-simple-boolean-option options
       pagename-entries optname-closing-regexp
       "c" opthelp-closing-regexp #f)
+    (gnc-register-simple-boolean-option options
+      pagename-entries optname-skip-closing
+      "d" opthelp-skip-closing #f)
 
     ;; Set the accounts page as default option tab
     (gnc:options-set-default-section options gnc:pagename-accounts)
 
     options))
 
-(define (account-get-total-flow direction target-account-list from-date to-date)
+(define (account-get-total-flow direction target-account-list from-date to-date skip)
   (let ((total-flow (gnc:make-commodity-collector)))
     (for-each
      (lambda (target-account)
@@ -170,6 +177,7 @@
           (let* ((transaction (xaccSplitGetParent target-account-split))
                  (split-value (xaccSplitGetAmount target-account-split)))
             (if (and (<= from-date (xaccTransGetDate transaction) to-date)
+                     (not (member target-account-split skip))
                      (or (and (eq? direction 'in)
                               (positive? split-value))
                          (and (eq? direction 'out)
@@ -376,7 +384,12 @@
                ;;   withdrawals = investments - (investments - withdrawals)
                ;;   investments = withdrawals + (investments - withdrawals)
                (withdrawals
-                (account-get-total-flow 'in equity-accounts start-date end-date))
+                (account-get-total-flow
+                 'in equity-accounts start-date end-date
+                 (if (get-option pagename-entries optname-skip-closing)
+                     (gnc:account-get-trans-type-splits-interval
+                      equity-accounts closing-pattern start-date end-date)
+                     '())))
 
                (investments
                 (gnc:collector+ net-investment withdrawals))

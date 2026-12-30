@@ -199,6 +199,14 @@ post(date(2025, 6, 30), "Closing Entries",
      [("rent", -rent), ("supplies", -supplies), ("retained", rent + supplies)], closing=True)
 # After the year end.
 pay("oakley", "receivable", date(2025, 7, 10), 5000)
+
+# The last day of the business year, as the desktop's book options store it.
+lib.g_date_new_dmy.restype = ctypes.c_void_p
+fy_end = ctypes.c_void_p(lib.g_date_new_dmy(30, 6, 2001))
+qof = ctypes.c_void_p(int(book.instance))
+lib.qof_book_begin_edit(qof)
+lib.qof_instance_set(qof, b"fy-end", fy_end, None)
+lib.qof_book_commit_edit(qof)
 session.save()
 
 DAYS = ("2024-06-30", "2024-12-31", "2025-06-30", "2025-07-31")

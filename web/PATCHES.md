@@ -26,3 +26,11 @@ Cherry-picked from upstream's `stable` branch, commit `abd4f5e476`, which is new
 `libgnucash/backend/dbi/test/`. Without it, clearing a customer's terms or tax table, or taking
 a payment out of a document's lot, looks right until the book is reopened, when the old link
 comes back. Drop it when moving to a release that has it.
+
+## Equity statement after closing the year
+
+- `gnucash/report/reports/standard/equity-statement.scm`: new option "Leave closing entries out of
+  investments and withdrawals", off by default, so the report is unchanged unless asked. Closing
+  entries (the engine's closing flag, or the report's own text pattern) moved the year's expenses
+  through equity and added the same amount to both figures. The web app always turns it on.
+- `gnucash/report/reports/standard/test/test-equity-statement.scm`: three checks with it on.
