@@ -36,11 +36,14 @@ class Database:
         self.con.execute("PRAGMA journal_mode = WAL")
         self.con.execute("PRAGMA synchronous = FULL")
         self._migrate(migrations)
-        cutoff = (datetime.now(UTC) - KEEP_KEYS).isoformat()
-        self.con.execute("DELETE FROM idempotency WHERE created_at < ?", (cutoff,))
+        self.forget_old_keys()
 
     def close(self) -> None:
         self.con.close()
+
+    def forget_old_keys(self) -> int:
+        cutoff = (datetime.now(UTC) - KEEP_KEYS).isoformat()
+        return self.con.execute("DELETE FROM idempotency WHERE created_at < ?", (cutoff,)).rowcount
 
     @contextmanager
     def transaction(self):

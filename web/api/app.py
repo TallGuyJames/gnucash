@@ -4,12 +4,14 @@ import fcntl
 import importlib
 import pkgutil
 from contextlib import asynccontextmanager
+from functools import partial
 
 import httpx
 from fastapi import APIRouter, FastAPI
 
-from . import errors, routes
+from . import errors, maintenance, routes
 from .auth import Auth, check_roles
+from .control import Control
 from .db import Database
 from .guard import Guard
 from .reports import Reports
@@ -37,10 +39,19 @@ def create_app(settings: Settings, key_transport: httpx.AsyncBaseTransport | Non
                 app.state.db, app.state.worker = db, worker
                 app.state.auth, app.state.writer = auth, writer
                 app.state.reports = Reports(settings.book)
+                control = Control(
+                    settings.data,
+                    {
+                        "check": partial(maintenance.check, app.state),
+                        "maintain": partial(maintenance.maintain, app.state),
+                    },
+                )
                 try:
                     await worker.start()
+                    await control.start()
                     yield
                 finally:
+                    await control.close()
                     await writer.drain()
                     await worker.close()
                     await auth.close()

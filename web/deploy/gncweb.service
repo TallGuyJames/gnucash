@@ -7,9 +7,10 @@ Wants=network-online.target
 Type=exec
 User=gncweb
 Group=gncweb
-WorkingDirectory=/opt/gncweb
+WorkingDirectory=/opt/gncweb/current
 EnvironmentFile=/etc/gncweb/gncweb.env
 Environment=HOME=/var/lib/gncweb PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+Environment=GNUCASH_PREFIX=/opt/gnucash GNCWEB_GNUCASH=/opt/gnucash
 ExecStart=/bin/bash -c '. web/env.sh && exec /usr/bin/python3 -m web.api'
 Restart=on-failure
 RestartSec=3
