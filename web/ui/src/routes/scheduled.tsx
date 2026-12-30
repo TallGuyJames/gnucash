@@ -13,13 +13,14 @@ import { RowMenu } from '@/components/row-menu'
 import { Empty, Notice, QueryState } from '@/components/states'
 import { toast } from '@/components/toast'
 import { Button, Select, Tag } from '@/components/ui'
-import { api, isStale, messageOf, useRequestId } from '@/lib/api'
+import { api, isStale, useRequestId } from '@/lib/api'
 import { placeError } from '@/lib/form-errors'
 import { usePaged, useWrite } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
 import {
   actionLabel, describe, keyOf, review, sizeOf, toSend, type Choice, type Occurrence, type Reviewed, type Scheduled,
 } from '@/lib/scheduled'
+import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
 import type { Page as Items } from '@/lib/types'
 
 export const scheduledRoute = createRoute({
@@ -242,12 +243,15 @@ function Upcoming() {
 
 function Schedules({ items, canEdit }: { items: Scheduled[]; canEdit: boolean }) {
   const navigate = useNavigate()
+  const refresh = useRefreshWhenOutdated()
   const [leaving, setLeaving] = useState<Scheduled | null>(null)
   const change = useWrite((s: Scheduled) => api<Scheduled>('PATCH', `/scheduled/${s.id}`, { body: { version: s.version, enabled: !s.enabled } }), {
     onSuccess: (s) => toast(`${s.name} turned ${s.enabled ? 'on' : 'off'}`),
+    onError: refresh,
   })
   const remove = useWrite((s: Scheduled) => api<unknown>('DELETE', `/scheduled/${s.id}`, { params: { version: s.version } }), {
     onSuccess: (_result, s) => (toast(`${s.name} deleted`), setLeaving(null)),
+    onError: refresh,
   })
 
   const open = (s: Scheduled) => void navigate({ to: '/scheduled/$id', params: { id: s.id } })
@@ -278,7 +282,7 @@ function Schedules({ items, canEdit }: { items: Scheduled[]; canEdit: boolean })
       <Heading>All schedules</Heading>
       {change.error && (
         <Notice tone="danger" className="mb-2">
-          {isStale(change.error) ? 'Someone else changed this. Reload the page and try again.' : messageOf(change.error)}
+          {isStale(change.error) ? 'Someone else changed this first. The list is up to date now, so check it and try again.' : outdatedMessage(change.error)}
         </Notice>
       )}
       <Sheet>
@@ -319,7 +323,7 @@ function Schedules({ items, canEdit }: { items: Scheduled[]; canEdit: boolean })
         description={leaving && `${leaving.name} will stop. Transactions it already made stay in the book. To pause it, turn it off instead.`}
         confirmLabel="Delete schedule"
         busy={remove.isPending}
-        error={remove.error ? messageOf(remove.error) : undefined}
+        error={outdatedMessage(remove.error)}
         onConfirm={() => leaving && remove.mutate(leaving)}
       />
     </section>

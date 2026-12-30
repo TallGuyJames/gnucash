@@ -13,11 +13,12 @@ import { Empty, QueryState } from '@/components/states'
 import { toast } from '@/components/toast'
 import { Button, Select } from '@/components/ui'
 import { unitName } from '@/lib/accounts'
-import { api, messageOf } from '@/lib/api'
+import { api } from '@/lib/api'
 import { useSecurities } from '@/lib/investment-queries'
 import { showPrice, type Price, type Security } from '@/lib/investments'
 import { usePaged, useWrite } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
+import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
 
 type Asking = { what: 'price'; commodity?: string } | { what: 'security'; security?: Security } | { what: 'delete'; price: Price }
 
@@ -175,8 +176,10 @@ function PriceHistory({ only, onOnly, securities, canEdit, onDelete }: HistoryPr
 }
 
 function DeletePrice({ price, onClose }: { price: Price; onClose: () => void }) {
+  const refresh = useRefreshWhenOutdated()
   const remove = useWrite(() => api<unknown>('DELETE', `/prices/${price.id}`, { params: { version: price.version } }), {
     onSuccess: () => (toast('Price deleted'), onClose()),
+    onError: refresh,
   })
   return (
     <ConfirmDialog
@@ -190,7 +193,7 @@ function DeletePrice({ price, onClose }: { price: Price; onClose: () => void }) 
       }
       confirmLabel="Delete price"
       busy={remove.isPending}
-      error={remove.error ? messageOf(remove.error) : undefined}
+      error={outdatedMessage(remove.error)}
       onConfirm={() => remove.mutate(undefined)}
     />
   )

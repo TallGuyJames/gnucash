@@ -54,6 +54,30 @@ describe('scheduled', () => {
   })
 })
 
+it('deletes from a list, and after a refusal tries again with the newer version', async () => {
+  let version = 's1'
+  const app = renderApp('/scheduled', {
+    replies: {
+      'GET /scheduled': () => list([{ ...rent, version }]), 'GET /scheduled/due': list([]), 'GET /scheduled/upcoming': list([]),
+      [`DELETE /scheduled/${rent.id}`]: ({ params }: { params: URLSearchParams }) => {
+        version = 's2'
+        return params.get('version') === 's2' ? { id: rent.id, deleted: true } : new Refuse(409, 'stale', 'Someone else changed this.')
+      },
+    },
+  })
+  const remove = async () => {
+    await app.user.click(await screen.findByRole('button', { name: 'Actions for Rent' }))
+    await app.user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    await app.user.click(await screen.findByRole('button', { name: 'Delete schedule' }))
+  }
+  await remove()
+  expect(await screen.findByText(/Someone else changed this first/)).toBeInTheDocument()
+  await app.user.click(screen.getByRole('button', { name: 'Cancel' }))
+  await remove()
+  expect(await screen.findByText('Rent deleted')).toBeInTheDocument()
+  expect(app.writes().map((w) => w.params.get('version'))).toEqual(['s1', 's2'])
+})
+
 describe('budget grid', () => {
   const id = 'b'.repeat(32)
   const plan = (version: string, january: string): Budget => ({

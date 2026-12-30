@@ -15,13 +15,14 @@ import { RowMenu } from '@/components/row-menu'
 import { Empty, Notice, QueryState } from '@/components/states'
 import { toast } from '@/components/toast'
 import { Button, Field, Input, Select } from '@/components/ui'
-import { api, isStale, messageOf, useRequestId } from '@/lib/api'
+import { api, useRequestId } from '@/lib/api'
 import type { Budget, BudgetFrequency, BudgetSummary } from '@/lib/budgets'
 import { cn } from '@/lib/cn'
 import { today } from '@/lib/dates'
 import { placeError } from '@/lib/form-errors'
 import { usePaged, useWrite } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
+import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
 import { whole } from '@/lib/scheduled'
 
 const PERIODS: Record<BudgetFrequency, [string, string]> = {
@@ -167,6 +168,7 @@ function NewBudget({ onClose, onDone }: { onClose: () => void; onDone: (b: Budge
 
 function NameDialog({ budget, copy, onClose, onCopied }: { budget: BudgetSummary; copy: boolean; onClose: () => void; onCopied: (b: BudgetSummary) => void }) {
   const requestId = useRequestId()
+  const refresh = useRefreshWhenOutdated()
   const [name, setName] = useState(copy ? `${budget.name} copy` : budget.name)
   const [description, setDescription] = useState(budget.description)
   const save = useWrite(
@@ -176,7 +178,7 @@ function NameDialog({ budget, copy, onClose, onCopied }: { budget: BudgetSummary
         ? api<Budget>('POST', `/budgets/${budget.id}/copy`, { body: { ...body, request_id: requestId.idFor(body) } })
         : api<Budget>('PATCH', `/budgets/${budget.id}`, { body: { ...body, description: description.trim(), version: budget.version } })
     },
-    { onSuccess: (b) => (requestId.done(), toast(copy ? `${b.name} created` : `${b.name} saved`), onClose(), copy && onCopied(b)) },
+    { onSuccess: (b) => (requestId.done(), toast(copy ? `${b.name} created` : `${b.name} saved`), onClose(), copy && onCopied(b)), onError: refresh },
   )
   const error = placeError(save.error, ['name'])
   return (
@@ -187,7 +189,7 @@ function NameDialog({ budget, copy, onClose, onCopied }: { budget: BudgetSummary
       description={copy ? 'The copy has the same dates and amounts.' : undefined}
       submitLabel={copy ? 'Create copy' : 'Save changes'}
       busy={save.isPending}
-      error={isStale(save.error) ? 'Someone else changed this budget. Close this, then try again.' : error.rest}
+      error={error.rest && outdatedMessage(save.error)}
       onSubmit={() => name.trim() && save.mutate(undefined)}
     >
       <Field label="Name" error={name.trim() ? error.at('name') : 'Enter a name.'}>
@@ -203,8 +205,10 @@ function NameDialog({ budget, copy, onClose, onCopied }: { budget: BudgetSummary
 }
 
 function DeleteBudget({ budget, onClose }: { budget: BudgetSummary; onClose: () => void }) {
+  const refresh = useRefreshWhenOutdated()
   const remove = useWrite(() => api<unknown>('DELETE', `/budgets/${budget.id}`, { params: { version: budget.version } }), {
     onSuccess: () => (toast(`${budget.name} deleted`), onClose()),
+    onError: refresh,
   })
   return (
     <ConfirmDialog
@@ -214,7 +218,7 @@ function DeleteBudget({ budget, onClose }: { budget: BudgetSummary; onClose: () 
       description={`${budget.name} and all its amounts will be removed. Nothing in your accounts changes.`}
       confirmLabel="Delete budget"
       busy={remove.isPending}
-      error={remove.error ? messageOf(remove.error) : undefined}
+      error={outdatedMessage(remove.error)}
       onConfirm={() => remove.mutate(undefined)}
     />
   )
@@ -271,8 +275,10 @@ export const budgetRoute = createRoute({
 
 function FillDialog({ budget, onClose }: { budget: Budget; onClose: () => void }) {
   const [from, setFrom] = useState(`${+budget.start_date.slice(0, 4) - 1}${budget.start_date.slice(4)}`)
+  const refresh = useRefreshWhenOutdated()
   const fill = useWrite(() => api<Budget>('POST', `/budgets/${budget.id}/fill`, { body: { version: budget.version, from_date: from } }), {
     onSuccess: () => (toast('Budget filled from past figures'), onClose()),
+    onError: refresh,
   })
   const error = placeError(fill.error, ['from_date'])
   const used = budget.amounts.length > 0
@@ -285,7 +291,7 @@ function FillDialog({ budget, onClose }: { budget: Budget; onClose: () => void }
       submitLabel="Fill budget"
       danger={used}
       busy={fill.isPending}
-      error={isStale(fill.error) ? 'Someone else changed this budget. Close this, then try again.' : error.rest}
+      error={error.rest && outdatedMessage(fill.error)}
       onSubmit={() => from && fill.mutate(undefined)}
     >
       <Field label="Take figures starting on" error={from ? error.at('from_date') : 'Enter a date.'}>

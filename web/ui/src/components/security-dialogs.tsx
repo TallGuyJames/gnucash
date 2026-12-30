@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 import { unitName } from '@/lib/accounts'
-import { api, isStale, useRequestId } from '@/lib/api'
+import { api, useRequestId } from '@/lib/api'
 import { today } from '@/lib/dates'
 import { placeError } from '@/lib/form-errors'
 import { useCurrencies, useSecurities } from '@/lib/investment-queries'
@@ -9,13 +9,12 @@ import { canHoldShares, type Price, type Security } from '@/lib/investments'
 import { parseInput, sign } from '@/lib/money'
 import { useMe, useWrite } from '@/lib/queries'
 import type { Account } from '@/lib/types'
+import { outdatedMessage, useRefreshWhenOutdated } from '@/lib/use-refresh'
 import { AccountPicker } from './account-picker'
 import { DateInput } from './date-input'
 import { FormDialog } from './dialog'
 import { toast } from './toast'
 import { Field, Input, Select } from './ui'
-
-const CHANGED = 'Someone else changed this. Close this, then try again.'
 
 type SecurityForm = { symbol: string; exchange: string; name: string; code: string }
 const NEW: SecurityForm = { symbol: '', exchange: '', name: '', code: '' }
@@ -48,6 +47,7 @@ const bodyOf = (form: SecurityForm) => ({
 
 export function SecurityDialog({ security, onClose }: { security?: Security; onClose: () => void }) {
   const requestId = useRequestId()
+  const refresh = useRefreshWhenOutdated()
   const [form, setForm] = useState<SecurityForm>(security ?? NEW)
   const [checked, setChecked] = useState(false)
   const problems: Record<string, string | undefined> = checkSecurity(form)
@@ -58,7 +58,7 @@ export function SecurityDialog({ security, onClose }: { security?: Security; onC
         ? api<Security>('PATCH', `/securities/${encodeURIComponent(security.id)}`, { body: { name: body.name, code: body.code, version: security.version } })
         : api<Security>('POST', '/securities', { body: { ...body, request_id: requestId.idFor(body) } })
     },
-    { onSuccess: (s) => (requestId.done(), toast(`${s.symbol} saved`), onClose()) },
+    { onSuccess: (s) => (requestId.done(), toast(`${s.symbol} saved`), onClose()), onError: refresh },
   )
   const error = placeError(save.error, ['symbol', 'exchange', 'name', 'code'])
   const at = (field: string) => (checked ? problems[field] : undefined) ?? error.at(field)
@@ -71,7 +71,7 @@ export function SecurityDialog({ security, onClose }: { security?: Security; onC
       description={security ? undefined : 'This adds it to the list of prices. To own shares of it, add an account under Investments.'}
       submitLabel={security ? 'Save changes' : 'Add to the list'}
       busy={save.isPending}
-      error={isStale(save.error) ? CHANGED : error.rest}
+      error={error.rest && outdatedMessage(save.error)}
       onSubmit={() => (setChecked(true), Object.values(problems).every((p) => !p) && save.mutate(undefined))}
     >
       {security ? (
