@@ -42,6 +42,9 @@ switches, and checks that the web server, the engine and the UI answer. If they 
 back to the old release, with the book and `app.db` from that backup. The files the new release
 had changed are kept in `before-rollback-…` folders beside them.
 
+Until the new release has passed that check, people can look but not change anything, so going back
+never loses an entry. If the installer itself is killed half way, that stays so: run it again.
+
 To go back later, install the older file the same way. An older release refuses an `app.db` that
 a newer one has changed; then the installer goes back by itself, and you need to restore a
 backup first.
@@ -69,27 +72,46 @@ To hear about a failed backup or daily job, set `GNCWEB_ON_FAILURE` to a command
 keeps the newest `GNCWEB_BACKUPS_KEEP`. It is safe while the server runs. The two files are
 copied one after the other, so the audit log can be a moment newer than the book.
 
-Backups sit on the same disk as the book unless you change `GNCWEB_BACKUPS`. Copy them elsewhere.
-For a folder outside `/var/lib/gncweb`, run `systemctl edit gncweb-backup` and add
-`[Service]` and `ReadWritePaths=/that/folder`.
+They go to `/var/backups/gncweb`, on the same disk as the book. Keep them elsewhere too. The folder
+belongs to root: the web server can read the backups but not remove them, even if somebody takes
+it over. For the same reason the backup refuses a folder that belongs to the service user.
+
+Set `GNCWEB_BACKUPS_COPY` to have each new backup copied to a second folder and checked there. The
+backup fails, and tells you, if that folder is missing. Give each book its own folder.
+
+**The settings are not in the backups.** Keep a copy of `/etc/gncweb/gncweb.env` somewhere safe,
+such as a password manager, and renew it when you change the file. Without it you can still
+restore: fill in a new one from the example, with the team and audience tag from Cloudflare.
 
 ## Restore
 
-1. Stop the server: `systemctl stop gncweb`.
-2. Check the backup: `cd /var/lib/gncweb/backups/<name> && sha256sum -c SHA256SUMS`.
-3. Move the current files aside. Do not delete them. Take any files ending in `-wal` and
-   `-shm` too: left behind, they would be applied to the restored copy.
+On a new machine, do this first:
 
-       cd /var/lib/gncweb && mkdir before-restore
-       mv book.gnucash* data/app.db* before-restore/
+1. Run `./install_release.sh gncweb-….tar.gz`, with the release you used before or a newer one.
+2. Put your saved `gncweb.env` in `/etc/gncweb/`, and
+   `chown root:gncweb /etc/gncweb/gncweb.env && chmod 640 /etc/gncweb/gncweb.env`.
+3. Copy the backup, a folder named like `20260131T023000Z`, into `/var/backups/gncweb/`. Make that
+   folder if it is missing. Do not run the installer again yet: it would make an empty book.
+
+Then, on any machine:
+
+1. Stop the server: `systemctl stop gncweb`.
+2. Check the backup: `cd /var/backups/gncweb/<name> && sha256sum -c SHA256SUMS`.
+3. Move the files in use aside, if there are any. Do not delete them. This takes files ending in
+   `-wal` and `-shm` too: left behind, they would be applied to the restored copy.
+
+       cd /var/lib/gncweb
+       aside=before-restore-$(date +%Y%m%dT%H%M%S)
+       install -d -o gncweb -g gncweb -m 700 data "$aside"
+       find . data -maxdepth 1 \( -name 'book.gnucash*' -o -name 'app.db*' \) -exec mv -t "$aside" {} +
 
 4. Copy the backup in:
 
-       install -o gncweb -g gncweb -m 600 backups/<name>/book.gnucash book.gnucash
-       install -o gncweb -g gncweb -m 600 backups/<name>/app.db data/app.db
+       install -o gncweb -g gncweb -m 600 /var/backups/gncweb/<name>/book.gnucash book.gnucash
+       install -o gncweb -g gncweb -m 600 /var/backups/gncweb/<name>/app.db data/app.db
 
-5. Start the server, sign in, and compare a few balances with what you expect. This works on
-   another machine too: `backup.sh` leaves the running server's lock out of the copy.
+5. Start the server with `systemctl start gncweb`, or on a new machine by running the installer
+   again. Sign in, and compare a few balances with what you expect.
 
 People and roles come back as they were at the time of the backup. Anyone removed since then
 has access again until you remove them.

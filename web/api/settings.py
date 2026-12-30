@@ -9,6 +9,8 @@ from pathlib import Path
 
 DEFAULT_UI = Path(__file__).resolve().parent.parent / "ui" / "dist"
 TEAM_SUFFIX = ".cloudflareaccess.com"
+# From web/deploy/gncweb.env.example. Taken as they are, these would let in the wrong people.
+EXAMPLES = {"cf_team": "example", "cf_aud": "replace-with-the-application-audience-tag", "admin_email": "admin@example.com"}
 
 
 class SettingsError(Exception):
@@ -69,8 +71,6 @@ class Settings:
                 raise SettingsError("Set either GNCWEB_DEV_USER or the GNCWEB_CF_ settings, not both.")
         elif not (self.cf_team and self.cf_aud):
             raise SettingsError("GNCWEB_CF_TEAM and GNCWEB_CF_AUD are both required.")
-        elif "replace-with" in self.cf_aud:
-            raise SettingsError("GNCWEB_CF_AUD still holds the example text.")
         else:
             team = self.cf_team.lower().removesuffix(TEAM_SUFFIX)
             if not re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?", team):
@@ -81,6 +81,11 @@ class Settings:
 
         if self.accent and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.accent):
             raise SettingsError("GNCWEB_ACCENT must be a color like #1a7f5a.")
+
+    @property
+    def trial(self) -> Path:
+        """While this file exists, a new release is being tried and nothing may be changed."""
+        return self.data / "on-trial"
 
     @property
     def issuer(self) -> str:
@@ -102,7 +107,7 @@ class Settings:
                 raise SettingsError(f"{name} must be more than zero.")
             return value
 
-        return cls(
+        settings = cls(
             book=Path(need("GNCWEB_BOOK")),
             data=Path(need("GNCWEB_DATA")),
             cf_team=env.get("GNCWEB_CF_TEAM", ""),
@@ -120,3 +125,7 @@ class Settings:
             timeout=number("GNCWEB_TIMEOUT", cls.timeout, float),
             start_timeout=number("GNCWEB_START_TIMEOUT", cls.start_timeout, float),
         )
+        for name, example in EXAMPLES.items():
+            if getattr(settings, name) == example:
+                raise SettingsError(f"GNCWEB_{name.upper()} still holds the example value.")
+        return settings

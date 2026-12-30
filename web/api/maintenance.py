@@ -70,6 +70,8 @@ STEPS = (scheduled_transactions, old_request_ids)
 
 async def maintain(state) -> dict:
     """Run every step, even when an earlier one fails."""
+    if state.settings.trial.exists():
+        return {"ok": False, "error": "A new release is being tried. Run this again when that is done."}
     steps = {}
     for step in STEPS:
         try:
@@ -83,10 +85,13 @@ async def maintain(state) -> dict:
 
 
 async def check(state) -> dict:
-    """Healthy means that the engine has the book open and answers."""
+    """Healthy means that the engine has the book open and answers, and that the UI is there.
+    Fetching the UI would need a sign-in."""
     version = VERSION.read_text().strip() if VERSION.exists() else "development"
     try:
         info = await state.worker.call("book.info", {}, USER.email)
     except ApiError as exc:
         return {"ok": False, "version": version, "error": exc.message}
+    if not (state.settings.ui / "index.html").is_file():
+        return {"ok": False, "version": version, "error": "The UI is missing."}
     return {"ok": True, "version": version, "accounts": info["account_count"]}

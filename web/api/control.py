@@ -83,8 +83,8 @@ def _check_web() -> None:
     host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
     host = f"[{host}]" if ":" in host else host
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    for path in ("/healthz", "/"):  # The second one is the app's own page.
-        opener.open(f"http://{host}:{os.environ.get('GNCWEB_PORT') or 8000}{path}", timeout=10).close()
+    # Every other address needs a sign-in.
+    opener.open(f"http://{host}:{os.environ.get('GNCWEB_PORT') or 8000}/healthz", timeout=10).close()
 
 
 def main() -> int:

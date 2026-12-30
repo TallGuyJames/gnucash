@@ -87,7 +87,7 @@ id "$name" >/dev/null 2>&1 ||
 
 localize() { # The files in a release say gncweb and /opt/gnucash.
     sed -e "s#/opt/gnucash#$engine#g" -e "s#/opt/gncweb/#$base/#g" -e "s#/etc/gncweb/#/etc/$name/#g" \
-        -e "s#/var/lib/gncweb#$state#g" -e "s#gncweb\.service#$name.service#g" -e "s#gncweb-failed@#$name-failed@#g" \
+        -e "s#/var/lib/gncweb#$state#g" -e "s#/var/backups/gncweb#/var/backups/$name#g" -e "s#gncweb\.service#$name.service#g" -e "s#gncweb-failed@#$name-failed@#g" \
         -e "s#^\(User\|Group\|StateDirectory\)=gncweb\$#\1=$name#" "$1"
 }
 if [[ ! -e $config ]]; then
@@ -108,17 +108,20 @@ switch() { # Atomic: the link always points at a whole release.
     systemctl daemon-reload
 }
 
+# The server refuses these too. Asking here gives a first run a clear end instead of a failure.
+unfilled() { grep -E '^GNCWEB_(CF_TEAM|CF_AUD|ADMIN_EMAIL)=' "$release/web/deploy/gncweb.env.example" | grep -qxFf - "$config"; }
+
 timers=("$name-backup.timer" "$name-maintenance.timer")
 previous=
 [[ ! -L $current ]] || previous=$(readlink "$current")
 
-if [[ $start == 0 || -z $previous ]] || grep -q replace-with "$config"; then
+if [[ $start == 0 || -z $previous ]] || unfilled; then
     [[ $start == 1 || -z $previous || $previous == "$release" ]] || fail "--no-start cannot upgrade an installation."
     if [[ -z $previous ]]; then
         switch "$release"
     fi
     # Not enabled while the example is unchanged: a first start would make its address the admin.
-    if grep -q replace-with "$config"; then start=0; else
+    if unfilled; then start=0; else
         systemctl enable --quiet "$name.service" "${timers[@]}"
     fi
     if [[ $start == 0 ]]; then
@@ -128,11 +131,15 @@ if [[ $start == 0 || -z $previous ]] || grep -q replace-with "$config"; then
     previous=$release
 fi
 
-as_service() { # With exactly the environment that systemd gives the server.
+with_settings() { # USER COMMAND...: with exactly the environment that systemd gives the server.
     systemd-run --quiet --pipe --wait --collect --expand-environment=no --service-type=exec \
-        -p User="$name" -p Group="$name" -p UMask=0077 -p WorkingDirectory="$current" \
-        -p Environment="GNUCASH_PREFIX=$engine" -p EnvironmentFile="$config" -- "$@" 9>&-
+        -p User="$1" -p UMask=0077 -p WorkingDirectory="$current" \
+        -p Environment="GNUCASH_PREFIX=$engine" -p EnvironmentFile="$config" -- "${@:2}" 9>&-
 }
+as_service() { with_settings "$name" "$@"; }
+# While this file is there the server refuses changes, because a rollback would lose them.
+# shellcheck disable=SC2016
+trial() { as_service bash -c "$1"' "$GNCWEB_DATA/on-trial"'; }
 
 healthy() { # The web server, the engine with the book open, and the UI all answer.
     local end=$((SECONDS + 150)) answer=
@@ -171,6 +178,7 @@ roll_back() {
         ' restore "$backup" "$aside" || echo "RESTORE FAILED. The backup is $backup" >&2
         switch "$previous"
     fi
+    trial "rm -f"
     systemctl reset-failed "$name.service" 2>/dev/null
     systemctl start "$name.service" "${timers[@]}"
     if healthy; then
@@ -195,16 +203,18 @@ elif [[ $previous != "$release" ]]; then
     say "Upgrading from $(basename "$previous")"
     undo=1
     systemctl stop "${timers[@]}" "$name.service"
-    backup=$(as_service "$current/web/deploy/backup.sh" | sed -n 's/^Saved //p')
+    backup=$(with_settings root "$current/web/deploy/backup.sh" | sed -n 's/^Saved //p')
     [[ -n $backup ]] || fail "The backup did not work, so nothing was changed."
     say "Backed up to $backup"
+    trial touch
     switched=1
 fi
 switch "$release"
 systemctl reset-failed "$name.service" 2>/dev/null || true
 systemctl restart "$name.service"
 healthy || fail "The server is not healthy."
-undo=0
+undo=0  # Before changes are allowed, so that none can be lost.
+trial "rm -f"
 systemctl enable --quiet "$name.service" "${timers[@]}"
 systemctl start "${timers[@]}"
 

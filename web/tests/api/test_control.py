@@ -11,7 +11,7 @@ from web.api import maintenance
 from web.api.control import ask
 from web.api.errors import ApiError
 
-from .conftest import headers
+from .conftest import headers, transaction
 from .test_engine_e2e import call, real  # noqa: F401  (fixtures)
 
 REPO = Path(__file__).parents[3]
@@ -33,6 +33,29 @@ def test_check_fails_when_the_book_is_not_open(client, app, data, book):
     app.state.worker.process.join()
     reply = ask(data, "check", 10)
     assert not reply["ok"] and "engine" in reply["error"]
+
+
+def test_check_fails_without_the_ui(client, data, settings):
+    (settings.ui / "index.html").unlink()
+    assert ask(data, "check", 10)["error"] == "The UI is missing."
+
+
+def test_nothing_changes_while_a_release_is_tried(client, data, settings, book):
+    settings.trial.touch()
+    for method, path, body in (
+        ("POST", "/transactions", transaction()),
+        ("POST", "/users", {"email": "new@example.com", "role": "viewer"}),
+        ("PATCH", f"/accounts/{'1' * 32}", {"version": "x", "name": "y"}),
+        ("DELETE", f"/transactions/{'1' * 32}?version=x", None),
+    ):
+        response = client.request(method, f"/api/v1{path}", json=body, headers=headers())
+        assert response.status_code == 503 and "being updated" in response.text
+    assert client.get("/api/v1/accounts", headers=headers("viewer")).status_code == 200
+    assert ask(data, "check", 10)["ok"]
+    assert not ask(data, "maintain", 10)["ok"]
+    assert book.count("transactions.create") == book.count("scheduled") == 0
+    settings.trial.unlink()  # Accepted. No restart is needed.
+    assert client.post("/api/v1/transactions", json=transaction(), headers=headers()).status_code == 201
 
 
 def test_socket_is_private_and_goes_away(app, data):
