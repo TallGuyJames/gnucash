@@ -13,6 +13,8 @@ import re
 import sqlite3
 import subprocess
 import sys
+import threading
+import time
 from contextlib import closing
 from datetime import date
 from html import unescape
@@ -513,7 +515,7 @@ def test_limits(book):
         asyncio.run(run_report(book[0], "balance_sheet", DAY, timeout=0.05))
     assert caught.value.code == "unavailable"
     with pytest.raises(ReportError) as caught:
-        asyncio.run(run_report(book[0], "balance_sheet", DAY, memory=60 * 1024 * 1024))
+        asyncio.run(run_report(book[0], "balance_sheet", DAY, memory=100 * 1024 * 1024))
     assert caught.value.code == "engine"
 
 
@@ -538,6 +540,50 @@ def test_cancelling_stops_the_process(book, monkeypatch):
     asyncio.run(go())
     assert started[0].returncode == -9
     assert not Path(f"/proc/{started[0].pid}").exists()
+
+
+def test_cancelling_waits_for_the_copy(monkeypatch):
+    started, finished = threading.Event(), []
+
+    def slow(book_path, folder, request):
+        started.set()
+        time.sleep(0.2)
+        (folder / "book.gnucash").write_text("private")
+        finished.append(folder)
+
+    monkeypatch.setattr(reports, "_prepare", slow)
+
+    async def go():
+        task = asyncio.create_task(run_report("unused", "balance_sheet", DAY))
+        await asyncio.to_thread(started.wait)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(go())
+    assert finished and not finished[0].exists()
+
+
+def test_only_a_few_run_at_once(book, monkeypatch):
+    running, most = 0, 0
+    real = reports._execute
+
+    async def count(*args):
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        try:
+            return await real(*args)
+        finally:
+            running -= 1
+
+    monkeypatch.setattr(reports, "_execute", count)
+
+    async def go():
+        return await asyncio.gather(*(run_report(book[0], "balance_sheet", DAY) for _ in range(4)))
+
+    assert len(set(asyncio.run(go()))) == 1
+    assert most == reports.AT_ONCE
 
 
 def test_wal_books(book, facts, tmp_path):

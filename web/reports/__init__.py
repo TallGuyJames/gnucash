@@ -19,6 +19,7 @@ import sqlite3
 import tempfile
 from contextlib import closing
 from pathlib import Path
+from weakref import WeakKeyDictionary
 
 from .catalogue import ReportError, build_request, catalogue
 from .sanitize import CHANGED, clean, encode
@@ -28,6 +29,8 @@ __all__ = ["ReportError", "catalogue", "run_report"]
 SCRIPT = Path(__file__).with_name("run.scm")
 TIMEOUT = 60  # seconds
 MEMORY = 1536 * 1024 * 1024  # bytes of address space
+AT_ONCE = 2  # a long list from a big book can use 700 MB, so further runs wait their turn
+_turns = WeakKeyDictionary()  # event loop -> semaphore
 # Columns that hold keys or engine words, not text typed by a user.
 _KEEP = {("slots", "name")}
 
@@ -128,9 +131,23 @@ async def _execute(folder, timeout, memory):
 async def run_report(book_path, report, options=None, *, timeout=TIMEOUT, memory=MEMORY):
     """Return the report as one self-contained HTML page. Raises ReportError."""
     request = build_request(report, options or {})
+    turn = _turns.setdefault(asyncio.get_running_loop(), asyncio.Semaphore(AT_ONCE))
+    async with turn:
+        html = await _run(book_path, request, timeout, memory)
+    return await asyncio.to_thread(clean, html, request["title"])
+
+
+async def _run(book_path, request, timeout, memory):
     with tempfile.TemporaryDirectory(prefix="gncweb-report-") as name:
         folder = Path(name)
-        await asyncio.to_thread(_prepare, book_path, folder, request)
+        preparing = asyncio.ensure_future(asyncio.to_thread(_prepare, book_path, folder, request))
+        try:
+            await asyncio.shield(preparing)
+        except asyncio.CancelledError:
+            # The thread cannot be stopped. Let it finish, or it may write while the folder is
+            # being deleted and leave a copy of the book behind.
+            await asyncio.wait([preparing])
+            raise
         status, stderr = await _execute(folder, timeout, memory)
         problem = folder / "error.json"
         if problem.exists():
@@ -143,5 +160,4 @@ async def run_report(book_path, report, options=None, *, timeout=TIMEOUT, memory
             error = ReportError("engine", "The report could not be produced.")
             error.details = stderr[-4000:]
             raise error
-        html = result.read_text("utf-8")
-    return await asyncio.to_thread(clean, html, request["title"])
+        return result.read_text("utf-8")
