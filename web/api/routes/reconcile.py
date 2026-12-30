@@ -1,6 +1,7 @@
 """Reconciling an account with a statement. The draft is saved at every step, so leaving
 the page postpones it and opening it again resumes it."""
 
+from hashlib import sha256
 from typing import Annotated
 
 from fastapi import APIRouter
@@ -148,16 +149,21 @@ async def finish(user: Editor, read: Read, write: Write, db: Db, id: Guid, body:
     drafts = ReconcileDrafts(db)
     draft = drafts.get(id, body.version)
     view = await _view(read, draft)
+    ticked = sorted(item["split_id"] for item in view["items"] if item["cleared"])
+    # If an earlier answer was lost, nothing is left to tick. That is a request of its own,
+    # and the engine answers it by confirming that the statement is done.
+    seen = sha256(repr(ticked).encode()).hexdigest()[:8]
     result = await write(
         user,
         "reconcile.finish",
         {
             "id": id,
-            "request_id": f"reconcile-{body.version}",
+            "request_id": f"reconcile-{body.version}-{seen}",
             "statement_date": draft["statement_date"],
             "ending_balance": draft["ending_balance"],
-            "split_ids": sorted(item["split_id"] for item in view["items"] if item["cleared"]),
+            "split_ids": ticked,
         },
+        timeout=300,
     )
     drafts.finished(id, draft["started_at"])
     return result
@@ -185,11 +191,15 @@ async def history(user: Viewer, read: Read, db: Db, id: Guid):
 @router.post("/accounts/{id}/reconciliations/undo")
 async def undo(user: Admin, read: Read, write: Write, id: Guid, body: Undo):
     if not body.confirm:
+        past = (await read("reconcile.history", id=id))["items"]
+        count = next((item["count"] for item in past if item["statement_date"] == body.statement_date), 0)
+        what = "1 transaction goes" if count == 1 else f"{count} transactions go"
         raise ApiError(
             "conflict",
-            f"This takes back the reconciliation of {body.statement_date}. Its transactions go back to cleared, "
-            "and the account no longer matches that statement until you reconcile it again. Confirm to continue.",
+            f"This takes back everything reconciled with the statement date {body.statement_date}. {what} back to "
+            "cleared. If you reconciled more than once with that date, all of it is taken back together. The account "
+            "no longer matches the statement until you reconcile it again. Confirm to continue.",
             "confirm",
         )
     args = {"id": id, "statement_date": body.statement_date, "version": body.version}
-    return await write(user, "reconcile.undo", args, read="reconcile.info")
+    return await write(user, "reconcile.undo", args, read="reconcile.info", timeout=300)

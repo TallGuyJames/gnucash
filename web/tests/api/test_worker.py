@@ -3,6 +3,7 @@
 import asyncio
 import os
 import signal
+import sqlite3
 from contextlib import asynccontextmanager
 from dataclasses import replace
 
@@ -238,3 +239,45 @@ def test_retry_after_a_lost_answer_does_not_save_twice(scenario, book):
         assert (await client.post(URL, json=transaction("Other", request_id=RID))).status_code == 409
 
     scenario(test)
+
+
+def test_saved_but_not_recorded_says_so(scenario, book):
+    """app.db fails between the engine's answer and the audit update."""
+
+    async def test(client):
+        db = client.app.state.db
+        db.con.execute("PRAGMA busy_timeout = 50")
+        body = transaction("slow", request_id=RID)
+        task = asyncio.create_task(client.post(URL, json=body))
+        await until(lambda: book.count("transactions.create") == 1)
+        other = sqlite3.connect(client.app.state.settings.data / "app.db", isolation_level=None)
+        other.execute("BEGIN IMMEDIATE")
+        response = await task
+        lost(response)
+        assert "saved" in response.json()["error"]["message"]
+        # While app.db cannot be written, nothing reaches the engine.
+        assert (await client.post(URL, json=transaction())).status_code == 500
+        assert book.count("transactions.create") == 1
+        other.execute("ROLLBACK")
+        assert await outcomes(client) == ["unknown"]
+        assert (await client.post(URL, json=body)).status_code == 201
+        assert len(book.transactions()) == 1
+
+    scenario(test)
+
+
+def test_worker_that_keeps_dying_is_not_restarted_without_pause(settings, cloudflare, book):
+    fragile = book.path.with_name(book.path.name + ".fragile")
+    fragile.touch()
+
+    async def test():
+        async with running(settings, cloudflare) as client:
+            await until(lambda: client.app.state.worker.failures >= 4)
+            await asyncio.sleep(3)
+            assert book.count("open") == 4
+            fragile.unlink()
+            await until(lambda: book.count("open") == 5)
+            assert (await client.get("/api/v1/accounts")).status_code == 200
+            assert client.app.state.worker.failures == 0
+
+    asyncio.run(test())

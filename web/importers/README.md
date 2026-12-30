@@ -38,8 +38,8 @@ for one row only, so two equal purchases on one day stay two.
 
 | kind | meaning | starts as |
 |---|---|---|
-| `imported` | the bank's id and amount match, or an earlier import made it | skip |
-| `changed` | the bank's id matches, the amount does not | review |
+| `imported` | the bank's id, amount and date match, or an earlier import made it | skip |
+| `changed` | the bank's id matches, the amount or date does not | review |
 | `same` | same amount, same day | match |
 | `near` | same amount, up to 4 days apart | review |
 
@@ -48,7 +48,9 @@ ids are never the same transaction. A row from an earlier statement matches only
 date, so Tuesday's coffee is not taken for Monday's. To "match" marks the existing
 transaction cleared and gives it the bank's id. It changes nothing else.
 
-Some banks reuse ids. An id seen on different transactions in one file is ignored.
+Some banks reuse ids. An id seen on different transactions in one file is ignored, and an id
+from an earlier statement counts only if the date is within 4 days. A bank that gives the
+same payment a new id in each download defeats this: its rows look new.
 
 ## Confirming
 
@@ -86,4 +88,4 @@ Whole books, admins only:
     POST   /book/import      only into an empty book
 
 Importing converts the file in a limited process, then swaps it in while the worker is
-stopped. The empty book it replaced and the uploaded file stay in `GNCWEB_DATA/replaced/`.
+stopped. If the server dies on the way, the next start finds the old book or the new one, whole. The empty book it replaced and the uploaded file stay in `GNCWEB_DATA/replaced/`.

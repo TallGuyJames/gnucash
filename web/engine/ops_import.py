@@ -66,8 +66,8 @@ def _find_existing(account, rows, posted, ignore=()):
     """Which rows are already in the book: {row number: (kind, split)}.
 
     Each split can answer for one row only, so two equal purchases on one day stay two.
-    imported  the bank's id and amount match, or an earlier import made this split
-    changed   the bank's id matches but the amount does not
+    imported  the bank's id, amount and date match, or an earlier import made this split
+    changed   the bank's id matches but the amount or date does not. Some banks reuse ids
     same      same amount and day
     near      same amount, a few days apart
     `posted` maps splits that earlier imports made or matched to the statement's date.
@@ -79,12 +79,14 @@ def _find_existing(account, rows, posted, ignore=()):
         if split.GetReconcile() == "v" or split_id(split) in ignore:
             continue
         online, amount = split.GetOnlineID() or "", exact(split.GetAmount())
+        if online not in ids and amount not in amounts:
+            continue
+        own = split_id(split)
+        transaction = split.GetParent()
+        day = parse_date(posted[own]) if own in posted else transaction.GetDate().date()
         if online in ids:
-            by_id[online].append((split, amount))
+            by_id[online].append((split, amount, day))
         if amount in amounts:
-            own = split_id(split)
-            transaction = split.GetParent()
-            day = parse_date(posted[own]) if own in posted else transaction.GetDate().date()
             by_day[amount, day].append(
                 (split, online, own in posted, transaction.GetDescription() or ""))
     found, used = {}, set()
@@ -97,8 +99,9 @@ def _find_existing(account, rows, posted, ignore=()):
         for row in rows:
             if row["row"] in found or not row["fitid"]:
                 continue
-            for split, amount in by_id[row["fitid"]]:
-                if (amount == row["exact"]) == equal and split_id(split) not in used:
+            for split, amount, day in by_id[row["fitid"]]:
+                same = amount == row["exact"] and abs((day - row["day"]).days) <= NEAR
+                if same == equal and split_id(split) not in used:
                     take(row, "imported" if equal else "changed", split)
                     break
     for days in range(NEAR + 1):
@@ -191,12 +194,22 @@ def _row_guid(draft_id, row):
     return hashlib.sha256(json.dumps(["import", draft_id, row]).encode()).hexdigest()[:32]
 
 
+@op("import.added")
+def added(book, *, draft_id, rows):
+    """How many of these rows confirm has added. For when its answer was lost."""
+    return {"count": sum(book.find_transaction(_row_guid(draft_id, row)) is not None
+                         for row in rows)}
+
+
 @op("import.confirm", write=True)
-def confirm(book, *, id, draft_id, rows, posted=None, bank_id=None, request_id=None):
+def confirm(book, *, id, draft_id, rows, posted=None, bank_id=None, taken=(),
+            request_id=None):
     """Add or match every row, or none. Rows also have:
         action      "add" or "match"
         account_id  for "add": the other side
         match_id    the split to match, or for "add" the one the person was shown
+    `taken` lists the splits that rows left out of the import were matched to, so that they
+    are not taken for these rows.
     """
     account = _bank_account(book, id)
     if not isinstance(draft_id, str) or not draft_id:
@@ -225,7 +238,7 @@ def confirm(book, *, id, draft_id, rows, posted=None, bank_id=None, request_id=N
         raise invalid("Two rows are matched to the same transaction.", "rows")
 
     # Someone may have added these since the person looked, for example the same file.
-    ignore = {split_id(s) for _, s in matches} | {split_id(s) for _, _, s in created if s}
+    ignore = set(taken) | {split_id(s) for _, s in matches} | {split_id(s) for _, _, s in created if s}
     by_number = {row["row"]: row for row in new}
     for number, (kind, split) in _find_existing(account, new, posted or {}, ignore).items():
         if (kind in ("imported", "same")

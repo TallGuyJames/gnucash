@@ -118,6 +118,12 @@ def parse(data, options=None):
         mark = mapping.get("decimal") or decimal_mark(texts)
         if mark is None and any("," in text or "." in text for text in texts):
             needs.append("decimal")
+        out = [value for value in (amount(text, mark or ".") for text in money["money_out"])
+               if value and value.strip("-0.")]
+        if len({value.startswith("-") for value in out}) == 2:
+            warnings.append("Some amounts in the money out column have a minus sign and others do "
+                            "not. All were read as money out. If any is a refund, skip it here "
+                            "and enter it yourself.")
         others = {name: column(name) for name in ("description", "memo", "num", "category",
                                                   "fitid")}
         for number, day in enumerate(days):

@@ -2,6 +2,7 @@
 
 import asyncio
 import gzip
+import logging
 import os
 import shutil
 import sqlite3
@@ -21,7 +22,20 @@ from ..errors import ApiError
 
 router = APIRouter(prefix="/book")
 
+log = logging.getLogger("gncweb.book_file")
+
+REPLACED = "Your book was replaced, but the server could not record that. Reload the page to see it."
 NOT_EMPTY = "This book already has accounts or transactions. A GnuCash file can only be imported into an empty book."
+
+
+def _prefix(settings) -> str:
+    return f".import-{settings.book.name}-"
+
+
+def sweep(settings) -> None:
+    """Remove the working folders of a server that was killed. They hold whole books."""
+    for folder in (*settings.data.glob("export-*"), *settings.book.absolute().parent.glob(f"{_prefix(settings)}*")):
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def _snapshot(book: Path, target: Path) -> None:
@@ -86,7 +100,7 @@ async def import_book(user: Admin, read: Read, db: Db, request: Request):
     data = await request.body()
     if not data:
         raise ApiError("invalid", "The file is empty.", "file")
-    folder = Path(tempfile.mkdtemp(prefix=".import-", dir=settings.book.absolute().parent))
+    folder = Path(tempfile.mkdtemp(prefix=_prefix(settings), dir=settings.book.absolute().parent))
     try:
         await asyncio.to_thread(_write, folder / "upload", data)
         counts = await convert_book("import", folder / "upload", folder / "new.gnucash")
@@ -95,11 +109,20 @@ async def import_book(user: Admin, read: Read, db: Db, request: Request):
         try:
             await worker.replace_book(folder / "new.gnucash", kept, folder / "upload", user.email, NOT_EMPTY)
         except ApiError as error:
-            if not error.unknown:
+            # Every one of these leaves the old book in place, even when the engine was lost.
+            try:
                 db.abandon_write(row, user.email, None, keep_key=False)
+            except sqlite3.Error:
+                log.exception("Audit row %s stays unknown, but the book was not replaced", row)
+            if error.unknown:
+                raise ApiError("unavailable", "The accounting engine stopped, so your book has not been replaced. Try again.") from None
             raise
         result = {**counts, "kept_as": kept.name}
-        db.finish_write(row, user.email, None, result, None, None)
+        try:
+            db.finish_write(row, user.email, "book", result, None, None)
+        except Exception:
+            log.exception("Audit row %s stays unknown, but the book was replaced", row)
+            raise ApiError("unavailable", REPLACED, unknown=True) from None
         return result
     finally:
         shutil.rmtree(folder, ignore_errors=True)
