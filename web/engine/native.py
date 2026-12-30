@@ -26,6 +26,8 @@ _set_guid = _declare("qof_instance_set_guid", None, _ptr, ctypes.c_char_p)
 _sx_users = _declare("gnc_sx_get_sxes_referencing_account", _ptr, _ptr, _ptr)
 _referrers = _declare("qof_instance_get_referring_object_list", _ptr, _ptr)
 disable_transaction_log = _declare("xaccLogDisable", None)
+_collection = _declare("qof_book_get_collection", _ptr, _ptr, ctypes.c_char_p)
+_count = _declare("qof_collection_count", ctypes.c_uint, _ptr)
 _mark_dirty = _declare("qof_book_mark_session_dirty", None, _ptr)
 _get_text = _declare("qof_book_get_string_option", ctypes.c_char_p, _ptr, ctypes.c_char_p)
 _set_text = _declare("qof_book_set_string_option", None, _ptr, ctypes.c_char_p, ctypes.c_char_p)
@@ -79,6 +81,11 @@ def unsaved(qof_book):
     """Type of an object changed in memory but not saved, or None."""
     found = _unsaved(pointer(qof_book))
     return found and found.decode()
+
+
+def count(qof_book, kind):
+    """How many objects of a type are in memory."""
+    return _count(_collection(pointer(qof_book), kind))
 
 
 def pointer(obj):
