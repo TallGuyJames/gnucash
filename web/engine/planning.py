@@ -35,9 +35,10 @@ _budget_compare = _declare("gncweb_budget_compare", _obj, _ptr, _ptr)
 _budget_history = _declare("gncweb_budget_history", _obj, _ptr, _ptr, _long)
 
 _budget_destroy = native._declare("gnc_budget_destroy", None, _ptr)
-_fix_budget_signs = native._declare("gnc_maybe_scrub_all_budget_signs", ctypes.c_int, _ptr)
 _use_feature = native._declare("gnc_features_set_used", None, _ptr, ctypes.c_char_p)
 _assign_lots = native._declare("xaccAccountAssignLots", None, _ptr)
+_lot_gains = native._declare("xaccLotComputeCapGains", None, _ptr, _ptr)
+_get_guid = native._declare("qof_instance_get_guid", _ptr, _ptr)
 _neutral_time = native._declare("gnc_dmy2time64_neutral", ctypes.c_int64, *[ctypes.c_int] * 3)
 
 REMINDER = 3  # SX_INSTANCE_STATE_REMINDER: not due yet
@@ -53,6 +54,13 @@ def day_text(number):
 
 def numeric(pair):
     return GncNumeric(*pair)
+
+
+address = native.pointer
+
+
+def guid_of(obj):
+    return ctypes.string_at(_get_guid(address(obj)), 16).hex()
 
 
 def pair(value):
@@ -117,16 +125,12 @@ delete_budget = _budget_destroy
 
 
 def write_budget(book, budget, fields, source=None, guid=None):
-    # Budgets made before GnuCash 3.8 have some signs reversed. The desktop program fixes
+    # Budgets made by older versions have some signs reversed. The desktop program fixes
     # that when it opens a book, and marks the book, so do the same before changing one.
-    fix_budget_signs(book.qof)
+    native.fix_budget_signs(book.qof)
     made = _budget_write(native.pointer(book.qof), budget, source, _guid(guid), fields)
     _use_feature(native.pointer(book.qof), b"Use natural signs in budget amounts")
     return made
-
-
-def fix_budget_signs(qof_book):
-    _fix_budget_signs(native.pointer(qof_book))
 
 
 def compare_budget(budget, account):
@@ -137,6 +141,8 @@ def budget_history(budget, account, start):
     return _budget_history(budget, native.pointer(account), day_number(start))
 
 
-def assign_lots(account):
-    """Put every unassigned trade into a lot, oldest lots first."""
-    _assign_lots(native.pointer(account))
+def work_out_gains(account, gain_account):
+    """Match every sale with the oldest shares, and record what each lot gained."""
+    _assign_lots(address(account))
+    for lot in account.GetLotList():
+        _lot_gains(address(lot), address(gain_account))

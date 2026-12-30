@@ -343,6 +343,7 @@ def convert_to_sqlite(source, target):
         copy = shutil.copy(source, os.path.join(folder, "book"))
         old = Book(copy, SessionOpenMode.SESSION_NORMAL_OPEN)
         new = Book(target, SessionOpenMode.SESSION_NEW_STORE)
+        native.fix_budget_signs(old.qof)
         old.session.swap_data(new.session)
         new._write_all()
         new.close()

@@ -4,7 +4,8 @@ import datetime
 from . import native, planning
 from .book import commodity_name
 from .errors import EngineFault, OpError, conflict, invalid, not_found
-from .ops_transactions import _pick_currency, _read_lines, serialize as show_transaction
+from .ops_transactions import (_pick_currency, _read_lines, serialize as show_transaction,
+                               sort_accounts)
 from .registry import op
 from .values import (UNSET, check_version, content_version, format_amount, parse_bool,
                      parse_date, parse_text)
@@ -424,6 +425,8 @@ def _run(book, sx, choices):
     made, errors = result
     if errors or len(made) != sum(post for _, post in choices):
         raise EngineFault(f"Scheduled transaction not posted: {errors}")
+    for guid in made:
+        sort_accounts(book.transaction(guid))
     return made
 
 
