@@ -99,10 +99,9 @@ def test_command_line(data):
     assert result.returncode == 1 and "did not answer" in result.stderr
 
 
-def test_daily_job_with_the_real_engine(call, real):  # noqa: F811
+def test_daily_job_with_nothing_due(call, real):  # noqa: F811
     for _ in range(2):  # Repeating it is harmless.
         reply = ask(real.data, "maintain", 60)
         assert reply["ok"], reply
-        assert reply["steps"]["scheduled_transactions"]["posted"] == 0
-    rows = call("GET", "/audit?email=maintenance")["items"]
-    assert [row["op"] for row in rows] == ["scheduled.run_automatic"] * 2
+        assert reply["steps"]["scheduled_transactions"] == {"ok": True, "posted": 0, "problems": []}
+    assert call("GET", "/audit?email=maintenance")["items"] == []
