@@ -27,7 +27,7 @@ if importlib.util.find_spec("gnucash") is None:
 
 V1 = "/api/v1"
 REPO = Path(__file__).parents[3]
-CREATE = "import sys; from web.engine.book import Book; Book.create(sys.argv[1], 'USD').close()"
+CREATE = "import sys; from web.engine.book import Book; Book.create(sys.argv[1]).close()"
 
 
 @pytest.fixture
@@ -107,6 +107,7 @@ def test_transaction_life(call, accounts):
     assert call("GET", f"/accounts/{food}")["balance"] == "75.00"
     call("DELETE", f"{path}?version={back['version']}")
     call("GET", path, expect=404)
+    call("DELETE", f"{path}?version={back['version']}", expect=404)
 
     rows = call("GET", f"/audit?object_id={made['id']}")["items"]
     assert [row["op"].split(".")[1] for row in rows] == ["delete", "unvoid", "void", "update", "update", "create"]
@@ -122,7 +123,7 @@ def test_refused_transactions_change_nothing(call, accounts, book):
     call("POST", "/transactions", lunch(accounts, "60.005"), expect=422)
     lost = lunch(accounts)
     lost["splits"][0]["account_id"] = "0" * 32
-    call("POST", "/transactions", lost, expect=404)
+    assert call("POST", "/transactions", lost, expect=422)["error"]["field"] == "splits.0.account_id"
     assert saved(book) == 0
     assert call("GET", "/audit?op=transactions")["items"] == []
 

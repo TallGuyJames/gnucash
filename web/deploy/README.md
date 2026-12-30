@@ -42,11 +42,11 @@ Backups sit on the same disk as the book unless you change `GNCWEB_BACKUPS`. Cop
 
 1. Stop the server: `systemctl stop gncweb`.
 2. Check the backup: `cd /var/lib/gncweb/backups/<name> && sha256sum -c SHA256SUMS`.
-3. Move the current files aside. Do not delete them. Move `app.db-wal` and `app.db-shm` with
-   `app.db`: left behind, they would be applied to the restored copy.
+3. Move the current files aside. Do not delete them. Take any files ending in `-wal` and
+   `-shm` too: left behind, they would be applied to the restored copy.
 
        cd /var/lib/gncweb && mkdir before-restore
-       mv book.gnucash data/app.db* before-restore/
+       mv book.gnucash* data/app.db* before-restore/
 
 4. Copy the backup in:
 
