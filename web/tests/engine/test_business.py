@@ -437,6 +437,43 @@ def test_draft_changes(shop):
                 lines=fewer["lines"]) == fewer
 
 
+def test_printed_note_is_apart_from_private_notes(shop):
+    customer = shop.customer()
+    draft = shop.draft(customer, "10.00", notes="Pays late", printed_note="Pay to Example Bank\né")
+    assert (draft["notes"], draft["printed_note"]) == ("Pays late", "Pay to Example Bank\né")
+    assert shop.draft(customer, "1.00")["printed_note"] == ""
+    shop.reopen()
+    assert shop.again(draft) == draft
+    changed = shop("invoices.update", id=draft["id"], version=draft["version"], printed_note="B")
+    assert (changed["notes"], changed["printed_note"]) == ("Pays late", "B")
+    refused("stale", "version", shop, "invoices.update", id=draft["id"],
+            version=draft["version"], printed_note="late")
+    refused("invalid", "printed_note", shop, "invoices.update", id=draft["id"],
+            version=changed["version"], printed_note=5)
+    posted = shop.post(changed)
+    assert posted["printed_note"] == "B"
+    refused("conflict", None, shop, "invoices.update", id=draft["id"],
+            version=posted["version"], printed_note="C")
+    assert shop("invoices.duplicate", id=draft["id"])["printed_note"] == "B"
+    # How to pay the invoice does not belong on its credit note.
+    assert shop("invoices.duplicate", id=draft["id"], credit_note=True)["printed_note"] == ""
+    draft = shop.unpost(posted)
+    cleared = shop("invoices.update", id=draft["id"], version=draft["version"], printed_note="")
+    shop.reopen()
+    assert shop.again(draft) == cleared and cleared["printed_note"] == ""
+
+
+def test_print_data(shop):
+    terms = shop("terms.create", name="N30", description="Net 30 days", due_days=30)
+    customer = shop.customer(terms_id=terms["id"],
+                             tax_table_id=shop.tax(("Tax", "8.25", "percent")))
+    posted = shop.invoice(customer, "10.00")
+    found = shop("invoices.print_data", id=posted["id"])
+    assert found["document"] == posted and found["owner"] == shop("customers.get", id=customer["id"])
+    assert found["terms"] == "Net 30 days" and found["company"]["name"] == ""
+    refused("not_found", None, shop, "bills.print_data", id=posted["id"])
+
+
 @pytest.mark.parametrize("line, field", [
     ({"price": None}, "price"), ({"price": 5}, "price"), ({"price": "1e3"}, "price"),
     ({"price": "1.0000001"}, "price"), ({"quantity": "x"}, "quantity"),
