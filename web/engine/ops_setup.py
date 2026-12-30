@@ -7,6 +7,7 @@ from gnucash import gnucash_core_c as c
 
 from . import charts, native, ops_transactions
 from .book import commodity_name
+from .closing import CLOSED_THROUGH, check_open
 from .errors import conflict, invalid
 from .ops_accounts import BUSINESS, account_id, list_accounts
 from .registry import op
@@ -104,7 +105,7 @@ def opening_balances(book, *, date, balances, request_id=None):
 
     Amounts are in the account's currency with the engine's sign: money owed is negative.
     """
-    ops_transactions.check_open(book, parse_date(date))
+    check_open(book, parse_date(date))
     request = book.request_guid("setup.opening_balances", request_id)
     if not isinstance(balances, list) or not balances or len(balances) > 1000:
         raise invalid("Enter between 1 and 1000 balances.", "balances")
@@ -169,7 +170,7 @@ def settings(book):
     content = {"company": {key: (_get_option(qof, f"options/Business/{name}".encode())
                                  or b"").decode() for key, name in COMPANY.items()},
                "fiscal_year_start": _fiscal_year_start(book),
-               "closed_through": native.get_book_text(book.qof, ops_transactions.CLOSED_THROUGH)
+               "closed_through": native.get_book_text(book.qof, CLOSED_THROUGH)
                or None}
     return content | {"version": content_version(content)}
 
@@ -206,5 +207,5 @@ def update_settings(book, *, version, company=UNSET, fiscal_year_start=UNSET,
         _commit_edit(qof)
         _free_date(end)
     if closed_through is not UNSET:
-        native.set_book_text(book.qof, ops_transactions.CLOSED_THROUGH, closed_through or "")
+        native.set_book_text(book.qof, CLOSED_THROUGH, closed_through or "")
     return settings(book)

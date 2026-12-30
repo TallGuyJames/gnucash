@@ -12,15 +12,7 @@ from . import native
 
 _ptr, _long, _obj = ctypes.c_void_p, ctypes.c_long, ctypes.py_object
 # PyDLL keeps Python's lock held, because these functions build Python objects.
-_library = ctypes.PyDLL(native._extra._name)
-
-
-def _declare(name, result, *args):
-    function = getattr(_library, name)
-    function.restype, function.argtypes = result, args
-    return function
-
-
+_declare = functools.partial(native._declare, library=ctypes.PyDLL(native._extra._name))
 _start_guile = _declare("gncweb_start_guile", None)
 _sx_list = _declare("gncweb_sx_list", _obj, _ptr)
 _sx_read = _declare("gncweb_sx_read", _obj, _ptr, _ptr)

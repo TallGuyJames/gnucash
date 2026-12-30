@@ -11,7 +11,12 @@ _extra = ctypes.CDLL(str(Path(gnucash.__file__).parents[3] / "libgncweb.so"))
 
 
 def _declare(name, result, *args, library=_engine):
+    """A C function with its types. Everyone who uses one library object gets the same function
+    object, so a second, different declaration would quietly change the first."""
     function = getattr(library, name)
+    before = function.restype, function.argtypes
+    if before[1] is not None and before != (result, args):
+        raise TypeError(f"{name} is already declared as {before}, not {(result, args)}")
     function.restype, function.argtypes = result, args
     return function
 

@@ -283,3 +283,13 @@ def test_an_invoice_line_changed_after_a_restart_is_saved(sample, call, temporar
         Direct(book)("accounts.create", name="Another", type="BANK")
         Direct(book)("test.invoice", text="New")
     assert "New" in rows(sample, "entries")[0]
+
+
+def test_one_engine_function_cannot_be_declared_in_two_ways():
+    name, ptr = "qof_instance_get_guid", ctypes.c_void_p
+    function = native._declare(name, ptr, ptr)
+    assert native._declare(name, ptr, ptr) is function
+    for result, *args in ((None, ptr), (ptr, ctypes.c_char_p), (ptr, ptr, ptr), (ptr,)):
+        with pytest.raises(TypeError, match=name):
+            native._declare(name, result, *args)
+    assert (function.restype, function.argtypes) == (ptr, (ptr,))

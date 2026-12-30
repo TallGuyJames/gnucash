@@ -15,13 +15,14 @@ from .business import (CUSTOMER, VENDOR, day_of, document_direction,
                        document_label, document_owner, document_side, find_all, find_owner,
                        find_tax_table, find_terms, is_posted, lookup, lot_balance, lot_document,
                        lot_splits, money, original_tax_table, original_terms, parse_number,
-                       posting_account, raw, remaining, seek, split_lot, status_of, summary)
+                       posting_account, raw, remaining, seek, split_day, split_lot, status_of,
+                       summary)
+from .closing import any_closed, check_not_closed, check_open, closed_through
 from .errors import conflict, invalid, not_found
 from .ops_accounts import BUSINESS
 from .ops_owners import new_number, open_credits
 from .ops_terms import terms_due
-from .ops_transactions import (_after, _confirm, _date_range, _has_reconciled,
-                               check_not_closed, check_open)
+from .ops_transactions import _after, _confirm, _date_range, _has_reconciled
 from .registry import op
 from .values import (UNSET, check_version, content_version, parse_bool, parse_date, parse_limit,
                      parse_text)
@@ -457,12 +458,42 @@ def _post(book, side, id, version, date, due_date, account_id, memo, apply_credi
            else terms_due(terms, day) if terms is not None else day)
     if due < day:
         raise invalid("The due date cannot be before the posting date.", "due_date")
+    credit_ids = apply_credit and _free_credits(
+        book, side, document_owner(document)[0], nb.guid(account), day)[0]
     if c.gncInvoicePostToAccount(document, account.instance, nb.day_time(day), nb.day_time(due),
                                  memo, False, False) is None:
         raise RuntimeError("the engine did not post the document")
-    if apply_credit:
-        use_credit(book, side, document, None)
+    if credit_ids:
+        use_credit(book, side, document, credit_ids)
     return serialize(book, document, side)
+
+
+def _free_credits(book, side, owner_id, account, day, target=()):
+    """(ids that can be used without changing a closed period, ids that cannot) for a document
+    posted on `day` whose lot holds the splits `target`.
+
+    Using a payment moves it out of the unused payments in the aging of its own date. Credit notes are used through a link dated like the later
+    of the two documents, but an earlier link of either one is extended and moved instead.
+    """
+    free, stuck, last = set(), set(), closed_through(book)
+    for credit, lot in open_credits(book, side, owner_id):
+        if credit["account_id"] != account:
+            continue
+        closed = False
+        if last:
+            splits = lot_splits(lot)
+            if credit["kind"] == "payment":
+                closed = any_closed(book, splits)
+            else:
+                both = [*splits, *target]
+                closed = max(day, *map(split_day, both)) <= last or any(
+                    s.GetParent().GetTxnType() == c.TXN_TYPE_LINK and split_day(s) <= last
+                    for s in both)
+        (stuck if closed else free).add(credit["id"])
+    if stuck and not free:
+        raise conflict(f"The unused credit belongs to the closed period, through {last}. Open "
+                       "the period to use it.")
+    return free, stuck
 
 
 def use_credit(book, side, document, credit_ids):
@@ -473,8 +504,7 @@ def use_credit(book, side, document, credit_ids):
     owner = find_owner(book, side, owner_id)
     account, start = nb.guid(c.gncInvoiceGetPostedAcc(document)), lot_balance(target)
     for credit, lot in open_credits(book, side, owner_id):
-        if credit["account_id"] != account or (credit_ids is not None
-                                               and credit["id"] not in credit_ids):
+        if credit["account_id"] != account or credit["id"] not in credit_ids:
             continue
         before, exists = None, True
         # One pass moves one payment, and a lot can hold several.
@@ -491,17 +521,21 @@ def _apply_credit(book, side, id, credit_ids):
     if not remaining(document, side):
         raise conflict(f"This {side.document} is already paid.")
     account = nb.guid(c.gncInvoiceGetPostedAcc(document))
-    usable = {credit["id"] for credit, _ in open_credits(book, side, document_owner(document)[0])
-              if credit["account_id"] == account}
+    target = lot_splits(c.gncInvoiceGetPostedLot(document))
+    usable, stuck = _free_credits(book, side, document_owner(document)[0], account,
+                                  c.gncInvoiceGetDatePosted(document).date(), target)
     if credit_ids is not None:
         if not isinstance(credit_ids, list) or not credit_ids:
             raise invalid("Choose at least one credit.", "credit_ids")
         for index, credit in enumerate(credit_ids):
+            if credit in stuck:
+                raise conflict("That credit belongs to the closed period. Open the period to "
+                               "use it.", f"credit_ids.{index}")
             if credit not in usable:
                 raise invalid("That credit is not available.", f"credit_ids.{index}")
     elif not usable:
         raise conflict(f"This {side.owner} has no unused credit.")
-    if not use_credit(book, side, document, credit_ids):
+    if not use_credit(book, side, document, usable if credit_ids is None else credit_ids):
         raise RuntimeError("the engine did not use the credit")
     return serialize(book, document, side)
 
