@@ -50,9 +50,10 @@ export function BudgetGrid({ budget, onDirty }: { budget: Budget; onDirty: (dirt
     setVersion(now.version)
   }
 
-  const save = useWrite(() => api<Budget>('PUT', `/budgets/${budget.id}/amounts`, { body: { version, amounts: changes } }), {
-    onSuccess: (now) => {
-      setEdits(NONE)
+  const save = useWrite((_sent: typeof edits) => api<Budget>('PUT', `/budgets/${budget.id}/amounts`, { body: { version, amounts: changes } }), {
+    onSuccess: (now, sent) => {
+      // Keep what was typed while the save was on its way.
+      setEdits((before) => new Map([...before].filter(([key, text]) => sent.get(key) !== text)))
       moveTo(now)
       toast('Budget saved')
     },
@@ -99,7 +100,7 @@ export function BudgetGrid({ budget, onDirty }: { budget: Budget; onDirty: (dirt
       aria-label="Budget amounts"
       onSubmit={(e) => {
         e.preventDefault()
-        if (changes.length && !wrong.size) save.mutate(undefined)
+        if (changes.length && !wrong.size) save.mutate(edits)
       }}
     >
       {isPhone && (

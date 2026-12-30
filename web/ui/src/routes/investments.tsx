@@ -279,6 +279,7 @@ function Gains() {
 
 function WorkOutGains({ holding, onClose }: { holding: Holding; onClose: () => void }) {
   const [account, setAccount] = useState<string | null>(null)
+  const [checked, setChecked] = useState(false)
   const run = useWrite(() => api<unknown>('POST', '/investments/work-out-gains', { body: { account_id: holding.account_id, gain_account_id: account } }), {
     onSuccess: () => (toast('Gains worked out'), onClose()),
   })
@@ -291,9 +292,9 @@ function WorkOutGains({ holding, onClose }: { holding: Holding; onClose: () => v
       submitLabel="Work out gains"
       busy={run.isPending}
       error={run.error ? messageOf(run.error) : undefined}
-      onSubmit={() => account && run.mutate(undefined)}
+      onSubmit={() => (setChecked(true), account && run.mutate(undefined))}
     >
-      <Field label="Gain or loss goes to" hint="Usually an income account for capital gains.">
+      <Field label="Gain or loss goes to" error={checked && !account ? 'Choose an account.' : undefined} hint="Usually an income account for capital gains.">
         <AccountPicker allow={canTakeGain} value={account} onChange={setAccount} />
       </Field>
       <Notice>This adds lines to sales in past dates, so reports for those dates change.</Notice>
