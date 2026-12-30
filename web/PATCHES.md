@@ -27,14 +27,6 @@ Cherry-picked from upstream's `stable` branch, commit `abd4f5e476`, which is new
 a payment out of a document's lot, looks right until the book is reopened, when the old link
 comes back. Drop it when moving to a release that has it.
 
-## Invoice lines loaded from a database can be saved again
-
-`libgnucash/engine/gncEntry.c`, `qofEntrySetInvDiscHow`: `gncEntryBeginEdit` moved below the early
-return. The SQL backend calls this for every line it loads, and with the usual discount setting it
-returned with the edit left open. Every later change to that line then looked right and was
-never written. Upstream's `stable` still has this in December 2026.
-`test_everything_can_be_changed_after_a_restart` in `web/tests/engine/` covers it.
-
 ## Equity statement after closing the year
 
 - `gnucash/report/reports/standard/equity-statement.scm`: new option "Leave closing entries out of
@@ -42,3 +34,14 @@ never written. Upstream's `stable` still has this in December 2026.
   entries (the engine's closing flag, or the report's own text pattern) moved the year's expenses
   through equity and added the same amount to both figures. The web app always turns it on.
 - `gnucash/report/reports/standard/test/test-equity-statement.scm`: three checks with it on.
+
+## Scheduled transactions, budgets and investments
+
+No upstream file is changed. The Python bindings leave these parts out, so
+`web/engine/planning.cpp` calls the installed libraries directly.
+
+## Trial balance columns
+
+- `gnucash/report/reports/standard/trial-balance.scm`: the headings and totals left one column per
+  account level, but account rows use one column for the name. Debits had no heading, and credits
+  stood under "Debit". All rows now use one column for the name.

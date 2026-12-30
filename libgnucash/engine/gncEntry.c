@@ -703,9 +703,9 @@ void qofEntrySetInvDiscHow  (GncEntry *entry, const char *type)
     GncDiscountHow how = GNC_DISC_PRETAX;
 
     if (!entry) return;
+    gncEntryBeginEdit (entry);
     gncEntryDiscountStringToHow(type, &how);
     if (entry->i_disc_how == how) return;
-    gncEntryBeginEdit (entry);
     entry->i_disc_how = how;
     entry->values_dirty = TRUE;
     mark_entry (entry);
