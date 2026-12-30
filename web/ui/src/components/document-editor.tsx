@@ -334,7 +334,7 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
           {anyTax && (
             <Checkbox label="Prices include tax" checked={taxIncluded} onChange={(e) => set({ tax_included: e.target.checked })} />
           )}
-          <Field label="Notes" hint={customer ? 'Printed on the invoice.' : undefined}>
+          <Field label="Private notes" hint="Not printed.">
             <Textarea value={draft.notes} onChange={(e) => set({ notes: e.target.value })} />
           </Field>
         </div>

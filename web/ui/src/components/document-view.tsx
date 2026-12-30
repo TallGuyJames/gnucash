@@ -139,7 +139,11 @@ export function DocumentView({ document: d }: { document: BusinessDocument }) {
           </ul>
         </section>
       )}
-      {d.notes && <p className="max-w-prose whitespace-pre-wrap">{d.notes}</p>}
+      {d.notes && (
+        <Fact label="Private notes">
+          <span className="block max-w-prose whitespace-pre-wrap">{d.notes}</span>
+        </Fact>
+      )}
     </div>
   )
 }

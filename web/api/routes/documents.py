@@ -119,9 +119,7 @@ def _add(group: str, name: str) -> None:
     async def pdf(user: Viewer, read: Read, request: Request, id: Guid):
         document = await read(f"{group}.get", id=id)
         title = "Credit note" if document["credit_note"] else name.capitalize()
-        # A customer should see the notes. Those on a bill are our own.
-        options = {"invoice": id, "title": title, "notes": "", "show_invoice_notes": group == "invoices"}
-        html = await request.app.state.reports.html("invoice", options)
+        html = await request.app.state.reports.html("invoice", {"invoice": id, "title": title, "notes": ""})
         # Numbers can hold any text, so only plain characters go into the file name.
         number = "".join(ch for ch in document["number"] if ch.isascii() and (ch.isalnum() or ch in "-_"))
         return Response(

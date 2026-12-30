@@ -113,4 +113,5 @@ server and records every call.
 - Fields of a line that the screen does not show go back exactly as they came. Bills have no discount.
 - A payment amount that was typed is never changed by the rows below it, nor the other way round. What is left stays as credit.
 - Pass the currency to `parseInput`, so `£5` on a dollar invoice is refused.
+- `notes` on a document are private. Existing books may hold remarks there that a customer must not see, so never print them.
 - Filters are in the address: the overview links to `/bills?status=overdue`.

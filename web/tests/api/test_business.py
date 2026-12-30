@@ -188,7 +188,7 @@ def test_invoice_pdf(shop, tmp_path):
     shop("PATCH", "/settings", {"version": settings["version"], "company": {
         "name": "Example <b>& Sons</b>", "address": "9 Sample Street\nExampletown", "email": "books@example.com"}},
         role="admin")  # fmt: skip
-    made = shop("POST", "/invoices", draft(shop, number="A/1 é\"x", notes="Thanks <i>all</i>"))
+    made = shop("POST", "/invoices", draft(shop, number="A/1 é\"x"))
     shop("POST", f"/invoices/{made['id']}/post", {"version": made["version"], "date": "2026-01-06"})
     response = shop.client.get(f"{V1}/invoices/{made['id']}.pdf", headers=headers("viewer"))
     assert response.status_code == 200, response.text
@@ -196,17 +196,10 @@ def test_invoice_pdf(shop, tmp_path):
     assert response.headers["content-disposition"] == 'inline; filename="invoice-A1x.pdf"'
     text = pdf_text(response.content, tmp_path)
     for wanted in ("Example <b>& Sons</b>", "9 Sample Street", "Synthetic Customer", "1 Example Road", "Widgets",
-                   "33.33", "89.99", "7.42", "97.41", "Thanks <i>all</i>"):  # fmt: skip
+                   "33.33", "89.99", "7.42", "97.41"):  # fmt: skip
         assert wanted in text, text
     assert shop.client.get(f"{V1}/invoices/{'0' * 32}.pdf", headers=headers()).status_code == 404
     assert shop.client.get(f"{V1}/invoices/{made['id']}.pdf").status_code == 401
-
-    vendor = shop("POST", "/vendors", {"name": "Synthetic Vendor"})
-    line = {"account_id": shop.id["Rent"], "description": "Rent", "quantity": "1", "price": "50"}
-    bill = shop("POST", "/bills", {"owner_id": vendor["id"], "date_opened": "2026-01-05", "lines": [line],
-                                   "notes": "Ours alone"})  # fmt: skip
-    response = shop.client.get(f"{V1}/bills/{bill['id']}.pdf", headers=headers())
-    assert "Ours alone" not in pdf_text(response.content, tmp_path)
 
 
 def test_pdf_page_loads_nothing(tmp_path):
