@@ -1,0 +1,96 @@
+"""Whole books in and out, each in a process of its own.
+
+    python -m web.engine.convert export SNAPSHOT.gnucash OUT.gnucash.xml
+    python -m web.engine.convert import UPLOAD OUT.gnucash
+
+Prints {"accounts", "transactions"} or {"error"} as JSON. SNAPSHOT must be a copy, never the
+book that a worker has open. An upload is not trusted: memory, time and size are limited.
+"""
+import gzip
+import json
+import os
+import re
+import resource
+import sys
+import tempfile
+import zlib
+
+LARGEST = 400 * 1024 * 1024  # unpacked
+MEMORY = 2 * 1024 ** 3
+SECONDS = 300
+_START = re.compile(rb'<\?xml version="1\.0"( encoding="utf-8")?\s*\?>\s*(<!--.*?-->\s*)*<gnc-v2[\s>]',
+                    re.IGNORECASE | re.DOTALL)
+NOT_A_BOOK = "This is not a GnuCash XML book."
+
+
+class Refused(Exception):
+    pass
+
+
+def unpack(source, target):
+    """Write the plain XML, refusing anything but an ordinary GnuCash file."""
+    with open(source, "rb") as file:
+        packed = file.read(2) == b"\x1f\x8b"
+    size, tail = 0, b""
+    with (gzip.open if packed else open)(source, "rb") as file, open(target, "wb") as out:
+        while block := file.read(1 << 20):
+            if not size and not _START.match(block):
+                raise Refused(NOT_A_BOOK)
+            size += len(block)
+            if size > LARGEST:
+                raise Refused("This book is too large to import.")
+            # GnuCash never writes these. They are how XML pulls in or multiplies content.
+            if re.search(rb"<!(DOCTYPE|ENTITY)", tail + block, re.IGNORECASE):
+                raise Refused(NOT_A_BOOK)
+            tail = block[-16:]
+            out.write(block)
+    if not size:
+        raise Refused("The file is empty.")
+
+
+def count(path):
+    from .book import Book
+    with Book.open(path, readonly=True) as book:
+        from .ops_book import counts
+        return counts(book)
+
+
+def run(action, source, target):
+    from gnucash import GnuCashBackendException
+    from .book import convert_to_sqlite
+    if action == "export":
+        # Writes XML because the name ends in .xml. The snapshot has the worker's lock in it.
+        convert_to_sqlite(source, target, snapshot=True)
+        return count(target)
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(target)) as folder:
+        plain = os.path.join(folder, "upload")
+        unpack(source, plain)
+        try:
+            convert_to_sqlite(plain, target)
+        except GnuCashBackendException:
+            raise Refused("GnuCash could not read this book. It may be damaged.") from None
+    counts = count(target)
+    if not counts["accounts"]:
+        raise Refused("This book has no accounts.")
+    return counts
+
+
+def main(action, source, target):
+    if action == "import":
+        resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+        resource.setrlimit(resource.RLIMIT_CPU, (SECONDS, SECONDS))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (4 * LARGEST, 4 * LARGEST))
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    try:
+        result = run(action, source, target)
+    except Refused as error:
+        result = {"error": str(error)}
+    except (EOFError, OSError, zlib.error) as error:
+        if isinstance(error, OSError) and not isinstance(error, gzip.BadGzipFile):
+            raise
+        result = {"error": "The file is damaged."}
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
