@@ -411,3 +411,34 @@ def test_with_trading_accounts(tmp_path):
     with Book.open(path) as book:
         call = Direct(book)
         assert (call("investments.holdings"), call("accounts.list")) == before
+
+
+def test_closed_period(call):
+    a = call.accounts
+    buy(call, "2026-01-05", "10", "100")
+    call("transactions.create", date="2026-02-05", currency="USD", splits=[
+        {"account_id": a["Shares"], "amount": "-5", "value": "-600"},
+        {"account_id": a["Bank"], "value": "600"}])
+
+    def close(date):
+        call("book.update_settings", version=call("book.settings")["version"],
+             closed_through=date)
+
+    def gains(call):
+        return call("investments.work_out_gains", account_id=a["Shares"],
+                    gain_account_id=a["Gains"])
+
+    def dividend(call):
+        return call("investments.dividend", account_id=a["Shares"], date="2026-02-28",
+                    amount="5", cash_account_id=a["Bank"], income_account_id=a["Dividends"])
+    close("2026-02-28")
+    refused(call, gains, "conflict", "account_id")
+    refused(call, buy, "conflict", "date", "2026-02-28", "1", "100")
+    refused(call, dividend, "conflict", "date")
+    close("2026-01-31")
+    assert [i["gain"] for i in gains(call)["items"]] == ["100.00"]
+    close("2026-02-28")
+    gains(call)  # nothing left to enter, so nothing to refuse
+    refused(call, sell, "conflict", "date", "2026-02-28", "1", "100")
+    refused(call, split, "conflict", "date", "2026-02-28", 2, 1)
+    assert sell(call, "2026-03-01", "1", "150")["realised_gain"] == "50.00"

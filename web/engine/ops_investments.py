@@ -12,8 +12,8 @@ from .book import commodity_name
 from .errors import EngineFault, conflict, invalid
 from .ops_accounts import SECURITIES, account_id as id_of
 from .ops_prices import _latest, _show_price, add_price
-from .ops_transactions import (create as create_transaction, serialize as show_transaction,
-                               sort_accounts)
+from .ops_transactions import (check_open, create as create_transaction,
+                               serialize as show_transaction, sort_accounts)
 from .registry import op
 from .values import format_amount, parse_amount, parse_date, parse_decimal, parse_text
 
@@ -348,6 +348,9 @@ def work_out_gains(book, *, account_id, gain_account_id):
         if gain_account.GetPlaceholder():
             raise invalid(f"{gain_account.GetName()} only groups other accounts.",
                           "gain_account_id")
+        for split in _trades(account):  # each gain is entered on the day of its sale
+            if _is_sale(split) and split.GetLot() is None:
+                check_open(book, _day(split), "account_id")
         _work_out_gains(account, gain_account)
     return {"id": account_id} | gains(book, account_id=account_id)
 
