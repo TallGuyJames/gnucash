@@ -2,7 +2,9 @@
 Description=Back up the GnuCash web book every night
 
 [Timer]
-OnCalendar=*-*-* 02:30
+# In the time zone of the settings, which the installer adds. Not between 1 and 3: on the night
+# the clocks change that hour does not exist, and systemd would skip the day.
+OnCalendar=*-*-* 03:30
 RandomizedDelaySec=15min
 Persistent=yes
 

@@ -56,14 +56,15 @@ Your settings, books, backups and any `systemctl edit` changes are never replace
 
 ## Every day
 
-- 02:30: `gncweb-backup.timer` makes a backup.
-- 03:30: `gncweb-maintenance.timer` asks the server to enter scheduled transactions that are due
+- 03:30: `gncweb-backup.timer` makes a backup.
+- 04:30: `gncweb-maintenance.timer` asks the server to enter scheduled transactions that are due
   and set to be entered by themselves, and to tidy its own records. Changes show in the audit log
   under "maintenance". If something needs attention the unit fails: see
   `systemctl status gncweb-maintenance`. Run it by hand with `systemctl start gncweb-maintenance`.
   New daily jobs go in `web/api/maintenance.py`.
 
-Set `TZ` in the settings to your time zone: it decides what "today" is.
+Set `TZ` in the settings to your time zone: it decides what "today" is, and when these run. After
+changing it, run the installer again.
 
 To hear about a failed backup or daily job, set `GNCWEB_ON_FAILURE` to a command. Try it with
 `systemctl start gncweb-failed@test`.

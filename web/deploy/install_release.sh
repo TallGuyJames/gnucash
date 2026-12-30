@@ -85,16 +85,21 @@ id "$name" >/dev/null 2>&1 ||
     useradd --system --user-group --home-dir "$state" --shell /usr/sbin/nologin "$name"
 [[ -d $state ]] || install -d -o "$name" -g "$name" -m 700 "$state"
 
+zone=  # systemd keeps the machine's time, usually UTC, unless a timer names a zone.
 localize() { # The files in a release say gncweb and /opt/gnucash.
     sed -e "s#/opt/gnucash#$engine#g" -e "s#/opt/gncweb/#$base/#g" -e "s#/etc/gncweb/#/etc/$name/#g" \
         -e "s#/var/lib/gncweb#$state#g" -e "s#/var/backups/gncweb#/var/backups/$name#g" -e "s#gncweb\.service#$name.service#g" -e "s#gncweb-failed@#$name-failed@#g" \
-        -e "s#^\(User\|Group\|StateDirectory\)=gncweb\$#\1=$name#" "$1"
+        -e "s#^\(User\|Group\|StateDirectory\)=gncweb\$#\1=$name#" \
+        -e "s#^OnCalendar=.*#&${zone:+ $zone}#" "$1"
 }
 if [[ ! -e $config ]]; then
     say "Writing an example $config"
     install -d -m 755 "/etc/$name"
     localize "$release/web/deploy/gncweb.env.example" | install -o root -g "$name" -m 640 /dev/stdin "$config"
 fi
+
+zone=$(sed -n "s/^TZ=[\"']\?\([A-Za-z0-9_+/-]*\)[\"']\?\$/\1/p" "$config" | tail -1)
+systemd-analyze calendar "03:30${zone:+ $zone}" >/dev/null 2>&1 || fail "$config has a TZ that is not a time zone: $zone"
 
 switch() { # Atomic: the link always points at a whole release.
     ln -sfn "$1" "$current.new"

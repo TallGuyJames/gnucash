@@ -173,6 +173,8 @@ is "backups belong to root" "$(stat -c '%U %G %a' $backups "$newest" "$newest/bo
 if runuser -u $name -- rm -rf "$newest" 2>/dev/null; then bad "the web server must not remove a backup"; fi
 is "the web server can read a backup but not remove it" \
     "$(cd "$newest" && runuser -u $name -- sha256sum --quiet -c SHA256SUMS && ls | wc -l)" 3
+is "timers use the time zone of the settings" "$(systemctl show $name-backup.timer $name-maintenance.timer -p TimersCalendar | grep -o '0[0-9]:[0-9:]* America/Chicago')" \
+    $'03:30:00 America/Chicago\n04:30:00 America/Chicago'
 is "timers" "$(systemctl is-active $name-backup.timer $name-maintenance.timer | tr '\n' ' ')" "active active "
 is "stops cleanly" "$(systemctl stop $name && sqlite3 $state/book.gnucash 'SELECT count(*) FROM gnclock')" 0
 # shellcheck disable=SC2016  # Expanded when the unit fails.
