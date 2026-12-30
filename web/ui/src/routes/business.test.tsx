@@ -304,3 +304,8 @@ it('closes the question when the answer was lost but the invoice was posted', as
   expect(await screen.findByRole('link', { name: 'Receive payment' })).toBeVisible()
   expect(screen.queryByRole('dialog')).toBeNull()
 })
+
+it('names the discount under a line, for screens too narrow for its column', async () => {
+  editor('/invoices/i1', { 'GET /invoices/i1': POSTED })
+  expect((await screen.findByText('Menus')).closest('td')).toHaveTextContent('10 at 12.50Discount 10%')
+})
