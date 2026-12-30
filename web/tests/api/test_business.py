@@ -660,3 +660,18 @@ def test_the_log_says_why_a_pdf_failed(monkeypatch, tmp_path, caplog, program, r
     with pytest.raises(ApiError) as caught:
         asyncio.run(api_pdf.to_pdf("<p>x</p>"[:7]))
     assert reason in caplog.text and "Try again" in caught.value.message
+
+
+def test_pdf_process_says_when_it_failed():
+    """It leaves without Python's usual ending, which must not hide a failure."""
+
+    def run(job, data, out=subprocess.DEVNULL):
+        command = ["/usr/bin/python3", "-I", api_pdf.__file__, job]
+        return subprocess.run(command, input=data, stdout=out, stderr=subprocess.DEVNULL).returncode
+
+    page = bytes(8) + b"<p>Hello</p>"
+    assert run("pdf", page) == 0
+    with open("/dev/full", "wb") as full:
+        assert run("pdf", page, full) not in (0, api_pdf.REFUSED)
+    assert run("pdf", b"short") not in (0, api_pdf.REFUSED)
+    assert run("picture", b"not a picture") == api_pdf.REFUSED

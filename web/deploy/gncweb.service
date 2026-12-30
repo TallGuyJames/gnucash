@@ -22,8 +22,9 @@ TimeoutStopSec=90
 
 # Measured with 20,000 transactions: 250 MB idle, 450 MB while a report or PDF is made, 600 MB for
 # a long ledger. The rest is room for the server, one import at GNCWEB_IMPORT_MEMORY=512 and one PDF
-# at once, so that an import reaches its own limit first and can say so. Above MemoryHigh, work slows.
-MemoryHigh=1200M
+# at once, so that an import reaches its own limit first and can say so.
+# No MemoryHigh: without swap it only holds everybody up. Tested with a process that would not stop:
+# with it, saves took up to 18 seconds and nothing was ever killed. Without it, it was gone in 3.
 MemoryMax=1500M
 # Past MemoryMax the largest process is killed, normally the report. The server carries on.
 OOMPolicy=continue
