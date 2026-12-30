@@ -220,6 +220,7 @@ REPORTS = {
         (
             _start("query", "__reg", "query_start"),
             _end("query", "__reg", "query_end"),
+            _flag("show_notes", "Show notes", "__reg", "double", False),
         ),
     ),
     "transaction_report": Report(
@@ -238,6 +239,7 @@ REPORTS = {
             Option("detail", "Detail", "choice", "Display", "Detail Level", "single",
                    choices=(("single", "One line per transaction"), ("multi-line", "One line per split"))),
             Option("status", "Status", "choice", "Filter", "Reconciled Status", "all", choices=STATUSES),
+            _flag("show_notes", "Show notes", "Display", "Notes", False),
         ),
         _TRANSACTION_FIXED,
     ),

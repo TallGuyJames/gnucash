@@ -23,6 +23,14 @@
 
 (define workdir (cadr (command-line)))
 
+;; What is owed, earned or put in by the owner is a credit, and shows as a positive amount. The
+;; desktop has this as its default preference. There are no preferences here, so say it.
+(variable-set! (module-variable (resolve-interface '(gnucash app-utils)) 'gnc-reverse-balance)
+               (lambda (account)
+                 (->bool (memv (xaccAccountGetType account)
+                               (list ACCT-TYPE-LIABILITY ACCT-TYPE-PAYABLE ACCT-TYPE-CREDIT
+                                     ACCT-TYPE-EQUITY ACCT-TYPE-INCOME)))))
+
 (define (write-file name text)
   (call-with-output-file (string-append workdir "/" name)
     (lambda (port) (put-string port text))

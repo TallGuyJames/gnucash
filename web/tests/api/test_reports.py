@@ -156,6 +156,14 @@ def test_snapshot_includes_the_write_ahead_log(tmp_path):
     assert sqlite3.connect(tmp_path / "copy").execute("SELECT x FROM t").fetchall() == [(1,)]
 
 
+def test_forms_start_at_the_fiscal_year(call):  # noqa: F811
+    version = call("GET", "/settings")["version"]
+    call("PATCH", "/settings", {"version": version, "fiscal_year_start": "04-06"})
+    reports = {item["id"]: item for item in call("GET", "/reports")["items"]}
+    start = next(o for o in reports["income_statement"]["options"] if o["id"] == "start")
+    assert start["default"].endswith("-04-06")
+
+
 @needs_reports
 def test_real_report_of_a_live_book(call, accounts, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))  # Others may be running reports in /tmp.
