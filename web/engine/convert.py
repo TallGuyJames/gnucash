@@ -76,6 +76,10 @@ def run(action, source, target):
 
 
 def main(action, source, target, memory=MEMORY):
+    # The engine prints parts of a damaged book. Only the answer may go to whoever asked.
+    answer = os.fdopen(os.dup(1), "w")
+    with open(os.devnull, "w") as nowhere:
+        os.dup2(nowhere.fileno(), 1)
     if action == "import":
         memory = int(memory) * 1024 ** 2
         resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
@@ -94,7 +98,7 @@ def main(action, source, target, memory=MEMORY):
         if isinstance(error, OSError) and not isinstance(error, gzip.BadGzipFile):
             raise
         result = {"error": "The file is damaged."}
-    print(json.dumps(result))
+    print(json.dumps(result), file=answer, flush=True)
 
 
 if __name__ == "__main__":
