@@ -20,9 +20,9 @@ from .test_engine_e2e import accounts, call, lunch, real  # noqa: F401  (fixture
 from .test_worker import running
 
 V1 = "/api/v1/reports"
-PREFIX = Path(os.environ.get("GNCWEB_GNUCASH", "/opt/gnucash"))
+# Without the report engine the test fails, unless it is left out on purpose.
 needs_reports = pytest.mark.skipif(
-    not list(PREFIX.glob("lib/**/libgnc-report.so")), reason="the report engine is not installed"
+    os.environ.get("GNCWEB_TESTS_WITHOUT_REPORTS") == "1", reason="GNCWEB_TESTS_WITHOUT_REPORTS is set"
 )
 
 
