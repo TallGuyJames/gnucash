@@ -1,4 +1,5 @@
 
+add_subdirectory(headless)
 add_subdirectory(reports)
 add_subdirectory(stylesheets)
 add_subdirectory(test)
@@ -31,8 +32,12 @@ target_link_libraries(gnc-report
     gnc-app-utils
     gnucash-guile
     gnc-expressions-guile
-    PkgConfig::GTK3
     ${GUILE_LDFLAGS})
+
+if (WITH_GNUCASH)
+  target_compile_definitions(gnc-report PRIVATE -DWITH_GTK)
+  target_link_libraries(gnc-report PkgConfig::GTK3)
+endif()
 
 target_include_directories (gnc-report
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
@@ -130,4 +135,4 @@ set_local_dist(report_DIST_local CMakeLists.txt
   ${report_eguile_parts_SCHEME} ${report_eguile_SCHEME})
 
 set(report_DIST ${report_DIST_local}
-                ${reports_DIST} ${stylesheets_DIST} ${test_report_DIST} PARENT_SCOPE)
+                ${report_headless_DIST} ${reports_DIST} ${stylesheets_DIST} ${test_report_DIST} PARENT_SCOPE)
