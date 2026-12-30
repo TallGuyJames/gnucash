@@ -11,10 +11,14 @@
  * kind the Guard refuses everything until the operation is rolled back.
  */
 #include <config.h>
+#include <string_view>
+#include <gnc-engine.h>
 #include <gnc-sql-backend.hpp>
 #include <gnc-sql-connection.hpp>
 #include <gnc-sql-result.hpp>
 #include <qofbook.h>
+#include <qofinstance-p.h>
+#include <qofobject.h>
 
 namespace
 {
@@ -190,5 +194,29 @@ bool gncweb_changed (QofBook* book)
 {
     auto conn = guard (sql_backend (book));
     return conn && conn->changed;
+}
+
+/* The type of some object still open for editing, or changed but not saved, or null. The
+ * engine marks accounts, currencies and the book as changed when only their contents or use
+ * did, so for those a mark means nothing. */
+const char* gncweb_unsaved (QofBook* book)
+{
+    struct Search { QofBook* book; const char* found; } search {book, nullptr};
+    qof_object_foreach_type ([] (QofObject* type, gpointer data)
+    {
+        auto search = static_cast<Search*> (data);
+        if (search->found) return;
+        qof_collection_foreach (qof_book_get_collection (search->book, type->e_type),
+                                [] (QofInstance* inst, gpointer data)
+        {
+            auto type = std::string_view {inst->e_type};
+            auto marks = type != GNC_ID_ACCOUNT && type != GNC_ID_COMMODITY
+                && type != GNC_ID_BOOK;
+            if ((marks && qof_instance_get_dirty_flag (inst))
+                || qof_instance_get_editlevel (inst) > 0)
+                static_cast<Search*> (data)->found = inst->e_type;
+        }, search);
+    }, &search);
+    return search.found;
 }
 }

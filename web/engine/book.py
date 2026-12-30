@@ -97,13 +97,29 @@ class _WriterGuard:
                 and self.previous["start"] != _process_start(pid))
 
 
+def _is_complete(connection):
+    """Are all the parts of a book there?
+
+    The engine opens a file that lacks some of its tables, or whose first save was cut short,
+    as if it were an empty book, and may then lose every change without a word.
+    """
+    tables = {name for name, in connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if not tables >= {"versions", "books", "commodities", "accounts", "transactions",
+                      "splits", "slots"}:
+        return False
+    named = {name for name, in connection.execute("SELECT table_name FROM versions")}
+    return named - {"Gnucash", "Gnucash-Resave"} <= tables and connection.execute(
+        "SELECT count(*), count(accounts.guid) FROM books LEFT JOIN accounts "
+        "ON accounts.guid = books.root_account_guid").fetchone() == (1, 1)
+
+
 def _lock_holders(path):
-    """Read the engine's lock table. Reading only: the engine does all the writing."""
+    """Check that the book is whole, and read the engine's lock table. This only reads: the
+    engine does all the writing."""
     connection = sqlite3.connect(f"{Path(path).as_uri()}?mode=ro", uri=True, timeout=10)
     try:
-        # The engine opens a file without its tables, then loses every change without a word.
-        if not connection.execute(
-                "SELECT 1 FROM sqlite_master WHERE name = 'books'").fetchone():
+        if not _is_complete(connection):
             raise ValueError("This file is not a complete GnuCash book.")
         if not connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE name = 'gnclock'").fetchone():
@@ -126,6 +142,21 @@ def _let_readers_in(path):
         connection.close()
 
 
+@contextlib.contextmanager
+def _build(path):
+    """Make a book out of the way, and put it in place only when it is whole."""
+    path = os.path.abspath(path)
+    if os.path.exists(path):
+        raise FileExistsError(path)
+    folder, name = os.path.split(path)
+    with tempfile.TemporaryDirectory(dir=folder, prefix=f".{name}-") as aside:
+        unfinished = os.path.join(aside, name)
+        yield unfinished
+        if is_sqlite(unfinished):
+            _lock_holders(unfinished)  # raises if anything is missing
+        os.link(unfinished, path)  # unlike a rename, never replaces a file made meanwhile
+
+
 class Book:
     """An open book. Use Book.open or Book.create, then close()."""
 
@@ -139,8 +170,8 @@ class Book:
             creating = mode == SessionOpenMode.SESSION_NEW_STORE
             self.sqlite = (not self.path.endswith(".xml") if creating
                            else is_sqlite(self.path))
+            holders = [] if creating or not self.sqlite else _lock_holders(self.path)
             if mode == SessionOpenMode.SESSION_NORMAL_OPEN and self.sqlite:
-                holders = _lock_holders(self.path)
                 if holders:
                     if not all(self._guard.is_dead(*holder) for holder in holders):
                         raise BookLocked("The book is open in another program.")
@@ -170,11 +201,10 @@ class Book:
     @classmethod
     def create(cls, path):
         """New empty book. SQLite unless the name ends in .xml. Never overwrites."""
-        if os.path.exists(path):
-            raise FileExistsError(path)
-        book = cls(path, SessionOpenMode.SESSION_NEW_STORE)
-        book._write_all()
-        book.close()
+        with _build(path) as unfinished:
+            book = cls(unfinished, SessionOpenMode.SESSION_NEW_STORE)
+            book._write_all()
+            book.close()
         return cls.open(path)
 
     @property
@@ -227,6 +257,8 @@ class Book:
         try:
             yield
             self.check()
+            if left := native.unsaved(self.qof):
+                raise EngineFault(f"The operation did not save a changed object: {left}")
         except BaseException as error:
             changed = native.changed(self.qof)
             undone = native.rollback(self.qof)
@@ -350,14 +382,17 @@ def commodity_name(commodity):
             else commodity.get_unique_name())
 
 
-def convert_to_sqlite(source, target):
-    """Copy any book the engine can read into a new SQLite book. The source is untouched."""
-    if os.path.exists(target):
-        raise FileExistsError(target)
-    with tempfile.TemporaryDirectory() as folder:
+def convert_to_sqlite(source, target, snapshot=False):
+    """Copy any book the engine can read into a new SQLite book. The source is untouched.
+
+    A target ending in .xml is written as XML. `snapshot` says the source is a private copy
+    of a book in use, so the lock copied along with it means nothing.
+    """
+    with _build(target) as unfinished, tempfile.TemporaryDirectory() as folder:
         copy = shutil.copy(source, os.path.join(folder, "book"))
-        old = Book(copy, SessionOpenMode.SESSION_NORMAL_OPEN)
-        new = Book(target, SessionOpenMode.SESSION_NEW_STORE)
+        old = Book(copy, SessionOpenMode.SESSION_BREAK_LOCK if snapshot
+                   else SessionOpenMode.SESSION_NORMAL_OPEN)
+        new = Book(unfinished, SessionOpenMode.SESSION_NEW_STORE)
         old.session.swap_data(new.session)
         new._write_all()
         new.close()

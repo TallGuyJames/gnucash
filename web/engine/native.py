@@ -27,6 +27,7 @@ _set_text = _declare("qof_book_set_string_option", None, _ptr, ctypes.c_char_p, 
 _begin, _commit, _rollback, _changed = (
     _declare(name, ctypes.c_bool, _ptr, library=_extra)
     for name in ("gncweb_begin", "gncweb_commit", "gncweb_rollback", "gncweb_changed"))
+_unsaved = _declare("gncweb_unsaved", ctypes.c_char_p, _ptr, library=_extra)
 
 # The engine rolls back an object it could not save, and says so only through this callback.
 _failures = []
@@ -57,6 +58,12 @@ def rollback(qof_book):
 def changed(qof_book):
     """Has the open operation written anything to the database?"""
     return _changed(pointer(qof_book))
+
+
+def unsaved(qof_book):
+    """Type of an object changed in memory but not saved, or None."""
+    found = _unsaved(pointer(qof_book))
+    return found and found.decode()
 
 
 def pointer(obj):
