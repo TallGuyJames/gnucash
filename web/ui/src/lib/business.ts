@@ -48,6 +48,8 @@ export const sideOf = (kind: 'invoice' | 'bill'): Side => (kind === 'invoice' ? 
 export const documentTitle = (d: Pick<DocumentSummary, 'kind' | 'credit_note'>): string =>
   d.credit_note ? 'Credit note' : sideOf(d.kind).documentTitle
 
+export const printedLabel = (d: Pick<DocumentSummary, 'kind' | 'credit_note'>): string => `Printed on the ${documentTitle(d).toLowerCase()}`
+
 export const STATUS: Record<DocumentStatus, string> = {
   draft: 'Draft', open: 'Open', partly_paid: 'Partly paid', overdue: 'Overdue', paid: 'Paid', credit: 'Unused credit',
 }

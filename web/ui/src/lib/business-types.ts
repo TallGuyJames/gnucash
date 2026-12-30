@@ -84,7 +84,10 @@ export type Applied = {
 export type BusinessDocument = DocumentSummary & {
   terms_id: string | null
   terms_name: string
+  /** Ours alone. */
   notes: string
+  /** The other side reads this on the PDF. */
+  printed_note: string
   lines: DocumentLine[]
   subtotal: Decimal
   tax: Decimal

@@ -21,7 +21,7 @@ const FIELDS: { key: keyof Company; label: string; type?: string; hint?: string 
   { key: 'tax_id', label: 'Tax ID' },
 ]
 
-const monthName = new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: 'UTC' })
+const monthName = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' })
 const MONTHS = Array.from({ length: 12 }, (_, i) => ({
   value: `${i + 1}`.padStart(2, '0'),
   label: monthName.format(new Date(Date.UTC(2026, i, 1))),

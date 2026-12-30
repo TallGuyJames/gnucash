@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { canPost } from '@/lib/accounts'
 import { api, ApiError, isStale, messageOf, useRequestId } from '@/lib/api'
 import {
-  fetchDocument, gross, isBlankLine, lineFrom, newLine, readLines, short, useOwnerChoices, useTaxTables, useTerms,
+  fetchDocument, gross, isBlankLine, lineFrom, newLine, printedLabel, readLines, short, useOwnerChoices, useTaxTables, useTerms,
   type LineDraft, type LineProblems, type Side,
 } from '@/lib/business'
 import type { BusinessDocument, Owner } from '@/lib/business-types'
@@ -33,6 +33,7 @@ type Draft = {
   terms: string
   reference: string
   notes: string
+  printed_note: string
   /** Undefined keeps what each line says. */
   tax_included: boolean | undefined
   lines: LineDraft[]
@@ -65,6 +66,7 @@ const draftFrom = (d: BusinessDocument, owner?: Owner): Draft => ({
   terms: d.terms_id ?? '',
   reference: d.reference,
   notes: d.notes,
+  printed_note: d.printed_note,
   tax_included: undefined,
   lines: withSpare(d.lines.map(lineFrom), owner),
 })
@@ -83,7 +85,7 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
   const [draft, setDraft] = useState<Draft>(() =>
     document
       ? draftFrom(document, given)
-      : { owner_id: given?.id ?? '', date: today(), number: '', terms: 'usual', reference: '', notes: '', tax_included: undefined, lines: withSpare([], given) },
+      : { owner_id: given?.id ?? '', date: today(), number: '', terms: 'usual', reference: '', notes: '', printed_note: '', tax_included: undefined, lines: withSpare([], given) },
   )
   const [original, setOriginal] = useState(() => comparable(draft))
   const [problems, setProblems] = useState<{ fields: Record<string, string>; lines: Record<string, LineProblems> }>({ fields: {}, lines: {} })
@@ -171,6 +173,7 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
       date_opened: draft.date,
       reference: draft.reference.trim(),
       notes: draft.notes,
+      printed_note: draft.printed_note,
       lines: read.sent.map((l) => l.body),
       ...(draft.number.trim() ? { number: draft.number.trim() } : {}),
       ...(draft.terms === 'usual' ? {} : { terms_id: draft.terms || null }),
@@ -183,7 +186,7 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
   const usualTax = taxes.find((t) => t.id === owner?.tax_table_id)?.name
   const anyTax = taxes.length > 0 || draft.lines.some((l) => l.saved?.taxable)
   const taxIncluded = draft.tax_included ?? (base?.lines.length ? base.lines.every((l) => l.tax_included) : (owner?.tax_included ?? false))
-  const known = new Set(['owner_id', 'date_opened', 'number', 'terms_id', 'reference', 'notes'])
+  const known = new Set(['owner_id', 'date_opened', 'number', 'terms_id', 'reference', 'notes', 'printed_note'])
   const error = save.error && !isStale(save.error) && !(save.error instanceof ApiError && save.error.field && (known.has(save.error.field) || /^lines\.\d/.test(save.error.field))) ? save.error : null
   const cols = cn(
     customer && anyTax && 'md:grid-cols-[minmax(8rem,3fr)_minmax(9rem,2.4fr)_4.25rem_6.5rem_5rem_9rem_6.5rem_2rem]',
@@ -338,6 +341,9 @@ export function DocumentEditor({ side, document, creditNote, owner: given, onSav
           {anyTax && (
             <Checkbox label="Prices include tax" checked={taxIncluded} onChange={(e) => set({ tax_included: e.target.checked })} />
           )}
+          <Field label={printedLabel({ kind: side.document, credit_note: Boolean(base ? base.credit_note : creditNote) })} hint={side.name === 'customer' && !(base ? base.credit_note : creditNote) ? 'For example, how to pay.' : undefined}>
+            <Textarea value={draft.printed_note} onChange={(e) => set({ printed_note: e.target.value })} />
+          </Field>
           <Field label="Internal, never printed">
             <Textarea value={draft.notes} onChange={(e) => set({ notes: e.target.value })} />
           </Field>

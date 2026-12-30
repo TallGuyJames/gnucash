@@ -3,6 +3,7 @@ import { createRoute, Link } from '@tanstack/react-router'
 import { rootRoute } from '@/app/root'
 import { ClosedThrough } from '@/components/closed-through'
 import { CompanyForm } from '@/components/company-form'
+import { Logo } from '@/components/logo'
 import { Page, Sheet } from '@/components/page'
 import { QueryState } from '@/components/states'
 import { TermsAndTaxes } from '@/components/terms-tax'
@@ -36,6 +37,12 @@ function Settings() {
           <p className="px-4 pt-2 text-ink-soft md:px-0">
             The name and colour in the menu ({me?.instance_name}) are set on the server, not here. The main currency is {me?.currency ?? 'not known yet'}.
           </p>
+        </section>
+        <section>
+          <h2 className="px-4 pb-2 font-semibold md:px-0">Logo</h2>
+          <Sheet>
+            <Logo />
+          </Sheet>
         </section>
         {settings.data?.closed_through !== undefined && (
           <section>

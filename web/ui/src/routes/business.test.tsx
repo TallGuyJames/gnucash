@@ -22,7 +22,7 @@ const SUMMARY: DocumentSummary = {
   date_posted: null, due_date: null, currency: 'USD', total: '121.78', balance: '121.78', status: 'draft',
 }
 const DRAFT: BusinessDocument = {
-  ...SUMMARY, terms_id: 't1', terms_name: 'Net 30', notes: '', lines: [LINE], subtotal: '112.50', tax: '9.28',
+  ...SUMMARY, terms_id: 't1', terms_name: 'Net 30', notes: '', printed_note: '', lines: [LINE], subtotal: '112.50', tax: '9.28',
   taxes: [{ account_id: 'a', account_name: 'Liabilities:Sales tax', amount: '9.28' }], applied: [], posted_account_id: null, transaction_id: null, version: 'd1',
 }
 const POSTED: BusinessDocument = { ...DRAFT, status: 'open', date_posted: '2026-03-02', due_date: '2026-04-01', posted_account_id: 'ar', transaction_id: 'tx', version: 'd2' }
@@ -321,4 +321,12 @@ it('does not turn a payment into credit unseen when somebody else paid the invoi
   // Still possible, now that it has been seen.
   await user.click(screen.getByRole('button', { name: 'Save payment' }))
   await waitFor(() => expect(writes()[0]?.body).toMatchObject({ amount: '100.00', documents: [] }))
+})
+
+it('keeps what the customer reads apart from what is only for us', async () => {
+  const { user, writes } = editor('/invoices/i1', { 'PATCH /invoices/i1': { ...DRAFT, printed_note: 'Pay within 30 days', notes: 'Slow payer' } })
+  await user.type(await screen.findByLabelText('Printed on the invoice'), 'Pay within 30 days')
+  await user.type(screen.getByLabelText('Internal, never printed'), 'Slow payer')
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  await waitFor(() => expect(writes()[0]?.body).toMatchObject({ printed_note: 'Pay within 30 days', notes: 'Slow payer' }))
 })
