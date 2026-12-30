@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 
 import { account, CHECKING, LOST, OWED, Refuse, renderApp } from '@/test/app'
@@ -139,4 +139,20 @@ it('leads an admin back to a setup that was left halfway', async () => {
   unmount()
   renderApp('/settings', { role: 'admin', replies: started })
   expect(await screen.findByRole('link', { name: 'Open setup' })).toHaveAttribute('href', '/setup')
+})
+
+it('sends one change when the button is pressed twice in the same moment', async () => {
+  const { user, writes } = renderApp('/settings', { role: 'admin', replies: { ...base, 'PATCH /settings': { ...SETTINGS, version: 's2' } } })
+  await user.type(await screen.findByLabelText('Phone'), '5')
+  const form = screen.getByRole('form', { name: 'Company details' })
+  act(() => {
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+  })
+  expect(await screen.findByText('Company details saved')).toBeVisible()
+  expect(writes()).toHaveLength(1)
+  // The same thing again later is a new change.
+  await user.type(screen.getByLabelText('Phone'), '5')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(writes()).toHaveLength(2))
 })
