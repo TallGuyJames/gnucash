@@ -169,7 +169,7 @@ file=$(curl -sSf -H "Origin: $url" -H 'Content-Type: application/octet-stream' -
 is "an attached file" "$(ask "attachments/$file/file")" "$(<"$work/receipt")"
 food=$(ask accounts -d '{"name": "Food", "type": "EXPENSE"}' | made)
 bank=$(ask accounts | python3 -c 'import json, sys; print(next(a["id"] for a in json.load(sys.stdin)["items"] if a["name"] == "Checking"))')
-ask scheduled -d "{\"name\": \"Lunch\", \"frequency\": \"monthly\", \"start_date\": \"$(date +%F)\", \"auto_create\": true,
+ask scheduled -d "{\"name\": \"Lunch\", \"frequency\": \"monthly\", \"start_date\": \"$(TZ=America/Chicago date +%F)\", \"auto_create\": true,
     \"splits\": [{\"account_id\": \"$food\", \"value\": \"12.50\"}, {\"account_id\": \"$bank\", \"value\": \"-12.50\"}]}" >/dev/null
 systemctl start $name-backup.service $name-maintenance.service
 is "daily job" "$(ask 'audit?email=maintenance' | grep -c scheduled.run_automatic)" 1
