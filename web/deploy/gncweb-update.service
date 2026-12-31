@@ -2,6 +2,8 @@
 Description=Install the newest signed release of GnuCash web
 Wants=network-online.target
 After=network-online.target
+# These units stay behind when an older release without the updater comes back.
+ConditionPathExists=/opt/gncweb/current/web/deploy/update.py
 OnFailure=gncweb-failed@%p.service
 
 [Service]

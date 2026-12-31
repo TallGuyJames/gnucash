@@ -1,9 +1,12 @@
 """Quotes against the real engine: never in the accounts, never among the invoices."""
+import asyncio
 import datetime
 
 import pytest
 
+from web.engine.book import Book
 from web.engine.errors import OpError
+from web.reports import ReportError, run_report
 
 from .test_business import FUTURE, Shop, shop  # noqa: F401
 
@@ -101,3 +104,31 @@ def test_numbers_and_text_limits(shop):  # noqa: F811
         shop("quotes.create", owner_id=made["owner_id"], valid_until="soon")
     shop.reopen()
     assert shop("quotes.get", id=made["id"])["intro"] == "x" * 10000
+
+
+def test_two_people_cannot_both_invoice_an_accepted_quote(shop):  # noqa: F811
+    made = quote(shop)
+    seen = shop("quotes.answer", id=made["id"], version=made["version"], answer="accepted")
+    first = shop("quotes.invoice", id=made["id"], version=seen["version"], request_id="r-person-1")
+    with pytest.raises(OpError) as refused:
+        shop("quotes.invoice", id=made["id"], version=seen["version"], request_id="r-person-2")
+    assert refused.value.code == "stale"
+    assert [i["id"] for i in shop("invoices.list")["items"]] == [first["id"]]
+    # Asking again after looking makes a second one, as the page says.
+    now = shop("quotes.get", id=made["id"])
+    shop("quotes.invoice", id=made["id"], version=now["version"], request_id="r-person-3")
+    assert len(shop("quotes.get", id=made["id"])["invoices"]) == 2
+
+
+def test_no_report_shows_a_quote_as_an_invoice(shop):  # noqa: F811
+    made = quote(shop)
+    invoice = shop("quotes.invoice", id=made["id"], version=made["version"])
+    path = shop.book.path
+    shop.book.close()
+    try:
+        assert "Hosting" in asyncio.run(run_report(path, "invoice", {"invoice": invoice["id"]}))
+        with pytest.raises(ReportError) as refused:
+            asyncio.run(run_report(path, "invoice", {"invoice": made["id"]}))
+        assert refused.value.code == "not_found"
+    finally:
+        shop.book = Book.open(path)

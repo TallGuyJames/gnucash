@@ -13,10 +13,12 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from pathlib import Path
 
 import httpx
@@ -25,6 +27,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 VERSION = re.compile(r"([0-9]+(?:\.[0-9]+)*)-([0-9]{14})-[0-9a-f]{10}")
 LARGEST = 1 << 30
+WENT_BACK = 3  # the installer's exit code for a release that was started and did not work
 
 
 class Refused(Exception):
@@ -87,11 +90,20 @@ def in_use(name: str) -> bool:
 
 def update(base: Path, url: str, key: str, now: bool = False, busy=in_use) -> str:
     name, tried = base.name, base / "update-refused"
-    unfinished = (base / "upgrade-in-progress").exists()  # after a power cut: carry on at once
+    pending = base / "upgrade-in-progress"
+    unfinished = pending.exists()  # after a power cut: carry on at once
+    for left in base.glob("update-*"):  # by a power cut. No run takes this long.
+        if left.is_dir() and time.time() - left.stat().st_mtime > 2 * 3600:
+            shutil.rmtree(left)
     with httpx.Client(follow_redirects=True, timeout=60) as client:
         release = newest(client, url, key)
         version, running = release["version"], os.path.basename(os.readlink(base / "current"))
-        if not unfinished:
+        if unfinished:
+            # "current" may be the release that was being tried. The one before it still counts.
+            running = os.path.basename(pending.read_text().split("\n")[0])
+            if order(version) <= order(running):
+                raise Refused(f"An upgrade from {running} was cut off, and GitHub has nothing newer. Run the installer again.")
+        else:
             if order(version) <= order(running):
                 return f"{running} is the newest."
             if not now and tried.exists() and tried.read_text().strip() == version:
@@ -108,7 +120,8 @@ def update(base: Path, url: str, key: str, now: bool = False, busy=in_use) -> st
                 return f"{version} is waiting: somebody is working."
             done = subprocess.run(["bash", installer, "--name", name, archive], stdin=subprocess.DEVNULL)
     if done.returncode:
-        tried.write_text(version)
+        if done.returncode == WENT_BACK:  # Anything else, such as a full disk, may be over tomorrow.
+            tried.write_text(version)
         raise Refused(f"{version} was not installed.")
     tried.unlink(missing_ok=True)
     return f"Updated to {version}."

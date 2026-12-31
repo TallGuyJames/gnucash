@@ -144,6 +144,8 @@ def serialize(book, document, side):
         content["invoices"] = [
             {"id": nb.guid(d), "number": c.gncInvoiceGetID(d) or ""}
             for d in find_all(book, "gncInvoice") if nb.get_slot(d, FROM_QUOTE) == content["id"]]
+        # Two people who both see an accepted quote without an invoice must not both make one.
+        own["invoices"] = sorted(i["id"] for i in content["invoices"])
     own["lines"] = [{k: v for k, v in line.items()
                      if k not in ("account_name", "tax_table_name")} for line in own["lines"]]
     taxes = []

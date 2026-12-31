@@ -89,6 +89,10 @@ def _prepare(book_path, folder, request):
             db.create_function("one_name", 1, encode_name, deterministic=True)
             # Losing this copy costs nothing, so skip the disk syncs.
             db.execute("PRAGMA synchronous = OFF")
+            # Quotes are kept as invoices that are never posted. No report may show one as an invoice.
+            quotes = "(SELECT obj_guid FROM slots WHERE name = 'gncweb-quote')"
+            db.execute(f"DELETE FROM entries WHERE invoice IN {quotes}")
+            db.execute(f"DELETE FROM invoices WHERE guid IN {quotes}")
             # An account "A:B" and an account B inside A have the same full name, and lists
             # grouped by that name would add them together. `clean` turns this back into ":".
             db.execute("UPDATE accounts SET name = one_name(name) WHERE name IS NOT NULL")

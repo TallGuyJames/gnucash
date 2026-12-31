@@ -4,8 +4,10 @@ import base64
 import hashlib
 import io
 import json
+import os
 import tarfile
 import threading
+import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -95,17 +97,55 @@ def test_refuses_what_we_did_not_sign(site):
 def test_waits_while_somebody_is_working(site):
     publish(site[0] / "github")
     assert "waiting" in run(site, busy=True) and installed(site) == []
-    (site[0] / "opt" / "upgrade-in-progress").touch()
+    cut_off(site, NEW)
     assert "Updated" in run(site, busy=True)
 
 
+def cut_off(site, trying):
+    """As the installer leaves it when the power fails while it tries a release."""
+    base = site[0] / "opt"
+    (base / "upgrade-in-progress").write_text(f"{base}/releases/{OLD}\n/var/backups/opt/20260101-000000\n")
+    (base / "current").unlink()
+    (base / "current").symlink_to(base / "releases" / trying)
+
+
+@pytest.mark.parametrize("version", [OLD, "5.18-20251231000000-cccccccccc"])
+def test_a_power_cut_does_not_open_the_way_back(site, version):
+    publish(site[0] / "github", version)
+    cut_off(site, NEW)
+    with pytest.raises(update.Refused, match="cut off"):
+        run(site, now=True)
+    assert installed(site) == []
+
+
+def test_removes_what_a_power_cut_left(site):
+    base = site[0] / "opt"
+    for name, hours in (("update-old", 3), ("update-now", 0)):
+        (base / name).mkdir()
+        (base / name / "half").write_text("x")
+        os.utime(base / name, (time.time() - hours * 3600,) * 2)
+    (base / "update-refused").write_text(NEW)
+    os.utime(base / "update-refused", (0, 0))
+    publish(site[0] / "github")
+    assert "did not work" in run(site)
+    assert sorted(p.name for p in base.glob("update-*")) == ["update-now", "update-refused"]
+
+
 def test_a_failed_release_is_not_tried_every_night(site):
-    publish(site[0] / "github", script="exit 1")
+    publish(site[0] / "github", script="exit 3")
     with pytest.raises(update.Refused, match="was not installed"):
         run(site)
     publish(site[0] / "github")
     assert "did not work" in run(site) and installed(site) == []
     assert "Updated" in run(site, now=True)
+    publish(site[0] / "github")
+    assert "Updated" in run(site)
+
+
+def test_a_passing_problem_is_tried_again(site):
+    publish(site[0] / "github", script="exit 1")  # A full disk, no network for packages, another installation.
+    with pytest.raises(update.Refused, match="was not installed"):
+        run(site)
     publish(site[0] / "github")
     assert "Updated" in run(site)
 

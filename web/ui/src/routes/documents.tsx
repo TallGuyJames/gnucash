@@ -22,7 +22,7 @@ import { api, ApiError, downloadUrl, messageOf, useRequestId } from '@/lib/api'
 import { documentTitle, QUOTES, SIDES, STATUS, statusesOf, useDocument, useDocuments, useOpenItems, useOwner, type Side } from '@/lib/business'
 import type { BusinessDocument, DocumentStatus, Owner, QuoteAnswer } from '@/lib/business-types'
 import { isIsoDate } from '@/lib/dates'
-import { useDebounced } from '@/lib/hooks'
+import { mayCloseEditor, useDebounced } from '@/lib/hooks'
 import { sign } from '@/lib/money'
 import { useSettings, useWrite } from '@/lib/queries'
 import { useCan } from '@/lib/roles'
@@ -298,6 +298,12 @@ function QuotePage({ document: d }: { document: BusinessDocument }) {
     onError: refresh,
   })
   if (deleted) return null
+  // All of these use the quote as it was saved, so typing that was not saved would be left out or lost.
+  const withoutTyping = (go: () => void) => () => {
+    if (!mayCloseEditor()) return
+    setTyped((n) => n + 1)
+    go()
+  }
   const failed = answer.error ?? (asking === 'invoice' ? null : copy.error)
   const made = d.invoices ?? []
 
@@ -318,16 +324,16 @@ function QuotePage({ document: d }: { document: BusinessDocument }) {
           </DownloadButton>
           {canEdit && (
             <>
-              <Button variant="primary" onClick={() => (copy.reset(), setAsking('invoice'))}>
+              <Button variant="primary" onClick={withoutTyping(() => (copy.reset(), setAsking('invoice')))}>
                 Turn into invoice
               </Button>
               <RowMenu
                 label={`Actions for ${documentName(d)}`}
                 actions={[
-                  editable ? { label: 'Mark as accepted', run: () => answer.mutate('accepted') } : null,
-                  editable ? { label: 'Mark as declined', run: () => answer.mutate('declined') } : null,
+                  editable ? { label: 'Mark as accepted', run: withoutTyping(() => answer.mutate('accepted')) } : null,
+                  editable ? { label: 'Mark as declined', run: withoutTyping(() => answer.mutate('declined')) } : null,
                   editable ? null : { label: 'Open again', run: () => answer.mutate('open') },
-                  { label: 'Duplicate', run: () => copy.mutate('duplicate') },
+                  { label: 'Duplicate', run: withoutTyping(() => copy.mutate('duplicate')) },
                   { label: 'Delete', danger: true, run: () => (remove.reset(), setAsking('delete')) },
                 ]}
               />

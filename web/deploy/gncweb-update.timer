@@ -5,6 +5,8 @@ Description=Look for a new release of GnuCash web every night, after the backup 
 OnCalendar=*-*-* 05:15
 RandomizedDelaySec=15min
 Persistent=yes
+# After a power cut in the middle of an upgrade the app is read-only until this has run.
+OnBootSec=2min
 
 [Install]
 WantedBy=timers.target

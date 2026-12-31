@@ -60,7 +60,8 @@ Your settings, books, backups and any `systemctl edit` changes are never replace
 
 With `GNCWEB_UPDATE_REPO` and `GNCWEB_UPDATE_KEY` in the settings, `gncweb-update.timer` looks for a
 newer release every night and installs it as above. The book and the files stay on the machine:
-nothing is sent to GitHub. It waits for another night if somebody used the app in the last five
+nothing is sent to GitHub. It also looks two minutes after a start, to finish an upgrade that a power
+cut broke off. It waits for another night if somebody used the app in the last five
 minutes, and does not try a release again that was rolled back. To update at once, run
 `systemctl start gncweb-update`, or `update.py --now` to ignore both.
 

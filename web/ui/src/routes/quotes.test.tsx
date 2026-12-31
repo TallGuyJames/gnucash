@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 
 import type { BusinessDocument, Owner } from '@/lib/business-types'
 import { ACCOUNTS, Refuse, renderApp, SALES } from '@/test/app'
@@ -83,4 +83,26 @@ it('lets a viewer look but not change', async () => {
   expect(await screen.findByText('Out of scope: photos')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Turn into invoice' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Save quote' })).toBeNull()
+})
+
+it('asks before an answer or an invoice leaves out what was typed', async () => {
+  const { user, writes } = open('/quotes/q1', { 'POST /quotes/q1/answer': ACCEPTED, 'POST /quotes/q1/invoice': INVOICE })
+  const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const intro = await screen.findByLabelText('Printed above the prices')
+  await user.type(intro, ' and hosting')
+  const mark = async () => {
+    await user.click(screen.getByRole('button', { name: 'Actions for Quote Q-0001' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Mark as accepted' }))
+  }
+  await mark()
+  await user.click(screen.getByRole('button', { name: 'Turn into invoice' }))
+  expect(ask).toHaveBeenCalledTimes(2)
+  expect(screen.queryByRole('button', { name: 'Make draft invoice' })).toBeNull()
+  expect(writes()).toHaveLength(0)
+  expect(intro).toHaveValue('Out of scope: photos and hosting')
+  ask.mockReturnValue(true)
+  await mark()
+  await waitFor(() => expect(writes()).toHaveLength(1))
+  expect(ask).toHaveBeenCalledTimes(3)
+  ask.mockRestore()
 })

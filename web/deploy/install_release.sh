@@ -9,7 +9,8 @@
 #
 # Never changed: an existing /etc/NAME/gncweb.env and unit drop-ins. An upgrade stops the
 # server, backs up, switches, and checks. If the check fails, the old release comes back with
-# the book and app.db from that backup, and the newer files are set aside, not deleted.
+# the book and app.db from that backup, and the newer files are set aside, not deleted. The exit
+# code is then 3. It is 1 if the new release was never tried.
 set -euo pipefail
 umask 022
 
@@ -18,7 +19,7 @@ while [[ $# -gt 0 ]]; do
     case $1 in
         --name) name=${2:?--name needs a value}; shift ;;
         --no-start) start=0 ;;
-        -*) sed -n '2,14s/^# \?//p' "$0"; exit 2 ;;
+        -*) sed -n '2,15s/^# \?//p' "$0"; exit 2 ;;
         *) archive=$1 ;;
     esac
     shift
@@ -215,7 +216,7 @@ roll_back() {
     else
         echo "Error: $version was not installed, and the old release does not start either." >&2
     fi
-    exit 1
+    exit $((switched ? 3 : 1))
 }
 trap roll_back EXIT
 
