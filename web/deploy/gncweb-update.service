@@ -13,4 +13,6 @@ EnvironmentFile=/etc/gncweb/gncweb.env
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/usr/bin/python3 /opt/gncweb/current/web/deploy/update.py
 TimeoutStartSec=1h
+# Stopping this lets an installation that has begun finish. Half of one would leave the server stopped.
+KillMode=process
 UMask=0022
