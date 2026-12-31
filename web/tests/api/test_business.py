@@ -264,6 +264,7 @@ def test_private_notes_are_never_printed(shop, tmp_path):
 
 
 def test_quotes(shop, tmp_path):
+    set_company(shop)
     body = draft(shop, number="1001", intro="Dear <b>Pat</b>\n\nOut of scope: photos", printed_note="Net 15", notes="PRIVATE REMARK",
                  valid_until="2099-01-31", request_id="quote-00001")  # fmt: skip
     made = shop("POST", "/quotes", body, expect=201)
@@ -276,6 +277,8 @@ def test_quotes(shop, tmp_path):
     shop("GET", "/quotes?status=paid", expect=422)
     pdf = shop.client.get(f"{V1}{path}.pdf", headers=headers("viewer"))
     assert pdf.headers["content-disposition"] == 'inline; filename="quote-1001.pdf"'
+    text = pdf_text(pdf.content, tmp_path)
+    assert "9 Sample Street" in text and "Tax ID" not in text and "00-0000000" not in text
     text = pdf_text(pdf.content, tmp_path)
     for word in ("Quote", "Prepared for", "Dear <b>Pat</b>", "Out of scope", "Net 15", "Valid until Jan 31, 2099", "signature"):
         assert word in text, word

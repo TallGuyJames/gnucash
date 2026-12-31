@@ -162,6 +162,8 @@ def page(data: dict, logo: bool = False) -> str:
     kind = "Credit note" if credit else document["kind"].capitalize()
     left = "Credit left" if credit else "Amount due"
     title = f"{kind} {document['number']}"
+    if quote:  # Only somebody who pays needs the tax ID.
+        company = company | {"tax_id": ""}
     them, us = _address(owner, owner["name"]), _company(company, logo)
     if bill:  # We received it, so the vendor is the sender.
         sender, receiver = them, _company(company, False)
