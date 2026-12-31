@@ -29,12 +29,14 @@ export type Owner = {
   version: string
 }
 
-export type DocumentStatus = 'draft' | 'open' | 'partly_paid' | 'paid' | 'overdue' | 'credit'
+export type DocumentStatus = 'draft' | 'open' | 'partly_paid' | 'paid' | 'overdue' | 'credit' | QuoteAnswer | 'expired'
+/** What a customer said to a quote. */
+export type QuoteAnswer = 'open' | 'accepted' | 'declined'
 
 /** One row of a list. Amounts are positive, also for a credit note. */
 export type DocumentSummary = {
   id: string
-  kind: 'invoice' | 'bill'
+  kind: 'invoice' | 'bill' | 'quote'
   credit_note: boolean
   number: string
   owner_id: string
@@ -48,6 +50,8 @@ export type DocumentSummary = {
   /** Left to pay, or left to use of a credit note. */
   balance: Decimal
   status: DocumentStatus
+  // Quotes only.
+  valid_until?: string | null
 }
 
 export type DocumentLine = {
@@ -95,6 +99,11 @@ export type BusinessDocument = DocumentSummary & {
   applied: Applied[]
   posted_account_id: string | null
   transaction_id: string | null
+  // Quotes only.
+  /** Printed above the prices. */
+  intro?: string
+  /** Made from this quote. */
+  invoices?: { id: string; number: string }[]
   version: string
 }
 

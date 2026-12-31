@@ -16,7 +16,7 @@ router = APIRouter(prefix="/attachments")
 
 MOST = 100  # files on one record
 CSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; object-src 'self'; frame-ancestors 'none'"
-Kind = Annotated[Literal["transaction", "customer", "vendor", "invoice", "bill"], Query()]
+Kind = Annotated[Literal["transaction", "customer", "vendor", "invoice", "bill", "quote"], Query()]
 Id = Annotated[int, Path(ge=1, le=2**53)]
 
 

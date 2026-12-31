@@ -59,9 +59,16 @@ export function DocumentView({ document: d }: { document: BusinessDocument }) {
             <DateText date={d.due_date} />
           </Fact>
         )}
+        {d.valid_until && (
+          <Fact label="Valid until">
+            <DateText date={d.valid_until} />
+          </Fact>
+        )}
         {d.terms_name && <Fact label="Terms">{d.terms_name}</Fact>}
         {d.reference && <Fact label="Reference">{d.reference}</Fact>}
       </dl>
+
+      {d.intro && <p className="max-w-prose whitespace-pre-wrap">{d.intro}</p>}
 
       <table className="ledger w-full">
         <caption className="sr-only">Lines</caption>

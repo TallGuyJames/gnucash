@@ -20,6 +20,7 @@ const WHOLE: Record<string, string> = {
   'budgets.set_amounts': 'Changed budget amounts', 'budgets.fill': 'Filled budget from past figures',
   'investments.buy': 'Bought shares', 'investments.sell': 'Sold shares', 'investments.dividend': 'Recorded dividend',
   'investments.split': 'Recorded stock split', 'investments.work_out_gains': 'Worked out gains', 'payments.unapply': 'Took payment off',
+  'quotes.answer': 'Marked quote', 'quotes.invoice': 'Made invoice from quote',
 }
 
 /** "transactions.create" becomes "Added transaction". New kinds of record read well without a change here. */
@@ -32,7 +33,7 @@ export function whatHappened(op: string): string {
 
 const capital = (text: string) => `${text[0]?.toUpperCase() ?? ''}${text.slice(1)}`
 
-const LABELS: Record<string, string> = { splits: 'Lines', num: 'Number', at: 'Time', op: 'Action', full_name: 'Full name', printed_note: 'Printed note', notes: 'Internal notes' }
+const LABELS: Record<string, string> = { splits: 'Lines', num: 'Number', at: 'Time', op: 'Action', full_name: 'Full name', printed_note: 'Printed note', intro: 'Text above the prices', notes: 'Internal notes' }
 
 type Fields = Record<string, unknown>
 const fieldsOf = (value: unknown): Fields => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Fields) : {})

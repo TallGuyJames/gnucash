@@ -17,9 +17,9 @@ export function OwnerLink({ side, id, children }: { side: Side; id: string; chil
   )
 }
 
-export function DocumentLink({ kind, id, children }: { kind: 'invoice' | 'bill'; id: string; children: ReactNode }) {
+export function DocumentLink({ kind, id, children }: { kind: DocumentSummary['kind']; id: string; children: ReactNode }) {
   return (
-    <Link to={kind === 'invoice' ? '/invoices/$documentId' : '/bills/$documentId'} params={{ documentId: id }} className={LINK}>
+    <Link to={kind === 'quote' ? '/quotes/$documentId' : kind === 'invoice' ? '/invoices/$documentId' : '/bills/$documentId'} params={{ documentId: id }} className={LINK}>
       {children}
     </Link>
   )

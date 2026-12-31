@@ -1,5 +1,5 @@
 import { accountsRoute } from '@/routes/accounts'
-import { billRoute, billsRoute, invoiceRoute, invoicesRoute, newBillRoute, newInvoiceRoute } from '@/routes/documents'
+import { billRoute, billsRoute, invoiceRoute, invoicesRoute, newBillRoute, newInvoiceRoute, newQuoteRoute, quoteRoute, quotesRoute } from '@/routes/documents'
 import { budgetRoute, budgetsRoute } from '@/routes/budgets'
 import { historyRoute } from '@/routes/history'
 import { investmentsRoute } from '@/routes/investments'
@@ -46,6 +46,9 @@ export const routeTree = rootRoute.addChildren([
   customerRoute,
   vendorsRoute,
   vendorRoute,
+  quotesRoute,
+  newQuoteRoute,
+  quoteRoute,
   invoicesRoute,
   newInvoiceRoute,
   invoiceRoute,

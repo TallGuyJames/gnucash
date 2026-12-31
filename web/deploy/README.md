@@ -56,6 +56,18 @@ backup first.
 Your settings, books, backups and any `systemctl edit` changes are never replaced. Look in
 `web/deploy/gncweb.env.example` for new settings.
 
+### From GitHub
+
+With `GNCWEB_UPDATE_REPO` and `GNCWEB_UPDATE_KEY` in the settings, `gncweb-update.timer` looks for a
+newer release every night and installs it as above. The book and the files stay on the machine:
+nothing is sent to GitHub. It waits for another night if somebody used the app in the last five
+minutes, and does not try a release again that was rolled back. To update at once, run
+`systemctl start gncweb-update`, or `update.py --now` to ignore both.
+
+A release on GitHub needs three files: the packed release, `release.json` with its `version`,
+`file` and `sha256`, and `release.json.sig`, the base64 of the Ed25519 signature of
+`release.json`. Keep the private key off the machines that run the app.
+
 ## Every day
 
 - 03:30: `gncweb-backup.timer` makes a backup.

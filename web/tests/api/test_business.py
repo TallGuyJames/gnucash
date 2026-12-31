@@ -263,6 +263,34 @@ def test_private_notes_are_never_printed(shop, tmp_path):
                 shop("POST", f"/{group}/{made['id']}/post", {"version": made["version"], "date": "2026-01-06"})
 
 
+def test_quotes(shop, tmp_path):
+    body = draft(shop, number="1001", intro="Dear <b>Pat</b>\n\nOut of scope: photos", printed_note="Net 15", notes="PRIVATE REMARK",
+                 valid_until="2099-01-31", request_id="quote-00001")  # fmt: skip
+    made = shop("POST", "/quotes", body, expect=201)
+    assert shop("POST", "/quotes", body, expect=201) == made
+    shop("POST", "/quotes", body | {"credit_note": True, "request_id": "quote-00002"}, expect=422)
+    shop("POST", "/quotes", body, role="viewer", expect=403)
+    path = f"/quotes/{made['id']}"
+    shop("POST", f"{path}/post", {"version": made["version"], "date": "2026-01-06"}, expect=404)
+    shop("GET", f"/invoices/{made['id']}", expect=404)
+    shop("GET", "/quotes?status=paid", expect=422)
+    pdf = shop.client.get(f"{V1}{path}.pdf", headers=headers("viewer"))
+    assert pdf.headers["content-disposition"] == 'inline; filename="quote-1001.pdf"'
+    text = pdf_text(pdf.content, tmp_path)
+    for word in ("Quote", "Prepared for", "Dear <b>Pat</b>", "Out of scope", "Net 15", "Valid until Jan 31, 2099", "signature"):
+        assert word in text, word
+    for word in ("PRIVATE", "Amount due", "Draft", "Invoice", "Bill to"):
+        assert word not in text, word
+    changed = shop("PATCH", path, {"version": made["version"], "valid_until": None})
+    assert changed["valid_until"] is None and changed["intro"] == made["intro"]
+    yes = shop("POST", f"{path}/answer", {"version": changed["version"], "answer": "accepted"})
+    invoice = shop("POST", f"{path}/invoice", {"version": yes["version"], "request_id": "quote-00003"}, expect=201)
+    assert invoice["kind"] == "invoice" and shop("GET", path)["invoices"][0]["id"] == invoice["id"]
+    assert shop("GET", "/quotes?status=accepted")["items"][0]["id"] == made["id"]
+    ops = [row["op"] for row in shop("GET", "/audit?op=quotes", role="admin")["items"]]
+    assert ops == ["quotes.invoice", "quotes.answer", "quotes.update", "quotes.create"]
+
+
 def test_default_printed_note(shop):
     now = shop("GET", "/settings")
     change = {"version": now["version"], "default_printed_note": "Pay to Example Bank"}

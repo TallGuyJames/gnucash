@@ -5,7 +5,7 @@ Amounts in lots are signed as the account sees them; `Side.sign` turns them into
 owed", positive for an open invoice or bill.
 """
 import datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 import gnucash
@@ -43,6 +43,10 @@ CUSTOMER = Side("customer", "invoice", "gncCustomer", "Inv", c.GNC_OWNER_CUSTOME
 VENDOR = Side("vendor", "bill", "gncVendor", "Bill", c.GNC_OWNER_VENDOR,
               c.ACCT_TYPE_PAYABLE, -1)
 SIDES = (CUSTOMER, VENDOR)
+# A quote is an invoice that is never posted, marked by a slot that holds the customer's answer.
+# As a side of its own it is found by nothing that looks for invoices.
+QUOTE = replace(CUSTOMER, document="quote")
+QUOTE_ANSWER, QUOTE_UNTIL = "gncweb-quote", "gncweb-quote-until"
 
 
 def side_of(owner_type):
@@ -202,7 +206,8 @@ def split_day(split):
 def document_side(document):
     """Side of a document, or None for an employee's expenses."""
     owner = nb.invoice_owner(document)
-    return side_of(owner[0]) if owner else None
+    side = side_of(owner[0]) if owner else None
+    return QUOTE if side == CUSTOMER and nb.get_slot(document, QUOTE_ANSWER) else side
 
 
 def document_owner(document):
@@ -250,6 +255,10 @@ def due_day(document):
 
 
 def status_of(document, side):
+    if side == QUOTE:
+        answer, until = nb.get_slot(document, QUOTE_ANSWER), nb.get_slot(document, QUOTE_UNTIL)
+        late = answer == "open" and until and until < datetime.date.today().isoformat()
+        return "expired" if late else answer
     if not is_posted(document):
         return "draft"
     left = remaining(document, side)
@@ -264,7 +273,8 @@ def status_of(document, side):
 
 
 def document_label(document):
-    kind = c.gncInvoiceGetTypeString(document).capitalize()
+    kind = ("Quote" if document_side(document) == QUOTE
+            else c.gncInvoiceGetTypeString(document).capitalize())
     return f"{kind} {c.gncInvoiceGetID(document)}"
 
 
@@ -275,7 +285,8 @@ def summary(document, side):
     posted = is_posted(document)
     total = document_total(document)
     left = remaining(document, side) if posted else total
-    return {
+    quote = {"valid_until": nb.get_slot(document, QUOTE_UNTIL) or None} if side == QUOTE else {}
+    return quote | {
         "id": nb.guid(document),
         "kind": side.document,
         "credit_note": c.gncInvoiceGetIsCreditNote(document),

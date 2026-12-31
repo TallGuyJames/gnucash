@@ -28,6 +28,7 @@ const KINDS = [
   ['reconcile', 'Reconciliations'],
   ['import', 'Statement imports'],
   ['customers', 'Customers'],
+  ['quotes', 'Quotes'],
   ['invoices', 'Invoices'],
   ['payments', 'Payments'],
   ['vendors', 'Vendors'],

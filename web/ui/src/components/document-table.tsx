@@ -6,8 +6,9 @@ import { DateText } from './date-text'
 import { NamedMoney } from './money'
 import { Tag } from './ui'
 
-/** Invoices or bills. A credit note counts the other way, so it carries a minus sign. */
+/** Invoices, bills or quotes. A credit note counts the other way, so it carries a minus sign. */
 export function DocumentTable({ side, rows, label, showOwner = true }: { side: Side; rows: DocumentSummary[]; label: string; showOwner?: boolean }) {
+  const quotes = side.document === 'quote'
   const link = (d: DocumentSummary) => (
     <span className="whitespace-nowrap">
       <DocumentLink kind={d.kind} id={d.id}>
@@ -26,10 +27,12 @@ export function DocumentTable({ side, rows, label, showOwner = true }: { side: S
     { key: 'number', header: 'Number', cell: link, className: 'w-44' },
     ...(showOwner ? [{ key: 'owner', header: side.title, cell: (d: DocumentSummary) => <OwnerLink side={side} id={d.owner_id}>{d.owner_name}</OwnerLink> }] : []),
     { key: 'reference', header: 'Reference', cell: (d) => <span className="text-ink-soft">{d.reference}</span> },
-    { key: 'due', header: 'Due', cell: (d) => d.due_date && !d.credit_note && <DateText date={d.due_date} />, className: 'w-28' },
+    quotes
+      ? { key: 'until', header: 'Valid until', cell: (d) => d.valid_until && <DateText date={d.valid_until} />, className: 'w-28' }
+      : { key: 'due', header: 'Due', cell: (d) => d.due_date && !d.credit_note && <DateText date={d.due_date} />, className: 'w-28' },
     { key: 'status', header: 'Status', cell: (d) => <StatusTag document={d} />, className: 'w-32' },
     { key: 'total', header: 'Total', align: 'right', cell: (d) => amount(d, d.total), className: 'w-32' },
-    { key: 'balance', header: 'Left', align: 'right', cell: (d) => (d.status === 'draft' ? null : amount(d, d.balance)), className: 'w-32' },
+    ...(quotes ? [] : [{ key: 'balance', header: 'Left', align: 'right' as const, cell: (d: DocumentSummary) => (d.status === 'draft' ? null : amount(d, d.balance)), className: 'w-32' }]),
   ]
   return (
     <DataTable

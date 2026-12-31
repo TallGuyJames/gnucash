@@ -1,5 +1,5 @@
 import {
-  BookCopy, BookOpen, CalendarClock, ChartNoAxesColumn, CheckCheck, Coins, FileInput, FileText, HandCoins, History, Home, Receipt,
+  BookCopy, BookOpen, CalendarClock, ChartNoAxesColumn, CheckCheck, ClipboardList, Coins, FileInput, FileText, HandCoins, History, Home, Receipt,
   Search, Settings, Store, Target, TrendingUp, UserRound, Users, type LucideIcon,
 } from 'lucide-react'
 
@@ -25,6 +25,7 @@ export const NAV: NavItem[] = [
   { label: 'Import', to: '/import', icon: FileInput, group: 'Books', needs: 'editor', ready: true },
   { label: 'Reports', to: '/reports', icon: ChartNoAxesColumn, group: 'Books', ready: true },
   { label: 'Customers', to: '/customers', icon: UserRound, group: 'Sales', ready: true },
+  { label: 'Quotes', to: '/quotes', icon: ClipboardList, group: 'Sales', ready: true },
   { label: 'Invoices', to: '/invoices', icon: FileText, group: 'Sales', ready: true },
   { label: 'Payments', to: '/payments', icon: HandCoins, group: 'Sales', ready: true },
   { label: 'Vendors', to: '/vendors', icon: Store, group: 'Purchases', ready: true },

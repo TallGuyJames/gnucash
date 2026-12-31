@@ -44,9 +44,11 @@ export const SIDES = {
     accountType: 'PAYABLE',
   },
 } as const
-export type Side = (typeof SIDES)[SideName]
+/** Quotes work like invoices that are never posted. */
+export const QUOTES = { ...SIDES.customer, document: 'quote', documentTitle: 'Quote', documents: 'quotes', documentsTitle: 'Quotes' } as const
+export type Side = (typeof SIDES)[SideName] | typeof QUOTES
 
-export const sideOf = (kind: 'invoice' | 'bill'): Side => (kind === 'invoice' ? SIDES.customer : SIDES.vendor)
+export const sideOf = (kind: DocumentSummary['kind']): Side => (kind === 'quote' ? QUOTES : kind === 'invoice' ? SIDES.customer : SIDES.vendor)
 export const documentTitle = (d: Pick<DocumentSummary, 'kind' | 'credit_note'>): string =>
   d.credit_note ? 'Credit note' : sideOf(d.kind).documentTitle
 
@@ -54,7 +56,10 @@ export const printedLabel = (d: Pick<DocumentSummary, 'kind' | 'credit_note'>): 
 
 export const STATUS: Record<DocumentStatus, string> = {
   draft: 'Draft', open: 'Open', partly_paid: 'Partly paid', overdue: 'Overdue', paid: 'Paid', credit: 'Unused credit',
+  accepted: 'Accepted', declined: 'Declined', expired: 'Expired',
 }
+export const statusesOf = (side: Side): DocumentStatus[] =>
+  side.document === 'quote' ? ['open', 'accepted', 'declined', 'expired'] : ['draft', 'open', 'partly_paid', 'overdue', 'paid', 'credit']
 
 /** A credit note takes away, so in a list next to invoices it reads as a negative amount. */
 export const signed = (d: Pick<DocumentSummary, 'credit_note'>, amount: Decimal): Decimal => (d.credit_note ? negate(amount) : amount)

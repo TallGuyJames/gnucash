@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for a new release of GnuCash web every night, after the backup and the daily job
+
+[Timer]
+OnCalendar=*-*-* 05:15
+RandomizedDelaySec=15min
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

@@ -36,7 +36,7 @@ command -v systemctl >/dev/null || fail "This needs a machine with systemd."
 base=/opt/$name config=/etc/$name/gncweb.env state=/var/lib/$name
 current=$base/current
 units=(gncweb.service gncweb-backup.service gncweb-backup.timer gncweb-maintenance.service gncweb-maintenance.timer
-    gncweb-failed@.service)
+    gncweb-failed@.service gncweb-update.service gncweb-update.timer)
 export DEBIAN_FRONTEND=noninteractive
 
 exec 9>"/run/$name-install.lock"
@@ -265,6 +265,8 @@ sync "$base"
 trial "rm -f"
 systemctl enable --quiet "$name.service" "${timers[@]}"
 systemctl start "${timers[@]}"
+# Not one of those timers: an older release does not have it. It does nothing until it is set up.
+systemctl enable --quiet --now "$name-update.timer"
 
 # Keep the three newest releases, and always the one in use and the one before it.
 find "$base/releases" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -rV | tail -n +4 | while read -r old; do

@@ -19,8 +19,8 @@ import { Empty, ErrorState, Loading, Notice, QueryState } from '@/components/sta
 import { toast } from '@/components/toast'
 import { Button, Field, Input, Select } from '@/components/ui'
 import { api, ApiError, downloadUrl, messageOf, useRequestId } from '@/lib/api'
-import { documentTitle, SIDES, STATUS, useDocument, useDocuments, useOpenItems, useOwner, type Side } from '@/lib/business'
-import type { BusinessDocument, DocumentStatus, Owner } from '@/lib/business-types'
+import { documentTitle, QUOTES, SIDES, STATUS, statusesOf, useDocument, useDocuments, useOpenItems, useOwner, type Side } from '@/lib/business'
+import type { BusinessDocument, DocumentStatus, Owner, QuoteAnswer } from '@/lib/business-types'
 import { isIsoDate } from '@/lib/dates'
 import { useDebounced } from '@/lib/hooks'
 import { sign } from '@/lib/money'
@@ -32,7 +32,7 @@ const text = z.union([z.string(), z.number().transform((n) => `${n}`)]).optional
 const day = z.string().refine(isIsoDate).optional().catch(undefined)
 const filters = z.object({
   text,
-  status: z.enum(['draft', 'open', 'partly_paid', 'overdue', 'paid', 'credit']).optional().catch(undefined),
+  status: z.enum(['draft', 'open', 'partly_paid', 'overdue', 'paid', 'credit', 'accepted', 'declined', 'expired']).optional().catch(undefined),
   owner_id: z.string().optional().catch(undefined),
   date_from: day,
   date_to: day,
@@ -69,10 +69,25 @@ export const billRoute = createRoute({
   ...parent, path: '/bills/$documentId', validateSearch: oneSearch,
   component: () => <OneDocument side={SIDES.vendor} id={billRoute.useParams().documentId} post={billRoute.useSearch().post} />,
 })
+export const quotesRoute = createRoute({
+  ...parent, path: '/quotes', validateSearch: (s): Filters => filters.parse(s),
+  component: () => <DocumentList side={QUOTES} search={quotesRoute.useSearch()} />,
+})
+export const newQuoteRoute = createRoute({
+  ...parent, path: '/quotes/new', validateSearch: newSearch,
+  component: () => <NewDocument side={QUOTES} search={{ owner: newQuoteRoute.useSearch().owner }} />,
+})
+export const quoteRoute = createRoute({
+  ...parent, path: '/quotes/$documentId',
+  component: () => <OneDocument side={QUOTES} id={quoteRoute.useParams().documentId} />,
+})
 
-const listPath = (side: Side) => (side.name === 'customer' ? '/invoices' : '/bills')
-const newPath = (side: Side) => (side.name === 'customer' ? '/invoices/new' : '/bills/new')
-const onePath = (side: Side) => (side.name === 'customer' ? '/invoices/$documentId' : '/bills/$documentId')
+const LISTS = { invoice: '/invoices', bill: '/bills', quote: '/quotes' } as const
+const NEW = { invoice: '/invoices/new', bill: '/bills/new', quote: '/quotes/new' } as const
+const ONE = { invoice: '/invoices/$documentId', bill: '/bills/$documentId', quote: '/quotes/$documentId' } as const
+const listPath = (side: Side) => LISTS[side.document]
+const newPath = (side: Side) => NEW[side.document]
+const onePath = (side: Side) => ONE[side.document]
 
 // List
 
@@ -95,11 +110,13 @@ function DocumentList({ side, search }: { side: Side; search: Filters }) {
       actions={
         canEdit && (
           <>
-            <Button asChild>
-              <Link to={newPath(side)} search={{ owner: search.owner_id, credit: true }}>
-                New credit note
-              </Link>
-            </Button>
+            {side.document !== 'quote' && (
+              <Button asChild>
+                <Link to={newPath(side)} search={{ owner: search.owner_id, credit: true }}>
+                  New credit note
+                </Link>
+              </Button>
+            )}
             <Button asChild variant="primary">
               <Link to={newPath(side)} search={{ owner: search.owner_id }}>
                 <Plus aria-hidden />
@@ -120,7 +137,7 @@ function DocumentList({ side, search }: { side: Side; search: Filters }) {
         <Field label="Status">
           <Select value={search.status ?? ''} onChange={(e) => set({ status: (e.target.value || undefined) as DocumentStatus | undefined })}>
             <option value="">Any status</option>
-            {(Object.keys(STATUS) as DocumentStatus[]).map((s) => (
+            {statusesOf(side).map((s) => (
               <option key={s} value={s}>
                 {STATUS[s]}
               </option>
@@ -154,7 +171,7 @@ function DocumentList({ side, search }: { side: Side; search: Filters }) {
           active ? (
             <Empty title="Nothing matches">Clear a filter to see more.</Empty>
           ) : (
-            <Empty title={`No ${side.documents} yet`}>{side.name === 'customer' ? 'Invoices you write will show here.' : 'Bills you receive will show here.'}</Empty>
+            <Empty title={`No ${side.documents} yet`}>{side.name === 'customer' ? `${side.documentsTitle} you write will show here.` : 'Bills you receive will show here.'}</Empty>
           )
         ) : (
           <>
@@ -183,7 +200,7 @@ function NewDocument({ side, search }: { side: Side; search: NewSearch }) {
   const navigate = useNavigate()
   const owner = useOwner(side, search.owner ?? null)
   // Only a new invoice starts with the book's own note, and it is always sent, so an emptied one stays empty.
-  const noted = side.name === 'customer' && !search.credit
+  const noted = side.document === 'invoice' && !search.credit
   const settings = useSettings()
   const title = `New ${search.credit ? (side.name === 'customer' ? 'credit note' : 'vendor credit note') : side.document}`
   const editor = (given?: Owner) => (
@@ -220,13 +237,159 @@ function NewDocument({ side, search }: { side: Side; search: NewSearch }) {
 
 function OneDocument({ side, id, post }: { side: Side; id: string; post?: boolean }) {
   const document = useDocument(side, id)
-  return document.data ? (
+  return document.data ? side.document === 'quote' ? (
+    <QuotePage key={id} document={document.data} />
+  ) : (
     <DocumentPage key={id} side={side} document={document.data} post={post} />
   ) : (
     <Page title={side.documentTitle} above={<Back side={side} />}>
       <Sheet>
         <QueryState query={document}>{() => null}</QueryState>
       </Sheet>
+    </Page>
+  )
+}
+
+function QuotePage({ document: d }: { document: BusinessDocument }) {
+  const canEdit = useCan('editor')
+  const navigate = useNavigate()
+  const requestId = useRequestId()
+  const owner = useOwner(QUOTES, d.owner_id)
+  const [asking, setAsking] = useState<'invoice' | 'delete' | null>(null)
+  const [deleted, setDeleted] = useState(false)
+  const [typed, setTyped] = useState(0)
+  useEffect(() => {
+    if (justSaved.id !== d.id) return
+    justSaved.id = null
+    document.querySelector('h1')?.focus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on arrival
+  }, [])
+  const pdf = `/quotes/${d.id}.pdf`
+  const editable = d.status === 'open' || d.status === 'expired'
+  const refresh = useRefreshWhenOutdated()
+  const answer = useWrite((said: QuoteAnswer) => api<BusinessDocument>('POST', `/quotes/${d.id}/answer`, { body: { version: d.version, answer: said } }), {
+    onSuccess: (saved) => {
+      // The editor starts again from what was saved.
+      setTyped((n) => n + 1)
+      toast(saved.status === 'accepted' || saved.status === 'declined' ? `Quote ${d.number} ${saved.status}` : `Quote ${d.number} is open again`)
+    },
+    onError: refresh,
+  })
+  const copy = useWrite(
+    (what: 'duplicate' | 'invoice') => {
+      const body = what === 'invoice' ? { version: d.version } : {}
+      return api<BusinessDocument>('POST', `/quotes/${d.id}/${what}`, { body: { ...body, request_id: requestId.idFor({ id: d.id, what, ...body }) } })
+    },
+    {
+      onSuccess: (saved) => {
+        requestId.done()
+        toast(saved.kind === 'invoice' ? `Invoice ${saved.number} saved as a draft` : `Quote ${saved.number} saved`)
+        void navigate({ to: onePath(saved.kind === 'invoice' ? SIDES.customer : QUOTES), params: { documentId: saved.id } })
+      },
+      onError: refresh,
+    },
+  )
+  const remove = useWrite(() => api<void>('DELETE', `/quotes/${d.id}`, { params: { version: d.version } }), {
+    onSuccess: () => {
+      setDeleted(true)
+      toast(`Quote ${d.number} deleted`)
+      void navigate({ to: '/quotes', replace: true })
+    },
+    onError: refresh,
+  })
+  if (deleted) return null
+  const failed = answer.error ?? (asking === 'invoice' ? null : copy.error)
+  const made = d.invoices ?? []
+
+  return (
+    <Page
+      title={`Quote ${d.number}`}
+      above={<Back side={QUOTES} />}
+      aside={<StatusTag document={d} />}
+      actions={
+        <>
+          <Button asChild>
+            <a href={downloadUrl(pdf, {})} target="_blank" rel="noreferrer">
+              View PDF
+            </a>
+          </Button>
+          <DownloadButton path={pdf} name={`${fileName(documentName(d))}.pdf`}>
+            Download
+          </DownloadButton>
+          {canEdit && (
+            <>
+              <Button variant="primary" onClick={() => (copy.reset(), setAsking('invoice'))}>
+                Turn into invoice
+              </Button>
+              <RowMenu
+                label={`Actions for ${documentName(d)}`}
+                actions={[
+                  editable ? { label: 'Mark as accepted', run: () => answer.mutate('accepted') } : null,
+                  editable ? { label: 'Mark as declined', run: () => answer.mutate('declined') } : null,
+                  editable ? null : { label: 'Open again', run: () => answer.mutate('open') },
+                  { label: 'Duplicate', run: () => copy.mutate('duplicate') },
+                  { label: 'Delete', danger: true, run: () => (remove.reset(), setAsking('delete')) },
+                ]}
+              />
+            </>
+          )}
+        </>
+      }
+    >
+      {failed && (
+        <Notice tone="danger" className="mb-3">
+          {outdatedMessage(failed) ?? messageOf(failed)}
+        </Notice>
+      )}
+      {made.length > 0 && (
+        <p className="px-4 pb-3 md:px-0">
+          Invoiced:{' '}
+          {made.map((i, n) => (
+            <span key={i.id}>
+              {n > 0 && ', '}
+              <Link to="/invoices/$documentId" params={{ documentId: i.id }} className="underline underline-offset-2">
+                {i.number}
+              </Link>
+            </span>
+          ))}
+        </p>
+      )}
+      <Sheet>
+        {editable && canEdit ? (
+          <QueryState query={owner}>{(o) => <DocumentEditor key={`${d.id}${typed}`} side={QUOTES} document={d} owner={o} onSaved={() => {}} />}</QueryState>
+        ) : (
+          <DocumentView document={d} />
+        )}
+      </Sheet>
+      {canEdit && !editable && <p className="px-4 pt-2 text-ink-soft md:px-0">To change it, choose Open again first.</p>}
+      <Sheet className="mt-4">
+        <Attachments kind="quote" id={d.id} />
+      </Sheet>
+      <ConfirmDialog
+        open={asking === 'invoice'}
+        onClose={() => setAsking(null)}
+        title={`Turn quote ${d.number} into an invoice?`}
+        description={
+          made.length > 0
+            ? `It was already invoiced: ${made.map((i) => i.number).join(', ')}. This makes another draft invoice with every line.`
+            : 'This makes a draft invoice with every line, for you to check and post. The quote is kept and marked as accepted.'
+        }
+        confirmLabel="Make draft invoice"
+        danger={false}
+        busy={copy.isPending}
+        error={outdatedMessage(copy.error)}
+        onConfirm={() => copy.mutate('invoice')}
+      />
+      <ConfirmDialog
+        open={asking === 'delete'}
+        onClose={() => setAsking(null)}
+        title={`Delete quote ${d.number}?`}
+        description={`This quote for ${d.owner_name} will be gone. Invoices made from it stay.`}
+        confirmLabel="Delete quote"
+        busy={remove.isPending}
+        error={outdatedMessage(remove.error)}
+        onConfirm={() => remove.mutate(undefined)}
+      />
     </Page>
   )
 }

@@ -13,7 +13,7 @@ import { toast } from './toast'
 import { Button } from './ui'
 
 export type Attached = { id: number; name: string; size: number; at: string; email: string }
-type Kind = 'transaction' | 'customer' | 'vendor' | 'invoice' | 'bill'
+type Kind = 'transaction' | 'customer' | 'vendor' | 'invoice' | 'bill' | 'quote'
 
 const MOST = 20 * 1024 * 1024
 const sizeOf = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)

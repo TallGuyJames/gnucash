@@ -35,6 +35,9 @@ type Draft = {
   reference: string
   notes: string
   printed_note: string
+  // Quotes only.
+  valid_until: string
+  intro: string
   /** Undefined keeps what each line says. */
   tax_included: boolean | undefined
   lines: LineDraft[]
@@ -70,6 +73,8 @@ const draftFrom = (d: BusinessDocument, owner?: Owner): Draft => ({
   reference: d.reference,
   notes: d.notes,
   printed_note: d.printed_note,
+  valid_until: d.valid_until ?? '',
+  intro: d.intro ?? '',
   tax_included: undefined,
   lines: withSpare(d.lines.map(lineFrom), owner),
 })
@@ -88,7 +93,7 @@ export function DocumentEditor({ side, document, creditNote, printedNote = '', o
   const [draft, setDraft] = useState<Draft>(() =>
     document
       ? draftFrom(document, given)
-      : { owner_id: given?.id ?? '', date: today(), number: '', terms: 'usual', reference: '', notes: '', printed_note: printedNote, tax_included: undefined, lines: withSpare([], given) },
+      : { owner_id: given?.id ?? '', date: today(), number: '', terms: 'usual', reference: '', notes: '', printed_note: printedNote, valid_until: '', intro: '', tax_included: undefined, lines: withSpare([], given) },
   )
   const [original, setOriginal] = useState(() => comparable(draft))
   const [problems, setProblems] = useState<{ fields: Record<string, string>; lines: Record<string, LineProblems> }>({ fields: {}, lines: {} })
@@ -101,6 +106,7 @@ export function DocumentEditor({ side, document, creditNote, printedNote = '', o
   const owner = choices.data?.find((o) => o.id === draft.owner_id) ?? (given?.id === draft.owner_id ? given : undefined)
   const currency = base?.currency ?? owner?.currency
   const customer = side.name === 'customer'
+  const quote = side.document === 'quote'
   const dirty = comparable(draft) !== original
   useUnsavedWarning(dirty && !done)
 
@@ -126,7 +132,7 @@ export function DocumentEditor({ side, document, creditNote, printedNote = '', o
       onSuccess: (saved, { post }) => {
         requestId.done()
         // When posting follows, its question says enough, and its button must stay free on a phone.
-        if (!post) toast(base ? 'Draft saved' : `${creditNote ? 'Credit note' : side.documentTitle} ${saved.number} saved as a draft`)
+        if (!post) toast(quote ? `Quote ${saved.number} saved` : base ? 'Draft saved' : `${creditNote ? 'Credit note' : side.documentTitle} ${saved.number} saved as a draft`)
         setProblems({ fields: {}, lines: {} })
         if (base) {
           const next = draftFrom(saved, owner)
@@ -166,6 +172,8 @@ export function DocumentEditor({ side, document, creditNote, printedNote = '', o
     if (!draft.owner_id) fields.owner_id = `Choose a ${side.name}.`
     const badDate = dateProblem(draft.date)
     if (badDate) fields.date_opened = badDate
+    const badUntil = draft.valid_until && dateProblem(draft.valid_until)
+    if (badUntil) fields.valid_until = badUntil
     const read = readLines(side, draft.lines, draft.tax_included, currency)
     setProblems({ fields, lines: read.problems })
     if (Object.keys(fields).length || Object.keys(read.problems).length) {
@@ -181,7 +189,8 @@ export function DocumentEditor({ side, document, creditNote, printedNote = '', o
       lines: read.sent.map((l) => l.body),
       ...(draft.number.trim() ? { number: draft.number.trim() } : {}),
       ...(draft.terms === 'usual' ? {} : { terms_id: draft.terms || null }),
-      ...(base ? {} : { owner_id: draft.owner_id, credit_note: Boolean(creditNote) }),
+      ...(quote ? { valid_until: draft.valid_until || null, intro: draft.intro } : {}),
+      ...(base ? {} : { owner_id: draft.owner_id, ...(quote ? {} : { credit_note: Boolean(creditNote) }) }),
     }
     save.mutate({ body, post })
   }
@@ -190,7 +199,7 @@ export function DocumentEditor({ side, document, creditNote, printedNote = '', o
   const usualTax = taxes.find((t) => t.id === owner?.tax_table_id)?.name
   const anyTax = taxes.length > 0 || draft.lines.some((l) => l.saved?.taxable)
   const taxIncluded = draft.tax_included ?? (base?.lines.length ? base.lines.every((l) => l.tax_included) : (owner?.tax_included ?? false))
-  const known = new Set(['owner_id', 'date_opened', 'number', 'terms_id', 'reference', 'notes', 'printed_note'])
+  const known = new Set(['owner_id', 'date_opened', 'number', 'terms_id', 'reference', 'notes', 'printed_note', 'valid_until', 'intro'])
   const error = save.error && !isStale(save.error) && !(save.error instanceof ApiError && save.error.field && (known.has(save.error.field) || /^lines\.\d/.test(save.error.field))) ? save.error : null
   const cols = cn(
     customer && anyTax && 'md:grid-cols-[minmax(8rem,3fr)_minmax(9rem,2.4fr)_4.25rem_6.5rem_8.5rem_9rem_6.5rem_2rem]',
@@ -230,7 +239,18 @@ export function DocumentEditor({ side, document, creditNote, printedNote = '', o
         <Field label={customer ? 'Their reference' : 'Their bill number'} error={problems.fields.reference}>
           <Input value={draft.reference} onChange={(e) => set({ reference: e.target.value })} />
         </Field>
+        {quote && (
+          <Field label="Valid until" error={problems.fields.valid_until} hint="Empty: no end.">
+            <DateInput value={draft.valid_until} onChange={(valid_until) => set({ valid_until })} />
+          </Field>
+        )}
       </div>
+
+      {quote && (
+        <Field label="Printed above the prices" error={problems.fields.intro} hint="The work, what it leaves out, and the terms.">
+          <Textarea rows={8} maxLength={10000} value={draft.intro} onChange={(e) => set({ intro: e.target.value })} />
+        </Field>
+      )}
 
       <div role="group" aria-label="Lines" className="ledger">
         <div className={cn('hidden gap-2 pb-1 text-sm font-medium md:grid', cols)} aria-hidden>
@@ -357,7 +377,7 @@ export function DocumentEditor({ side, document, creditNote, printedNote = '', o
           {anyTax && (
             <Checkbox label="Prices include tax" checked={taxIncluded} onChange={(e) => set({ tax_included: e.target.checked })} />
           )}
-          <Field label={printedLabel({ kind: side.document, credit_note: Boolean(base ? base.credit_note : creditNote) })} hint={side.name === 'customer' && !(base ? base.credit_note : creditNote) ? 'For example, how to pay.' : undefined}>
+          <Field label={quote ? 'Printed below the prices' : printedLabel({ kind: side.document, credit_note: Boolean(base ? base.credit_note : creditNote) })} hint={customer && !quote && !(base ? base.credit_note : creditNote) ? 'For example, how to pay.' : undefined}>
             <Textarea value={draft.printed_note} onChange={(e) => set({ printed_note: e.target.value })} />
           </Field>
           <Field label="Internal, never printed">
@@ -404,11 +424,13 @@ export function DocumentEditor({ side, document, creditNote, printedNote = '', o
 
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant={dirty ? 'primary' : 'plain'} busy={save.isPending} disabled={stale || (Boolean(base) && !dirty)}>
-          Save draft
+          {quote ? 'Save quote' : 'Save draft'}
         </Button>
-        <Button variant={dirty ? 'plain' : 'primary'} disabled={stale || save.isPending} onClick={() => submit(true)}>
-          {dirty ? 'Save and post' : 'Post'}
-        </Button>
+        {!quote && (
+          <Button variant={dirty ? 'plain' : 'primary'} disabled={stale || save.isPending} onClick={() => submit(true)}>
+            {dirty ? 'Save and post' : 'Post'}
+          </Button>
+        )}
         {onCancel && <Button onClick={onCancel}>Cancel</Button>}
       </div>
     </form>

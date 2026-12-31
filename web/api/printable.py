@@ -1,4 +1,4 @@
-"""The printed invoice, bill or credit note, as one HTML page for `pdf.to_pdf`.
+"""The printed invoice, bill, credit note or quote, as one HTML page for `pdf.to_pdf`.
 
 Every figure is the engine's own text. Nothing is added up here. All text is escaped.
 """
@@ -53,6 +53,11 @@ th { font-size: 8.5pt; color: #5a5a60; text-align: left }
 .sums .total td { border-top: 0.3mm solid #1d1d1f; font-weight: bold }
 .sums .left td { border-top: 0.6mm solid #1d1d1f; font-weight: bold; font-size: 12.5pt; padding-top: 2mm }
 .note { margin-top: 9mm; break-inside: avoid-page }
+.intro { margin-bottom: 7mm; orphans: 3; widows: 3 }
+.sign { width: 100%; margin-top: 11mm; break-inside: avoid-page }
+.sign td { padding: 0 8mm 0 0 }
+.sign td + td { width: 45mm; padding: 0 }
+.sign div { border-top: 0.3mm solid #1d1d1f; margin-top: 17mm; padding-top: 1mm; color: #5a5a60 }
 """
 
 
@@ -141,7 +146,7 @@ def _sums(document: dict, left: str) -> str:
             what = f"Used on {labels}" if credit else labels or "Credit"
         number = f" ({item['number']})" if item["kind"] == "payment" and item["number"] else ""
         rows.append(("", f"{what}{number}, {_day(item['date'])}", _money(item["amount"], currency, minus=True)))
-    if document["status"] != "draft":
+    if document["status"] != "draft" and document["kind"] != "quote":
         rows.append(("left", left, _money(document["balance"], currency)))
     return '<table class="sums">' + "".join(
         f'<tr class="{kind}"><td>{escape(label)}</td><td class="n">{escape(amount)}</td></tr>'
@@ -153,6 +158,7 @@ def page(data: dict, logo: bool = False) -> str:
     """`data` comes from the `print_data` operation."""
     document, owner, company = data["document"], data["owner"], data["company"]
     bill, credit, draft = document["kind"] == "bill", document["credit_note"], document["status"] == "draft"
+    quote = document["kind"] == "quote"
     kind = "Credit note" if credit else document["kind"].capitalize()
     left = "Credit left" if credit else "Amount due"
     title = f"{kind} {document['number']}"
@@ -165,9 +171,14 @@ def page(data: dict, logo: bool = False) -> str:
     facts = _rows([
         ("Number", document["number"]), ("Date", _day(issued)),
         ("Due date", "" if credit else _day(document["due_date"])),
+        ("Valid until", _day(document.get("valid_until"))),
         ("Terms", "" if credit else data["terms"]), ("Reference", document["reference"]),
     ])  # fmt: skip
-    if draft:
+    if quote:
+        until = document["valid_until"]
+        box = (f'<div class="due">Total<b>{escape(_money(document["total"], document["currency"]))}</b>'
+               f"{f'Valid until {_day(until)}' if until else ''}</div>")  # fmt: skip
+    elif draft:
         box = '<div class="due">Draft<b>Not issued yet</b></div>'
     else:
         paid = not document["balance"].strip("0.")
@@ -175,13 +186,19 @@ def page(data: dict, logo: bool = False) -> str:
         box = (f'<div class="due">{left}<b>{escape(_money(document["balance"], document["currency"]))}</b>'
                f"{after or ('Paid in full' if paid and not credit else '')}</div>")  # fmt: skip
     note = f'<div class="note"><h2>Notes</h2><p>{escape(document["printed_note"])}</p></div>'
+    intro = f'<p class="intro">{escape(document["intro"])}</p>' if quote and document["intro"] else ""
+    sign = (
+        '<table class="sign"><tr><td colspan="2">Signing below accepts the work, prices and terms in this quote.</td></tr>'
+        "<tr><td><div>Name and signature</div></td><td><div>Date</div></td></tr></table>"
+    ) if quote else ""  # fmt: skip
+    whom = "Prepared for" if quote else "Credit to" if credit and not bill else "Bill to"
     paper = "letter" if document["currency"] in LETTER_PAPER else "A4"
     return (
         f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{escape(title)}</title>'
         f"<style>@page {{ size: {paper} }}{STYLE}</style></head><body>"
         f'<table class="sides"><tr><td>{sender}</td><td><h1 title="{escape(title)}">{kind}</h1>'
         f'<table class="facts">{facts}</table></td></tr></table>'
-        f'<table class="sides"><tr><td><h2>{"Credit to" if credit and not bill else "Bill to"}</h2>{receiver}</td>'
+        f'<table class="sides"><tr><td><h2>{whom}</h2>{receiver}</td>'
         f"<td>{box}</td></tr></table>"
-        f"{_lines(document)}{_sums(document, left)}{note if document['printed_note'] else ''}</body></html>"
+        f"{intro}{_lines(document)}{_sums(document, left)}{note if document['printed_note'] else ''}{sign}</body></html>"
     )

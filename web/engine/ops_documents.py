@@ -1,4 +1,4 @@
-"""Invoices and bills, with their credit notes: drafts, posting and unposting.
+"""Invoices and bills, with their credit notes: drafts, posting and unposting. And quotes.
 
 A draft is only a document. Posting makes the engine write the transaction and open a lot,
 which then tracks what is still owed. A posted document is changed by unposting it first.
@@ -11,7 +11,7 @@ from gnucash import gnucash_core_c as c
 
 from . import native, native_business as nb, ops_owners, ops_setup
 from .book import commodity_name
-from .business import (CUSTOMER, VENDOR, day_of, document_direction,
+from .business import (CUSTOMER, QUOTE, QUOTE_ANSWER, QUOTE_UNTIL, VENDOR, day_of, document_direction,
                        document_label, document_owner, document_side, find_all, find_owner,
                        find_tax_table, find_terms, is_posted, lookup, lot_balance, lot_document,
                        lot_splits, money, original_tax_table, original_terms, parse_number,
@@ -29,7 +29,13 @@ from .values import (UNSET, check_version, content_version, parse_bool, parse_da
 
 STATUSES = ("draft", "open", "partly_paid", "paid", "overdue", "credit")
 MAX_LINES = 500
+QUOTE_STATUSES = ("open", "accepted", "declined", "expired")
 PRINTED_NOTE = "gncweb-printed-note"  # the slot for text the customer sees
+QUOTE_INTRO = "gncweb-quote-intro"  # printed above the prices
+FROM_QUOTE = "gncweb-from-quote"  # on an invoice: the id of the quote it was made from
+_SLOTS = {"printed_note": PRINTED_NOTE, "intro": QUOTE_INTRO, "valid_until": QUOTE_UNTIL,
+          "answer": QUOTE_ANSWER, "from_quote": FROM_QUOTE}
+MAX_INTRO = 10000
 _DISCOUNT_TYPES = {"percent": c.GNC_AMT_TYPE_PERCENT, "amount": c.GNC_AMT_TYPE_VALUE}
 _DISCOUNT_HOW = {"before_tax": c.GNC_DISC_PRETAX, "same_time": c.GNC_DISC_SAMETIME,
                  "after_tax": c.GNC_DISC_POSTTAX}
@@ -128,9 +134,16 @@ def serialize(book, document, side):
         "posted_account_id": nb.guid(c.gncInvoiceGetPostedAcc(document)) if posted else None,
         "transaction_id": nb.guid(c.gncInvoiceGetPostedTxn(document)) if posted else None,
     }
+    if side == QUOTE:
+        content["intro"] = nb.get_slot(document, QUOTE_INTRO)
     # Payments, statuses and other people's names change without this document changing.
     own = {k: v for k, v in content.items()
            if k not in ("owner_name", "terms_name", "status", "balance")}
+    if side == QUOTE:
+        own["answer"] = nb.get_slot(document, QUOTE_ANSWER)
+        content["invoices"] = [
+            {"id": nb.guid(d), "number": c.gncInvoiceGetID(d) or ""}
+            for d in find_all(book, "gncInvoice") if nb.get_slot(d, FROM_QUOTE) == content["id"]]
     own["lines"] = [{k: v for k, v in line.items()
                      if k not in ("account_name", "tax_table_name")} for line in own["lines"]]
     taxes = []
@@ -339,10 +352,14 @@ def _read_header(book, side, own_id, given):
         if field == "number":
             value = parse_text(value, field, required=True, limit=100)
             if _numbers(book, side).get(value, own_id) != own_id:
-                raise conflict(f"Another {side.document} or credit note already has that "
-                               "number.", field)
+                other = "quote" if side == QUOTE else f"{side.document} or credit note"
+                raise conflict(f"Another {other} already has that number.", field)
         elif field == "date_opened":
             value = parse_date(value, field)
+        elif field == "valid_until":
+            value = parse_date(value, field).isoformat() if value else ""
+        elif field == "intro":
+            value = parse_text(value, field, limit=MAX_INTRO)
         elif field == "terms_id":
             value = None if value is None else original_terms(find_terms(book, value, field))
         else:
@@ -353,8 +370,8 @@ def _read_header(book, side, own_id, given):
 
 def _apply_header(document, values):
     for field, value in values.items():
-        if field == "printed_note":
-            nb.set_slot(document, PRINTED_NOTE, value)
+        if field in _SLOTS:
+            nb.set_slot(document, _SLOTS[field], value)
             continue
         if field == "date_opened":
             value = nb.day_time(value)
@@ -364,7 +381,7 @@ def _apply_header(document, values):
 
 
 def _create(book, side, owner_id, date_opened, number, terms_id, reference, notes, printed_note,
-            credit_note, lines, request_id):
+            credit_note, lines, request_id, **extra):
     guid = book.request_guid(f"{side.document}s.create", request_id)
     if guid and (existing := seek(book, guid, c.gncInvoiceLookup)) is not None:
         return serialize(book, existing, side)
@@ -372,8 +389,8 @@ def _create(book, side, owner_id, date_opened, number, terms_id, reference, note
     parse_bool(credit_note, "credit_note")
     if printed_note is UNSET:
         printed_note = (ops_setup.default_printed_note(book)
-                        if side.is_customer and not credit_note else "")
-    given = {"date_opened": date_opened or datetime.date.today().isoformat(),
+                        if side == CUSTOMER and not credit_note else "")
+    given = extra | {"date_opened": date_opened or datetime.date.today().isoformat(),
              "reference": reference, "notes": notes, "printed_note": printed_note,
              "terms_id": nb.guid(original_terms(side.get(owner, "Terms")))
              if terms_id is UNSET else terms_id}
@@ -384,7 +401,7 @@ def _create(book, side, owner_id, date_opened, number, terms_id, reference, note
     checked = _read_lines(book, side, c.gnc_commodity_get_mnemonic(currency), credit_note, lines,
                           _defaults(book, side, owner, header["date_opened"]))
     if "number" not in header:
-        header["number"] = new_number(
+        header["number"] = _quote_number(book) if side == QUOTE else new_number(
             _numbers(book, side), lambda: c.gncInvoiceNextID(book.qof.instance, owner))
 
     document = c.gncInvoiceCreate(book.qof.instance)
@@ -398,6 +415,13 @@ def _create(book, side, owner_id, date_opened, number, terms_id, reference, note
     c.gncInvoiceCommitEdit(document)
     _apply_lines(book, document, side, checked)
     return serialize(book, document, side)
+
+
+def _quote_number(book):
+    """One more than the highest. The engine's own counter would leave gaps in the invoices."""
+    used = [int(n[2:]) for n in _numbers(book, QUOTE)
+            if n[:2] == "Q-" and n[2:].isascii() and n[2:].isdigit()]
+    return f"Q-{max(used, default=0) + 1:04}"
 
 
 def _draft(book, side, id, version, action):
@@ -427,12 +451,16 @@ def _update(book, side, id, version, given, lines):
     return serialize(book, document, side)
 
 
+def _copied_lines(source, day):
+    return [{k: v for k, v in line.items() if k in _LINE_FIELDS and k != "id"} | {"date": day}
+            for line in source["lines"]]
+
+
 def _duplicate(book, side, id, credit_note, date_opened, request_id):
     """A new draft with the same lines. `credit_note` can turn an invoice into its credit."""
     source = serialize(book, find_document(book, side, id), side)
     day = date_opened or datetime.date.today().isoformat()
-    lines = [{k: v for k, v in line.items() if k in _LINE_FIELDS and k != "id"} | {"date": day}
-             for line in source["lines"]]
+    lines = _copied_lines(source, day)
     credit = source["credit_note"] if credit_note is None else credit_note
     reference = source["number"] if credit and not source["credit_note"] else source["reference"]
     # How to pay an invoice does not belong on its credit note.
@@ -574,8 +602,9 @@ def _unpost(book, side, id, version, confirm_reconciled):
 def _list(book, side, text, status, owner_id, credit_note, date_from, date_to, limit, cursor):
     parse_limit(limit)
     text = parse_text(text, "text", limit=200).casefold()
-    if status is not None and status not in STATUSES:
-        raise invalid(f"Choose one of: {', '.join(STATUSES)}.", "status")
+    statuses = QUOTE_STATUSES if side == QUOTE else STATUSES
+    if status is not None and status not in statuses:
+        raise invalid(f"Choose one of: {', '.join(statuses)}.", "status")
     if owner_id is not None:
         find_owner(book, side, owner_id, "owner_id")
     if credit_note is not None:
@@ -584,7 +613,7 @@ def _list(book, side, text, status, owner_id, credit_note, date_from, date_to, l
     rows = []
     for document in find_all(book, "gncInvoice"):
         owner = nb.invoice_owner(document)
-        if (not owner or owner[0] != side.owner_type or owner_id not in (None, owner[1])
+        if (not owner or document_side(document) != side or owner_id not in (None, owner[1])
                 or credit_note not in (None, c.gncInvoiceGetIsCreditNote(document))):
             continue
         day = (c.gncInvoiceGetDatePosted(document) if is_posted(document)
@@ -611,8 +640,8 @@ def _list(book, side, text, status, owner_id, credit_note, date_from, date_to, l
     return {"items": items, "next_cursor": next_cursor}
 
 
-def _register(side):
-    """The same operations for invoices.* and bills.*."""
+def _register_reading(side):
+    """What invoices.*, bills.* and quotes.* have in common."""
     group = f"{side.document}s"
 
     @op(f"{group}.list", write=False)
@@ -640,6 +669,19 @@ def _register(side):
                 "terms": (c.gncBillTermGetDescription(terms) or c.gncBillTermGetName(terms) or "")
                 if terms is not None else ""}
 
+    @op(f"{group}.delete", write=True)
+    def delete(book, *, id, version):
+        document, _ = _draft(book, side, id, version, "delete")
+        c.gncInvoiceBeginEdit(document)
+        c.gncInvoiceRemoveEntries(document)
+        c.gncInvoiceDestroy(document)
+        return {"id": id, "deleted": True}
+
+
+def _register(side):
+    """The same operations for invoices.* and bills.*."""
+    group = f"{side.document}s"
+
     @op(f"{group}.create", write=True)
     def create(book, *, owner_id, lines=(), date_opened=None, number=None, terms_id=UNSET,
                reference="", notes="", printed_note=UNSET, credit_note=False, request_id=None):
@@ -652,14 +694,6 @@ def _register(side):
         given = {"date_opened": date_opened, "number": number, "terms_id": terms_id,
                  "reference": reference, "notes": notes, "printed_note": printed_note}
         return _update(book, side, id, version, given, lines)
-
-    @op(f"{group}.delete", write=True)
-    def delete(book, *, id, version):
-        document, _ = _draft(book, side, id, version, "delete")
-        c.gncInvoiceBeginEdit(document)
-        c.gncInvoiceRemoveEntries(document)
-        c.gncInvoiceDestroy(document)
-        return {"id": id, "deleted": True}
 
     @op(f"{group}.duplicate", write=True)
     def duplicate(book, *, id, credit_note=None, date_opened=None, request_id=None):
@@ -680,5 +714,70 @@ def _register(side):
         return _unpost(book, side, id, version, confirm_reconciled)
 
 
+# Quotes
+
+@op("quotes.create", write=True)
+def create_quote(book, *, owner_id, lines=(), date_opened=None, number=None, terms_id=UNSET,
+                 reference="", notes="", printed_note="", intro="", valid_until=None,
+                 request_id=None):
+    return _create(book, QUOTE, owner_id, date_opened, number, terms_id, reference, notes,
+                   printed_note, False, list(lines) if lines == () else lines, request_id,
+                   intro=intro, valid_until=valid_until, answer="open")
+
+
+@op("quotes.update", write=True)
+def update_quote(book, *, id, version, date_opened=UNSET, number=UNSET, terms_id=UNSET,
+                 reference=UNSET, notes=UNSET, printed_note=UNSET, intro=UNSET,
+                 valid_until=UNSET, lines=UNSET):
+    document, _ = _draft(book, QUOTE, id, version, "change")
+    answer = nb.get_slot(document, QUOTE_ANSWER)
+    if answer != "open":
+        raise conflict(f"This quote is {answer}. Open it again before you change it.")
+    return _update(book, QUOTE, id, version, {
+        "date_opened": date_opened, "number": number, "terms_id": terms_id,
+        "reference": reference, "notes": notes, "printed_note": printed_note, "intro": intro,
+        "valid_until": valid_until}, lines)
+
+
+@op("quotes.answer", write=True)
+def answer_quote(book, *, id, version, answer):
+    """What the customer said. "open" takes an answer back."""
+    document, _ = _draft(book, QUOTE, id, version, "change")
+    if answer not in ("open", "accepted", "declined"):
+        raise invalid("Choose one of: open, accepted, declined.", "answer")
+    c.gncInvoiceBeginEdit(document)
+    _apply_header(document, {"answer": answer})
+    c.gncInvoiceCommitEdit(document)
+    return serialize(book, document, QUOTE)
+
+
+@op("quotes.duplicate", write=True)
+def duplicate_quote(book, *, id, date_opened=None, request_id=None):
+    source = serialize(book, find_document(book, QUOTE, id), QUOTE)
+    day = date_opened or datetime.date.today().isoformat()
+    return _create(book, QUOTE, source["owner_id"], day, None, source["terms_id"],
+                   source["reference"], source["notes"], source["printed_note"], False,
+                   _copied_lines(source, day), request_id, intro=source["intro"], answer="open")
+
+
+@op("quotes.invoice", write=True)
+def invoice_quote(book, *, id, version, date_opened=None, request_id=None):
+    """A draft invoice with the lines of a quote, which then counts as accepted."""
+    guid = book.request_guid("invoices.create", request_id)
+    if guid and (existing := seek(book, guid, c.gncInvoiceLookup)) is not None:
+        return serialize(book, existing, CUSTOMER)
+    document, source = _draft(book, QUOTE, id, version, "change")
+    day = date_opened or datetime.date.today().isoformat()
+    made = _create(book, CUSTOMER, source["owner_id"], day, None, source["terms_id"],
+                   source["reference"] or f"Quote {source['number']}", source["notes"], UNSET,
+                   False, _copied_lines(source, day), request_id, from_quote=id)
+    c.gncInvoiceBeginEdit(document)
+    _apply_header(document, {"answer": "accepted"})
+    c.gncInvoiceCommitEdit(document)
+    return made
+
+
 for _side in (CUSTOMER, VENDOR):
+    _register_reading(_side)
     _register(_side)
+_register_reading(QUOTE)

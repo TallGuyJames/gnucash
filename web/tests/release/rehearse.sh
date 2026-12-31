@@ -14,8 +14,8 @@ state=/var/lib/$name backups=/var/backups/$name url=http://127.0.0.1:$port
 work=$(mktemp -d)
 
 remove() {
-    systemctl disable --quiet --now $name.service $name-backup.timer $name-maintenance.timer 2>/dev/null || true
-    rm -rf "/opt/${name:?}" "/etc/${name:?}" "${state:?}" "${backups:?}" "${backups:?}-second" /etc/systemd/system/$name{,-backup,-maintenance}.{service,timer} \
+    systemctl disable --quiet --now $name.service $name-backup.timer $name-maintenance.timer $name-update.timer 2>/dev/null || true
+    rm -rf "/opt/${name:?}" "/etc/${name:?}" "${state:?}" "${backups:?}" "${backups:?}-second" /etc/systemd/system/$name{,-backup,-maintenance,-update}.{service,timer} \
         /etc/systemd/system/$name-failed@.service{,.d}
     rm -f /opt/$name-engine "/run/$name-install.lock"
     systemctl daemon-reload
